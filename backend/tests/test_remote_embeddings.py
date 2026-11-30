@@ -63,6 +63,24 @@ def test_expired_queue_and_late_completion_fail_closed():
     assert error.value.status_code == 409
 
 
+def test_slow_inference_completion_keeps_worker_available_for_next_batch():
+    runtime = RemoteEmbeddings('small')
+    runtime.require_worker = True
+    runtime.last_seen = time.monotonic()
+    with ThreadPoolExecutor() as pool:
+        first = pool.submit(runtime.encode, ['first batch'])
+        task = wait_claim(runtime)
+        runtime.last_seen -= 16
+        runtime.complete(task['id'], task['attempt'], 'worker-1',
+                         result(runtime, [[1.] + [0.] * 383]))
+        first.result(timeout=2)
+        second = pool.submit(runtime.encode, ['next batch'])
+        task = wait_claim(runtime)
+        runtime.complete(task['id'], task['attempt'], 'worker-1',
+                         result(runtime, [[1.] + [0.] * 383]))
+        second.result(timeout=2)
+
+
 def test_queries_prioritized_and_transcript_windows_validated():
     runtime = RemoteEmbeddings('small')
     rows = [dict(text='hello world',start=0.,end=3.)]

@@ -98,6 +98,7 @@ class RemoteEmbeddings(Embeddings):
                         if position < 0:
                             raise HTTPException(422, 'Windows must follow the source transcript')
             task['result'] = result
+            self.last_seen = time.monotonic()
             self.condition.notify_all()
 
     def refresh(self, store, rid):
