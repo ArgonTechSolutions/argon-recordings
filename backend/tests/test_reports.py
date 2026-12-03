@@ -116,6 +116,49 @@ def test_stale_report_keeps_snapshot_but_cannot_be_reviewed_or_resaved(client,tm
     unpack(client,rid,saved['id'])
 
 
+def test_content_versions_manual_edits_and_comments_survive_reload(client,tmp_path):
+    rid,body,_=draft(client,tmp_path);saved=save(client,rid,body);root=f'/api/recordings/{rid}/reports/{saved["id"]}'
+    reviewed=client.post(root+'/review',json={'expected_revision':1})
+    assert reviewed.status_code==200 and reviewed.json()['status']=='reviewed'
+    changed=json.loads(json.dumps(saved['report']))
+    changed['items'][0]['text']='Send the patch by Friday and include a test.'
+    response=client.put(root+'/content',json={'expected_revision':reviewed.json()['revision'],'report':changed})
+    assert response.status_code==200,response.text
+    edited=response.json()
+    assert edited['id']==saved['id'] and edited['status']=='draft' and edited['content_version']==2
+    assert edited['report']['items'][0]['text']==changed['items'][0]['text']
+    assert client.get(root).json()['report']==changed
+    versions=client.get(root+'/versions').json()['versions']
+    assert [(v['version'],v['origin']) for v in versions]==[(2,'manual'),(1,'initial')]
+    assert client.get(root+'/versions/1').json()['report']==saved['report']
+    assert client.put(root+'/content',json={'expected_revision':reviewed.json()['revision'],'report':changed}).status_code==409
+    comment=client.post(root+'/comments',json={'anchor_id':'action','text':'Please confirm the amount mentioned.','expected_revision':edited['revision']})
+    assert comment.status_code==201,comment.text
+    assert client.post(root+'/comments',json={'anchor_id':None,'text':'   ','expected_revision':edited['revision']}).status_code==422
+    assert client.post(root+'/comments',json={'anchor_id':'missing','text':'Bad anchor','expected_revision':edited['revision']}).status_code==422
+    assert client.post(root+'/comments',json={'anchor_id':None,'text':'Check the deadline.','expected_revision':edited['revision']}).status_code==201
+    comments=client.get(root+'/comments').json()['comments']
+    assert len(comments)==2 and comments[0]['text']=='Please confirm the amount mentioned.'
+    resolved=client.patch(root+'/comments/'+comment.json()['id'],json={'resolved':True})
+    assert resolved.status_code==200 and resolved.json()['resolved']
+    assert client.get(root+'/comments').json()['comments'][0]['resolved']
+
+
+def test_report_content_history_supports_more_than_forty_edits(client,tmp_path):
+    rid,body,_=draft(client,tmp_path);saved=save(client,rid,body);root=f'/api/recordings/{rid}/reports/{saved["id"]}'
+    current=saved
+    for index in range(41):
+        report=json.loads(json.dumps(current['report']))
+        report['items'][0]['text']=f'Updated wording revision {index+1}.'
+        response=client.put(root+'/content',json={'expected_revision':current['revision'],'report':report})
+        assert response.status_code==200,response.text
+        current=response.json()
+    assert current['content_version']==42
+    versions=client.get(root+'/versions').json()['versions']
+    assert len(versions)==42 and versions[0]['origin']=='manual'
+    assert client.get(root+'/versions/1').json()['report']==saved['report']
+
+
 def test_media_integrity_missing_source_and_foreign_evidence(client,tmp_path):
     rid,body,image=draft(client,tmp_path)
     body['inspected_images'][0]['sha256']='0'*64

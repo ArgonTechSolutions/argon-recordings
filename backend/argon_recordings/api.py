@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import time
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
@@ -24,6 +23,7 @@ from .contracts import (ClaimRequest, Completion, Failure, Heartbeat, Project, P
 from .embeddings import Embeddings
 from .corrections import install as install_corrections
 from .store import Store, identity, lease_row
+from .source_upload import write_source
 
 
 class WorkerCapabilities(Strict):
@@ -82,11 +82,15 @@ def create_app(settings=None):
         from .report_generation import Generation
         app.state.generation = Generation(app, settings, save_report, visual_actions)
         app.state.generation.start()
+        from .meeting_captures import MeetingCaptures
+        app.state.meeting_captures = MeetingCaptures(app, settings)
+        app.state.meeting_captures.start()
         if hasattr(app.state, 'resume_openai_transcriptions'):
             app.state.resume_openai_transcriptions()
         try:
             yield
         finally:
+            await app.state.meeting_captures.close()
             await app.state.generation.stop()
             app.state.store.on_commit = None
             await app.state.events.close()
@@ -281,28 +285,7 @@ def create_app(settings=None):
         return row
 
     async def receive(request, path, limit):
-        length = request.headers.get('content-length')
-        if length and limit is not None and int(length) > limit:
-            raise HTTPException(413, 'File exceeds size limit')
-        total, digest = 0, hashlib.sha256()
-        try:
-            with path.open('xb') as output:
-                async for block in request.stream():
-                    total += len(block)
-                    if limit is not None and total > limit:
-                        raise HTTPException(413, 'File exceeds size limit')
-                    if shutil.disk_usage(settings.data).free < settings.reserve + len(block):
-                        raise HTTPException(507, 'Insufficient workspace capacity')
-                    output.write(block)
-                    digest.update(block)
-                output.flush()
-                os.fsync(output.fileno())
-            if total == 0:
-                raise HTTPException(400, 'Empty file')
-            return total, digest.hexdigest()
-        except BaseException:
-            path.unlink(missing_ok=True)
-            raise
+        return await write_source(request.stream(), path, limit, settings.reserve, request.headers.get('content-length'))
 
     @app.get('/api/health')
     def health():
@@ -606,6 +589,8 @@ def create_app(settings=None):
     install_chunks(app, store, worker_auth, receive, settings.embeddings)
 
     install_accounts(app, lambda: app.state.accounts)
+    from .meeting_captures import install as install_meeting_captures
+    install_meeting_captures(app, project_or_404)
 
     from .evidence import install as install_evidence
     install_evidence(app, store)

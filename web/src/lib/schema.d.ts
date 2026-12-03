@@ -1187,6 +1187,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{pid}/meeting-captures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Captures */
+        get: operations["list_captures_api_projects__pid__meeting_captures_get"];
+        put?: never;
+        /** Invite Participant */
+        post: operations["invite_participant_api_projects__pid__meeting_captures_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/meeting-captures/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Switch Calendar */
+        put: operations["switch_calendar_api_projects__pid__meeting_captures_calendar_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/meeting-captures/{cid}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop Capture */
+        post: operations["stop_capture_api_projects__pid__meeting_captures__cid__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/meeting-captures/{cid}/retry-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry Import */
+        post: operations["retry_import_api_projects__pid__meeting_captures__cid__retry_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recordings/{rid}/evidence": {
         parameters: {
             query?: never;
@@ -1856,6 +1925,160 @@ export interface paths {
         head?: never;
         /** Rename */
         patch: operations["rename_api_recordings__rid__reports__report_id__patch"];
+        trace?: never;
+    };
+    "/api/recordings/{rid}/reports/{report_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit Content */
+        put: operations["edit_content_api_recordings__rid__reports__report_id__content_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recordings/{rid}/reports/{report_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Content Versions */
+        get: operations["content_versions_api_recordings__rid__reports__report_id__versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recordings/{rid}/reports/{report_id}/versions/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Content Version */
+        get: operations["content_version_api_recordings__rid__reports__report_id__versions__number__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recordings/{rid}/reports/{report_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Comments */
+        get: operations["comments_api_recordings__rid__reports__report_id__comments_get"];
+        put?: never;
+        /** Add Comment */
+        post: operations["add_comment_api_recordings__rid__reports__report_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recordings/{rid}/reports/{report_id}/comments/{cid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Resolve Comment */
+        patch: operations["resolve_comment_api_recordings__rid__reports__report_id__comments__cid__patch"];
+        trace?: never;
+    };
+    "/api/recordings/{rid}/reports/{report_id}/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Proposals */
+        get: operations["proposals_api_recordings__rid__reports__report_id__proposals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recordings/{rid}/reports/{report_id}/proposals/{jid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Proposal */
+        get: operations["proposal_api_recordings__rid__reports__report_id__proposals__jid__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recordings/{rid}/reports/{report_id}/proposals/{jid}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Proposal */
+        post: operations["apply_proposal_api_recordings__rid__reports__report_id__proposals__jid__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recordings/{rid}/reports/{report_id}/proposals/{jid}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discard Proposal */
+        post: operations["discard_proposal_api_recordings__rid__reports__report_id__proposals__jid__discard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/recordings/{rid}/reports/{report_id}/archive": {
@@ -2575,6 +2798,46 @@ export interface components {
             expected_source_sha256: string;
             override: components["schemas"]["OverrideInput"];
         };
+        /** CalendarSwitch */
+        CalendarSwitch: {
+            /** Enabled */
+            enabled: boolean;
+        };
+        /** CaptureList */
+        CaptureList: {
+            /** Enabled */
+            enabled: boolean;
+            /** Invite Address */
+            invite_address: string | null;
+            /** Calendar Enabled */
+            calendar_enabled: boolean;
+            /** Calendar Error */
+            calendar_error: string | null;
+            /** Captures */
+            captures: components["schemas"]["CaptureView"][];
+        };
+        /** CaptureView */
+        CaptureView: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "queued" | "dispatching" | "active" | "importing" | "import_failed" | "complete" | "failed" | "cancelled";
+            /** Provider State */
+            provider_state: string | null;
+            /** Error */
+            error: string | null;
+            /** Stop Requested */
+            stop_requested: boolean;
+            /** Created */
+            created: number;
+            /** Recording Id */
+            recording_id: string | null;
+        };
         /** ChunkInput */
         ChunkInput: {
             /** Start */
@@ -2626,6 +2889,25 @@ export interface components {
             segments: components["schemas"]["Segment"][];
             /** Artifacts */
             artifacts: components["schemas"]["ArtifactInput"][];
+        };
+        /** ContentVersion */
+        ContentVersion: {
+            /** Version */
+            version: number;
+            /** Created */
+            created: number;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "initial" | "manual" | "agent";
+            /** Instruction */
+            instruction: string;
+        };
+        /** ContentVersions */
+        ContentVersions: {
+            /** Versions */
+            versions: components["schemas"]["ContentVersion"][];
         };
         /** CorrectionCandidateHit */
         CorrectionCandidateHit: {
@@ -2685,6 +2967,15 @@ export interface components {
             start: number;
             /** End */
             end: number;
+        };
+        /** CreateReportComment */
+        CreateReportComment: {
+            /** Anchor Id */
+            anchor_id?: string | null;
+            /** Text */
+            text: string;
+            /** Expected Revision */
+            expected_revision: number;
         };
         /** Credential */
         Credential: {
@@ -2759,6 +3050,12 @@ export interface components {
              *     }
              */
             options: components["schemas"]["SpeakerOptions"];
+        };
+        /** EditReport */
+        EditReport: {
+            /** Expected Revision */
+            expected_revision: number;
+            report: components["schemas"]["Report-Input"];
         };
         /** EnrichmentJob */
         EnrichmentJob: {
@@ -2864,6 +3161,18 @@ export interface components {
             visuals: boolean;
             /** Previous Report Id */
             previous_report_id?: string | null;
+            /**
+             * Update Existing
+             * @default false
+             */
+            update_existing: boolean;
+            /** Base Revision */
+            base_revision?: number | null;
+            /**
+             * Propose Changes
+             * @default true
+             */
+            propose_changes: boolean;
             /**
              * Start
              * @default 0
@@ -3252,6 +3561,32 @@ export interface components {
             /** Marks */
             marks: components["schemas"]["MarkView"][];
         };
+        /** MeetingRequest */
+        MeetingRequest: {
+            /** Meeting Url */
+            meeting_url: string;
+            /** Request Key */
+            request_key: string;
+            /** Title */
+            title: string;
+            /**
+             * Language
+             * @default auto
+             * @enum {string}
+             */
+            language: "auto" | "en" | "es";
+            /**
+             * Transcription Provider
+             * @default local
+             * @enum {string}
+             */
+            transcription_provider: "local" | "openai";
+            /**
+             * Diarize
+             * @default false
+             */
+            diarize: boolean;
+        };
         /** Member */
         Member: {
             /** Email */
@@ -3627,6 +3962,24 @@ export interface components {
             /** Item Ids */
             item_ids: string[];
         };
+        /** ReportComment */
+        ReportComment: {
+            /** Id */
+            id: string;
+            /** Anchor Id */
+            anchor_id: string | null;
+            /** Text */
+            text: string;
+            /** Resolved */
+            resolved: boolean;
+            /** Created */
+            created: number;
+        };
+        /** ReportComments */
+        ReportComments: {
+            /** Comments */
+            comments: components["schemas"]["ReportComment"][];
+        };
         /** ReportDetail */
         ReportDetail: {
             /** Id */
@@ -3655,6 +4008,38 @@ export interface components {
             report: components["schemas"]["Report-Output"];
             /** Selected Image Count */
             selected_image_count: number;
+            /** Content Version */
+            content_version: number;
+        };
+        /** ReportProposal */
+        ReportProposal: {
+            /** Base Revision */
+            base_revision: number;
+            report: components["schemas"]["Report-Output"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "applied" | "discarded";
+        };
+        /** ReportProposalRow */
+        ReportProposalRow: {
+            /** Job Id */
+            job_id: string;
+            /** Base Revision */
+            base_revision: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "applied" | "discarded";
+            /** Created */
+            created: number;
+        };
+        /** ReportProposals */
+        ReportProposals: {
+            /** Proposals */
+            proposals: components["schemas"]["ReportProposalRow"][];
         };
         /** ReportView */
         ReportView: {
@@ -3700,6 +4085,11 @@ export interface components {
             token: string;
             /** Password */
             password: string;
+        };
+        /** ResolveReportComment */
+        ResolveReportComment: {
+            /** Resolved */
+            resolved: boolean;
         };
         /** ReviewReport */
         ReviewReport: {
@@ -6731,6 +7121,171 @@ export interface operations {
             };
         };
     };
+    list_captures_api_projects__pid__meeting_captures_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    invite_participant_api_projects__pid__meeting_captures_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetingRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    switch_calendar_api_projects__pid__meeting_captures_calendar_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalendarSwitch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_capture_api_projects__pid__meeting_captures__cid__stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                cid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_import_api_projects__pid__meeting_captures__cid__retry_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                cid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_evidence_api_recordings__rid__evidence_get: {
         parameters: {
             query?: never;
@@ -8342,6 +8897,343 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReportView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_content_api_recordings__rid__reports__report_id__content_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditReport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    content_versions_api_recordings__rid__reports__report_id__versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentVersions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    content_version_api_recordings__rid__reports__report_id__versions__number__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+                report_id: string;
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    comments_api_recordings__rid__reports__report_id__comments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportComments"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_comment_api_recordings__rid__reports__report_id__comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReportComment"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportComment"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_comment_api_recordings__rid__reports__report_id__comments__cid__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+                report_id: string;
+                cid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveReportComment"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportComment"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    proposals_api_recordings__rid__reports__report_id__proposals_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportProposals"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    proposal_api_recordings__rid__reports__report_id__proposals__jid__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+                report_id: string;
+                jid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportProposal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_proposal_api_recordings__rid__reports__report_id__proposals__jid__apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+                report_id: string;
+                jid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_proposal_api_recordings__rid__reports__report_id__proposals__jid__discard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+                report_id: string;
+                jid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportProposal"];
                 };
             };
             /** @description Validation Error */

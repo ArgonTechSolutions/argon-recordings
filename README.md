@@ -17,8 +17,8 @@ A self-hosted workspace for finding the useful moments in recordings. Built by A
 - Choose self-hosted Turbo or OpenAI transcription per recording. Both support optional speaker labels. Local workers prepare the offline speaker models during installation. Automatic speaker counts remain experimental and labels can be edited in the transcript.
 - Timeline marks, source-derived screenshots/clips, reviewed visual suggestions, and synchronized evidence playback.
 - Invitation-only accounts, project permissions, OIDC/admin MFA, account-scoped MCP access and a cited-summary skill; explicit report review and portable evidence ZIPs.
-- Generate summaries, action lists and custom or visual reports in the mobile-ready Reports tab. Ask for a figure, add context or submit questions when generating or refining a report. Drafts can include transcript citations, images and playable clips. [AI reports](docs/AI-REPORTS.md)
-- Preview the recording files associated with a Google Meet invitation through the pilot provider interface. [Meeting provider pilot](docs/MEETING-PROVIDERS.md)
+- Generate summaries, action lists and custom or visual reports in the Reports tab. Edit an existing report alongside its original text, comment on specific items and review proposed additions before applying them. Reports retain their version history, transcript citations and linked media. [AI reports](docs/AI-REPORTS.md)
+- Record a Meet tab in the browser or connect a visible meeting participant that captures audio and imports it into a project. The Google Meet pilot supports direct links and accepted calendar invitations. [Meeting provider pilot](docs/MEETING-PROVIDERS.md)
 
 Start with the [speakers → video → agent summary workflow](docs/FUNCTIONAL-WORKFLOW.md). Model optimization is deferred while the functional workflow is prepared for owner use; local checks do not establish installed/private-recording acceptance.
 

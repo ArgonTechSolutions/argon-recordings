@@ -1,10 +1,43 @@
 # Meeting invitations and the Google Meet pilot
 
-The first pilot resolves a calendar invitation to recording files that a meeting organizer has generated in Meet. An operator can preview one occurrence today. Automatic calendar monitoring, project import and joining a call as a visible participant are separate implementation stages.
+## Record a meeting on Essentials Starter
 
-Google announced the shutdown of its real-time Meet Media API for 15 January 2027. The supported Meet REST API can discover recordings saved in the organizer’s Drive. Recording must be enabled for an eligible meeting and a file must be generated. An invitation alone guarantees neither a recording nor permission to download it. [Meet release notes](https://developers.google.com/workspace/meet/release-notes) · [Meet artifacts](https://developers.google.com/workspace/meet/api/guides/artifacts)
+Open **Upload recording → Recording source → Invite to Google Meet** in the destination project. With a connected participant, paste the Meet link and select **Invite participant**. Admit **Argon Recordings** to the meeting. The participant announces the recording and captures the audio. Argon shows admission and recording status, imports the finished MP3 and queues it for the selected transcription engine. **Stop participant** asks it to leave. **Retry audio import** retrieves the existing recording if transfer failed. A participant can be refused admission or encounter an organization’s meeting restrictions.
 
-## Run the read-only pilot
+**Record a Meet tab** works independently from the participant service. In a browser that supports sharing tab audio, select the Meet tab, enable tab audio and include your microphone to capture your voice. Stop the recording, review it and upload it to the project.
+
+Google lists the Meet Media API developer preview for shutdown on 15 January 2027. The participant pilot uses the regular meeting client through Attendee. Google can change that client and its admission rules. The capture adapter isolates those changes from Argon’s projects, transcriptions and reports. The REST artifact preview below remains available to organizers who already have a native recording. [Google Meet release notes](https://developers.google.com/workspace/meet/release-notes) · [Meet artifacts](https://developers.google.com/workspace/meet/api/guides/artifacts) · [Attendee project](https://github.com/attendee-labs/attendee)
+
+## Connect the optional participant
+
+Configure an existing Attendee instance and its media storage on the Argon coordinator or local installation. The provider handles the visible meeting client. Its transcription is disabled for each invitation. The local coordinator owns project authorization, transcription settings, the upload limit, participant state and audio import. The implementation targets the public contract at revision `7da95241a93aa5c4100a22ac96a58ca69a2acfbe`. [Provider API contract](https://github.com/attendee-labs/attendee/blob/7da95241a93aa5c4100a22ac96a58ca69a2acfbe/docs/openapi.yml)
+
+```toml
+[meeting_bot]
+provider = "attendee-google-meet"
+origin = "https://recorder.example.org"
+media_origin = "https://recordings-storage.example.org"
+key_file = "/private/attendee-api-key"
+```
+
+Use the exact HTTPS origin that serves the signed recording download. The API token uses a private regular file, mounted read-only on the coordinator. The download uses the signed URL and accepts only the configured storage origin. The participant can be replaced by implementing the meeting adapter’s join, lookup, status, stop and audio operations. Argon uses a durable invitation ID to reconcile a lost response before importing the audio into the original project.
+
+For organizations that require signed-in guests, configure the participant’s Google identity in Attendee and set `use_login = true` under `[meeting_bot]`. The adapter then asks Attendee to sign in when required. The meeting host controls admission. [Attendee bot settings](https://docs.attendee.dev/api-reference/tag/bots/post/api/v1/bots)
+
+### Invitations by email
+
+Connect a dedicated Google calendar to Attendee, then set these four optional fields under the same `[meeting_bot]` section. A project owner enables **Join accepted calendar invitations** in the Meet panel. [Attendee calendar integration](https://docs.attendee.dev/guides/calendarintegration)
+
+```toml
+calendar_id = "cal_example"
+project_id = "11111111111111111111111111111111"
+invite_address = "recordings@example.org"
+organizer = "host@example.org"
+```
+
+The organizer invites that address to a timed Meet event and the calendar identity accepts. Around the start time, the coordinator verifies the configured calendar, organizer, accepted attendee entry and Meet conference link. It rechecks that occurrence before joining, while present and before importing the audio. Withdrawal of the invitation or loss of access stops the participant and cancels import. Calendar captures use self-hosted transcription. The polling interval for new invitations is 30 seconds and the late-join window is five minutes. After a longer outage, a project editor can invite the participant by link. Each recurring occurrence has its own identity. Turning off calendar invitations also stops active calendar participants.
+
+## Preview a native Google recording
 
 Use the Calendar event ID of a single occurrence on the invited account’s primary calendar. Supply that account’s short-lived OAuth access token through the process environment as `MEETING_PREVIEW_ACCESS_TOKEN`. The preview needs Calendar event read access and `meetings.space.readonly`. It reads invitation and recording metadata. It does not download media, change the RSVP or start a paid job. [Calendar events](https://developers.google.com/workspace/calendar/api/v3/reference/events/get) · [Meet conference records](https://developers.google.com/workspace/meet/api/reference/rest/v2/conferenceRecords/list)
 
@@ -30,14 +63,4 @@ The adapter checks the invited account’s own attendee entry and the event’s 
 
 One call can produce several MP4 files if recording stops and restarts. Meet metadata can outlast a deleted Drive file. A download needs a separate Drive permission check. [Recording resource](https://developers.google.com/workspace/meet/api/reference/rest/v2/conferenceRecords.recordings) · [Drive download requirements](https://developers.google.com/workspace/drive/api/guides/manage-downloads)
 
-## From preview to automatic import
-
-1. Bind a provider connection and its invitation address to an Argon project through an authorized project owner. Use a dedicated Workspace identity for the pilot. Decide who may invite it and which organizer can supply a readable recording. The UI should show that project and the invitation address.
-2. Observe changes on the connected calendar and persist the sync cursor after processing all returned pages. Process cancellations, declines, reschedules and recurrence exceptions. A notification schedules discovery. The service rereads the authorized event before considering any media. [Calendar incremental synchronization](https://developers.google.com/workspace/calendar/api/guides/sync)
-3. Call the adapter through `MeetingProvider.preview`. The registry in `backend/argon_recordings/meeting_providers.py` maps provider names to adapters. An adapter owns provider URLs, scopes, occurrence matching and artifact discovery. It returns a common state and media references. Additional platforms can implement that interface with their own discovery rules.
-4. Extend each adapter with a streaming media reader. In a coordinator-owned job, check project membership and Drive download access, then feed the bytes through the existing recording creation and upload controls. Persist the destination recording ID before transfer. Enforce a unique key over connection, project and provider artifact ID so retries resume the same recording. Select the transcription engine and diarization through the project’s explicit settings.
-5. Record completion, missing recording, revoked access and size-limit failures in the project. Give pending recordings a retry deadline. Failed transfers retain their state and permit an explicit retry. The connector must not enqueue a second paid transcription after an ambiguous completion.
-
-Post-meeting import is a moderate integration with documented APIs. The operational work is identity, access, reliable delivery and recovery. A live attendee is a different, higher-complexity integration requiring a supported media transport, a visible participant identity, admission and handling for recording consent. Browser capture in the app is available when someone at the meeting can share the relevant tab or microphone.
-
-Pilot acceptance requires a controlled Workspace invitation with recording enabled, a confirmed downloadable file, and a second occurrence reusing the same Meet code. Also exercise denied access and a call with recording off. The local fixture suite covers the discovery contract. Live Workspace authorization and automatic import remain outstanding.
+The native preview reads Google recording metadata. The live participant uses the registry in `meeting_bots.py` and the coordinator in `meeting_captures.py`. A controlled Essentials Starter meeting with a connected participant, an admitted guest and a completed audio import is the final live acceptance check.

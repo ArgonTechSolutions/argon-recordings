@@ -1,5 +1,6 @@
 """Synthetic provider for the bounded reports browser check. Never a runtime entrypoint."""
 import asyncio
+import copy
 import json
 import os
 
@@ -15,7 +16,12 @@ _failed_requests = set()
 async def synthetic_response(request):
     await asyncio.sleep(.5)
     payload=json.loads(request.content)
-    first=json.loads(payload['input'][0]['content'])
+    user_content=payload['input'][0]['content']
+    if isinstance(user_content,list):
+        context_text=next(item['text'] for item in user_content if item.get('type')=='input_text')
+    else:
+        context_text=user_content
+    first=json.loads(context_text)
     if payload['model']==READER_MODEL:
         passages=first.get('passages',first.get('notes'))
         ids=list(dict.fromkeys(sid for item in passages for sid in item.get('segment_ids',[item.get('id')])))[:4]
@@ -34,22 +40,35 @@ async def synthetic_response(request):
                     'interval':{'start':segments[0]['start'],'end':segments[0]['end']}}]
         if 'screen' in outputs:
             citations.append({'id':'screen','kind':'image','evidence_id':'frame:frame-0000.jpg','interval':{'start':0,'end':0}})
-        report={'template_version':'argon-summary-v3','reference':reference,'scope':first['scope'],
-            'language':first['language'],'coverage':'complete','limitations':[], 'citations':citations,
-            'items':[{'id':'main','kind':'action' if first['kind']=='actions' else 'summary','basis':'explicit',
-                'text':'Review the mobile workflow. Source: '+segments[0]['text'],
-                'citation_ids':[c['id'] for c in citations],'owner':None,'due':None,'visual_observation':False}]}
-        if first['kind']=='report':
-            report['items'] += [
-                {'id':'delivery','kind':'action','basis':'explicit','text':'Deliver the mobile design',
-                 'citation_ids':['source'],'owner':None,'due':{'text':'2026-11-05','quote':segments[0]['text'],'citation_ids':['source']}},
-                {'id':'followup','kind':'action','basis':'explicit','text':'Follow up on accessibility',
-                 'citation_ids':['source'],'owner':None,'due':{'text':'Friday','quote':segments[0]['text'],'citation_ids':['source']}}]
-            report['blocks']=[{'id':'visual','kind':'figure','title':'Mobile design review','item_ids':['main']},
-                              {'id':'deliverables','kind':'calendar','title':'Deliverables','item_ids':['delivery','followup']}]
+        if first.get('previous_report'):
+            # Model a deterministic update while retaining valid source/evidence links.
+            report=copy.deepcopy(first['previous_report'])
+            report['items'][0]['text'] += ' Clarified next step: confirm the owner before delivery.'
+            removed_id=report['items'][-1]['id']
+            report['items']=[item for item in report['items'] if item['id']!=removed_id]
+            for block in report.get('blocks',[]):
+                block['item_ids']=[item_id for item_id in block['item_ids'] if item_id!=removed_id]
+            report['blocks']=[block for block in report.get('blocks',[]) if block['item_ids']]
+            if report.get('blocks'):
+                report['blocks'][0]['title'] += ' · Updated'
+            report['limitations']=(report.get('limitations') or [])+['The owner still needs confirmation.']
         else:
-            report['blocks']=[{'id':'overview','kind':'actions' if first['kind']=='actions' else 'key_points',
-                              'title':'Next steps' if first['kind']=='actions' else 'Overview','item_ids':['main']}]
+            report={'template_version':'argon-summary-v3','reference':reference,'scope':first['scope'],
+                'language':first['language'],'coverage':'complete','limitations':[], 'citations':citations,
+                'items':[{'id':'main','kind':'action' if first['kind']=='actions' else 'summary','basis':'explicit',
+                    'text':'Review the mobile workflow. Source: '+segments[0]['text'],
+                    'citation_ids':[c['id'] for c in citations],'owner':None,'due':None,'visual_observation':False}]}
+            if first['kind']=='report':
+                report['items'] += [
+                    {'id':'delivery','kind':'action','basis':'explicit','text':'Deliver the mobile design',
+                     'citation_ids':['source'],'owner':None,'due':{'text':'2026-11-05','quote':segments[0]['text'],'citation_ids':['source']}},
+                    {'id':'followup','kind':'action','basis':'explicit','text':'Follow up on accessibility',
+                     'citation_ids':['source'],'owner':None,'due':{'text':'Friday','quote':segments[0]['text'],'citation_ids':['source']}}]
+                report['blocks']=[{'id':'visual','kind':'figure','title':'Mobile design review','item_ids':['main']},
+                                  {'id':'deliverables','kind':'calendar','title':'Deliverables','item_ids':['delivery','followup']}]
+            else:
+                report['blocks']=[{'id':'overview','kind':'actions' if first['kind']=='actions' else 'key_points',
+                                  'title':'Next steps' if first['kind']=='actions' else 'Overview','item_ids':['main']}]
         output=[{'type':'message','role':'assistant','content':[{'type':'output_text','text':json.dumps(report)}]}]
     return httpx.Response(200,json={'status':'completed','output':output,'usage':{'input_tokens':100,'output_tokens':100}})
 

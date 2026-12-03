@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { ValueSelect } from "@/components/value-select"
+import { MeetingCapture } from "@/components/meeting-capture"
 import {
   preview,
   request,
@@ -505,7 +506,7 @@ export function UploadDialog({
         }
       }}
     >
-      <DialogContent aria-describedby={undefined}>
+      <DialogContent aria-describedby={undefined} className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Upload recording</DialogTitle>
         </DialogHeader>
@@ -513,7 +514,7 @@ export function UploadDialog({
           className="dialog-form"
           onSubmit={(e) => {
             e.preventDefault()
-            mutation.mutate()
+            if (captureMode !== "meet") mutation.mutate()
           }}
         >
           <label className="upload-input-mode">
@@ -539,9 +540,15 @@ export function UploadDialog({
                 { value: "camera", label: "Record camera and microphone" },
                 { value: "camera-only", label: "Record camera only" },
                 { value: "screen", label: "Record screen" },
+                { value: "meet", label: "Invite to Google Meet" },
               ]}
             />
           </label>
+          {captureMode === "meet" ? (
+            <MeetingCapture key={project.id} project={project} apiAvailable={transcriptionApiAvailable}
+              diarizationAvailable={diarizationAvailable} openRecording={onComplete}
+              recordTab={() => {setCaptureMode("screen"); setAddMicrophone(true)}} />
+          ) : (<>
           {captureMode === "file" ? (
             <label
               className={`file-drop ${file ? "has-file" : ""}`}
@@ -803,6 +810,7 @@ export function UploadDialog({
               </Button>
             )}
           </div>
+          </>)}
         </form>
       </DialogContent>
     </Dialog>

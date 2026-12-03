@@ -11,7 +11,7 @@ fs.mkdirSync(evidence, { recursive: true })
 const data = fs.mkdtempSync(path.join(evidence, "capture-data-"))
 const env = {
   ...process.env,
-  PYTHONPATH: "/workspace/backend",
+  PYTHONPATH: "/workspace/backend:/workspace/backend/tests",
   RECORDINGS_DATA: data,
   RECORDINGS_STATIC: "/workspace/web/dist",
   RECORDINGS_WORKER_TOKEN: "synthetic-capture-test",
@@ -23,7 +23,7 @@ const server = spawn(
   [
     "-m",
     "uvicorn",
-    "argon_recordings.api:create_app",
+    "meeting_fixture:browser_app",
     "--factory",
     "--host",
     "127.0.0.1",
@@ -169,6 +169,26 @@ try {
   }
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.getByRole("combobox", { name: "Recording source" }).click()
+  await page.getByRole("option", { name: "Invite to Google Meet" }).click()
+  await page.getByLabel("Google Meet link").fill("https://meet.google.com/abc-defg-hij")
+  await page.getByLabel("Recording title").fill("Meet pilot browser check")
+  await page.getByRole("button", {name: "Invite participant",exact:true}).click()
+  await page.getByText("Audio imported", {exact:true}).waitFor()
+  const imported=(await (await fetch(base+"/api/projects/"+secondProject.id+"/recordings")).json()).find(r=>r.title==="Meet pilot browser check")
+  assert.equal(imported.filename,"meeting.mp3")
+  const probe=JSON.parse(execFileSync("ffprobe",["-v","error","-show_streams","-of","json",path.join(data,"sources",imported.id)]))
+  assert.deepEqual(probe.streams.map(s=>s.codec_name),["mp3"])
+  await checkDialogFit(320)
+  await page.screenshot({path: path.join(evidence,"meet-participant-320.png"),fullPage:true})
+  await dialog.getByRole("button", {name: "Open recording"}).click()
+  await page.getByRole("heading", {name: "Meet pilot browser check", exact:true}).waitFor()
+  await page.getByRole("button", {name: "Upload recording", exact:true}).first().click()
+  await page.getByRole("combobox", {name: "Recording source"}).click()
+  await page.getByRole("option", {name: "Invite to Google Meet"}).click()
+  await page.getByRole("button", {name: "Record a Meet tab"}).click()
+  assert.equal(await page.getByLabel("Include my microphone").isChecked(),true)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.getByRole("combobox", { name: "Recording source" }).click()
   await page.getByRole("option", { name: "Record microphone" }).click()
   await page.evaluate(() => {
     navigator.mediaDevices.getUserMedia = () =>
@@ -310,7 +330,7 @@ try {
     }
   }
   assert.deepEqual(errors, [])
-  console.log("Passed bounded microphone, camera and screen capture, late permission cleanup, and responsive dialog checks.")
+  console.log("Passed meeting invitation to MP3 import, tab capture entry, microphone, camera, screen, late-permission cleanup and responsive dialog checks.")
 } finally {
   if (browser) await browser.close()
   if (server.exitCode === null) {
