@@ -37,7 +37,7 @@ class RenameSpeaker(MarkMutation):
 
 class OverrideInput(Strict):
     interval: TimelineRange
-    speaker: str | None = Field(default=None, pattern=r'^speaker-[0-9]{1,4}$')
+    speaker: str | None = Field(default=None, pattern=r'^speaker-[0-9]{1,9}$')
 
 
 class AssignSpeaker(MarkMutation):

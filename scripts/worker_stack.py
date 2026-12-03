@@ -70,6 +70,10 @@ def worker_args(config, installed, index):
              '-v', credential_volume(config, index) + ':/run/worker-credentials/self:ro',
              '-e', 'RECORDINGS_WORKER_ID=worker-' + str(index),
              '-e', 'RECORDINGS_JOB_TIMEOUT_SECONDS=' + str(config['timeout'])]
+    if config['diarization']:
+        directory = config['home'] / 'models' / 'diarization'
+        args += ['--mount', f'type=bind,src={directory},dst=/models/diarization,readonly',
+                 '-e', 'RECORDINGS_DIARIZATION_DIR=/models/diarization']
     return [*args, '--entrypoint', 'python', installed['image'], '-m', 'argon_recordings.isolated', 'worker']
 
 

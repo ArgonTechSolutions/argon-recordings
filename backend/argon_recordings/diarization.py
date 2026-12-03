@@ -50,7 +50,7 @@ class DiarizationRequest(Strict):
 
 
 class SpeakerTurn(TimelineRange):
-    speaker: str = Field(pattern=r'^speaker-[0-9]{1,4}$')
+    speaker: str = Field(pattern=r'^speaker-[0-9]{1,9}$')
 
 
 class DiarizationCompletion(Strict):
@@ -101,6 +101,46 @@ def job_view(row):
 
 
 def install(app, get_store, worker_auth):
+    def schedule_local(db, rid, options=None):
+        store = get_store()
+        actual = current_reference(db, store, rid)
+        if not db.execute("SELECT 1 FROM artifacts WHERE recording_id=? AND name='audio.wav'", (rid,)).fetchone():
+            raise HTTPException(409, 'Retained audio is unavailable')
+        options = options or SpeakerOptions()
+        payload = dict(source=actual.source_sha256, transcript=actual.versions.transcript,
+                       recording=rid, model=MODEL, options=options.model_dump())
+        key = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+        previous = db.execute('SELECT * FROM diarization_jobs WHERE cache_key=?', (key,)).fetchone()
+        if previous and previous['state'] in {'queued','running','completed'}:
+            return job_view(previous)
+        failure = None
+        if db.execute("SELECT count(*) FROM diarization_jobs WHERE state IN ('queued','running')").fetchone()[0] >= 32:
+            failure = 'Speaker task queue is full'
+        if not previous and db.execute('SELECT count(*) FROM diarization_jobs WHERE recording_id=?', (rid,)).fetchone()[0] >= 100:
+            failure = 'Speaker task history limit reached'
+        if failure:
+            if previous:
+                db.execute("UPDATE diarization_jobs SET state='failed',error=?,lease_id=NULL,lease_until=NULL,model=?,reference=?,progress=0,worker=NULL,result_sha=NULL WHERE id=?",
+                           (failure,MODEL,actual.model_dump_json(),previous['id']))
+                return job_view(db.execute('SELECT * FROM diarization_jobs WHERE id=?', (previous['id'],)).fetchone())
+            jid = identity()
+            db.execute('INSERT INTO diarization_jobs(id,recording_id,reference,options,cache_key,state,error,created,model) VALUES(?,?,?,?,?,?,?,?,?)',
+                       (jid,rid,actual.model_dump_json(),options.model_dump_json(),key,'failed',failure,time.time(),MODEL))
+            return job_view(db.execute('SELECT * FROM diarization_jobs WHERE id=?', (jid,)).fetchone())
+        db.execute("UPDATE diarization_jobs SET state='cancelled',lease_id=NULL,lease_until=NULL WHERE recording_id=? AND state IN ('queued','running')", (rid,))
+        if previous:
+            db.execute("UPDATE diarization_jobs SET state='queued',attempts=0,lease_id=NULL,lease_until=NULL,error=NULL,model=?,reference=?,progress=0,worker=NULL,result_sha=NULL WHERE id=?",
+                       (MODEL,actual.model_dump_json(), previous['id']))
+            row = db.execute('SELECT * FROM diarization_jobs WHERE id=?', (previous['id'],)).fetchone()
+        else:
+            jid = identity()
+            db.execute('INSERT INTO diarization_jobs(id,recording_id,reference,options,cache_key,state,created,model) VALUES(?,?,?,?,?,?,?,?)',
+                       (jid,rid,actual.model_dump_json(),options.model_dump_json(),key,'queued',time.time(),MODEL))
+            row = db.execute('SELECT * FROM diarization_jobs WHERE id=?', (jid,)).fetchone()
+        return job_view(row)
+
+    app.state.schedule_local_diarization = schedule_local
+
     def leased(db, jid, token, request, completed=False):
         row = db.execute('SELECT * FROM diarization_jobs WHERE id=?', (jid,)).fetchone()
         worker = getattr(request.state, 'worker_id', None)
@@ -140,28 +180,7 @@ def install(app, get_store, worker_auth):
             actual = current_reference(db, store, rid)
             if not compatible(body.reference, actual):
                 raise HTTPException(409, 'Transcript or source changed; refresh before diarizing')
-            if not db.execute("SELECT 1 FROM artifacts WHERE recording_id=? AND name='audio.wav'", (rid,)).fetchone():
-                raise HTTPException(409, 'Retained audio is unavailable')
-            # Freeze semantic identity independently of annotations/speaker edits.
-            payload = dict(source=actual.source_sha256, transcript=actual.versions.transcript,
-                           recording=rid, model=MODEL, options=body.options.model_dump())
-            key = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-            previous = db.execute('SELECT * FROM diarization_jobs WHERE cache_key=?', (key,)).fetchone()
-            if previous and previous['model'] == MODEL and previous['state'] in {'queued', 'running', 'completed'}:
-                return job_view(previous)
-            if db.execute("SELECT count(*) FROM diarization_jobs WHERE state IN ('queued','running')").fetchone()[0] >= 32:
-                raise HTTPException(429, 'Speaker task queue is full')
-            db.execute("UPDATE diarization_jobs SET state='cancelled',lease_id=NULL,lease_until=NULL WHERE recording_id=? AND state IN ('queued','running')", (rid,))
-            if previous:
-                db.execute("UPDATE diarization_jobs SET state='queued',attempts=0,lease_id=NULL,lease_until=NULL,error=NULL,model=?,reference=?,progress=0,worker=NULL,result_sha=NULL WHERE id=?", (MODEL,actual.model_dump_json(),previous['id']))
-                jid = previous['id']
-            else:
-                if db.execute('SELECT count(*) FROM diarization_jobs WHERE recording_id=?', (rid,)).fetchone()[0] >= 100:
-                    raise HTTPException(409, 'Speaker task history limit reached')
-                jid = identity()
-                db.execute('INSERT INTO diarization_jobs(id,recording_id,reference,options,cache_key,state,created,model) VALUES(?,?,?,?,?,?,?,?)',
-                           (jid, rid, actual.model_dump_json(), body.options.model_dump_json(), key, 'queued', time.time(), MODEL))
-            return job_view(db.execute('SELECT * FROM diarization_jobs WHERE id=?', (jid,)).fetchone())
+            return schedule_local(db, rid, body.options)
 
     @app.get('/api/recordings/{rid}/diarization', response_model=list[DiarizationJob])
     def list_jobs(rid: str):

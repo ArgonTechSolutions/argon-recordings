@@ -183,6 +183,12 @@ export function SpeakerReview({
           onChange={setFilter}
         />
       </div>
+      {!state?.stale && state?.model?.endsWith(":per-clip-identities") && (
+        <p>
+          Speaker labels restart in each audio clip. The same person can appear
+          under several labels.
+        </p>
+      )}
       {job && (
         <p role="status">
           {job.state === "running"

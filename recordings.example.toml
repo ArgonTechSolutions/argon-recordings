@@ -6,6 +6,7 @@ name = "argon-recordings"
 
 [models]
 transcription = "turbo"
+diarization = true # Prepare offline speaker models on worker hosts. Each recording can opt in.
 embedding = "large" # large (recommended), base, small, or off
 # Optional: reuse the prepared Philemon benchmark model instead of downloading it.
 # turbo_path = "/path/to/benchmark/data/models/large-v3-turbo"

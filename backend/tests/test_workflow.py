@@ -144,7 +144,7 @@ def test_actual_pull_protocol_with_synthetic_inference(client, tmp_path):
     def fake_extract(source, output):
         audio = output / 'audio.wav'
         audio.write_bytes(wav())
-        return 1, audio, [{'name': 'audio.wav', 'kind': 'audio', 'time': None}]
+        return 1, audio, [{'name': 'audio.wav', 'kind': 'audio', 'time': None}], False, True
     class Synthetic:
         def transcribe(self, audio, language, advance):
             assert language == 'es'
@@ -157,6 +157,29 @@ def test_actual_pull_protocol_with_synthetic_inference(client, tmp_path):
             assert run_once(transport, Synthetic(), tmp_path)
     assert client.get(f'/api/recordings/{rid}').json()['status'] == 'ready'
     assert client.get('/api/search', params={'project_id': client.get(f'/api/recordings/{rid}').json()['project_id'], 'q': 'evidence'}).json()
+
+
+def test_actual_pull_protocol_publishes_video_without_audio_or_transcript(client, tmp_path):
+    pid=project(client)
+    recording=client.post(f'/api/projects/{pid}/recordings',json={
+        'title':'Camera only','filename':'camera.webm','language':'auto',
+    }).json()
+    rid=recording['id']
+    assert client.put(f'/api/recordings/{rid}/source',content=b'synthetic video').status_code==200
+    def forward(request):
+        return client.request(request.method,str(request.url),headers=dict(request.headers),content=request.read())
+    def fake_extract(source,output):
+        frame=output/'frame-0000.jpg'; frame.write_bytes(b'\xff\xd8\xff')
+        return 2.5,None,[{'name':frame.name,'kind':'frame','time':0}],True,False
+    with httpx.Client(base_url='http://testserver',headers=AUTH,transport=httpx.MockTransport(forward)) as transport:
+        with patch('argon_recordings.worker.extract',fake_extract):
+            assert run_once(transport,None,tmp_path) is True
+    result=client.get(f'/api/recordings/{rid}').json()
+    assert result['status']=='ready'
+    assert result['has_audio'] is False and result['has_video'] is True
+    assert result['duration']==2.5
+    assert [item['kind'] for item in result['artifacts']]==['frame']
+    assert client.get(f'/api/recordings/{rid}/transcript').json()['segments']==[]
 
 
 def test_retry_preserves_source_and_fences_old_worker(client):

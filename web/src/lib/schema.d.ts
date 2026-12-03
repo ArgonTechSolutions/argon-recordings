@@ -3346,6 +3346,10 @@ export interface components {
             artifacts: components["schemas"]["ArtifactInput"][];
             /** Chunks */
             chunks: components["schemas"]["ChunkInput"][];
+            /** Has Video */
+            has_video?: boolean | null;
+            /** Has Audio */
+            has_audio?: boolean | null;
         };
         /** Project */
         Project: {
@@ -3442,6 +3446,21 @@ export interface components {
             filename: string;
             /** Language */
             language: string;
+            /**
+             * Transcription Provider
+             * @default local
+             * @enum {string}
+             */
+            transcription_provider: "local" | "openai";
+            /**
+             * Diarize
+             * @default false
+             */
+            diarize: boolean;
+            /** Has Video */
+            has_video?: boolean | null;
+            /** Has Audio */
+            has_audio?: boolean | null;
             /** Status */
             status: string;
             /** Bytes */
@@ -3488,6 +3507,17 @@ export interface components {
              * @enum {string}
              */
             priority: "normal" | "urgent";
+            /**
+             * Transcription Provider
+             * @default local
+             * @enum {string}
+             */
+            transcription_provider: "local" | "openai";
+            /**
+             * Diarize
+             * @default false
+             */
+            diarize: boolean;
         };
         /** RecordingRename */
         RecordingRename: {
@@ -4815,7 +4845,9 @@ export interface operations {
     };
     retry_api_recordings__rid__retry_post: {
         parameters: {
-            query?: never;
+            query?: {
+                confirm_openai_charges?: boolean;
+            };
             header?: never;
             path: {
                 rid: string;

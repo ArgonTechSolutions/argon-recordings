@@ -850,6 +850,16 @@
               "type": "string",
               "title": "Rid"
             }
+          },
+          {
+            "name": "confirm_openai_charges",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Confirm Openai Charges"
+            }
           }
         ],
         "responses": {
@@ -10259,7 +10269,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^speaker-[0-9]{1,4}$"
+                "pattern": "^speaker-[0-9]{1,9}$"
               },
               {
                 "type": "null"
@@ -10284,7 +10294,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^speaker-[0-9]{1,4}$"
+                "pattern": "^speaker-[0-9]{1,9}$"
               },
               {
                 "type": "null"
@@ -10402,8 +10412,29 @@
             },
             "type": "array",
             "maxItems": 4096,
-            "minItems": 1,
             "title": "Chunks"
+          },
+          "has_video": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Video"
+          },
+          "has_audio": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Audio"
           }
         },
         "additionalProperties": false,
@@ -10679,6 +10710,42 @@
             "type": "string",
             "title": "Language"
           },
+          "transcription_provider": {
+            "type": "string",
+            "enum": [
+              "local",
+              "openai"
+            ],
+            "title": "Transcription Provider",
+            "default": "local"
+          },
+          "diarize": {
+            "type": "boolean",
+            "title": "Diarize",
+            "default": false
+          },
+          "has_video": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Video"
+          },
+          "has_audio": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Audio"
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -10839,6 +10906,20 @@
             ],
             "title": "Priority",
             "default": "normal"
+          },
+          "transcription_provider": {
+            "type": "string",
+            "enum": [
+              "local",
+              "openai"
+            ],
+            "title": "Transcription Provider",
+            "default": "local"
+          },
+          "diarize": {
+            "type": "boolean",
+            "title": "Diarize",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -11689,7 +11770,7 @@
           },
           "speaker": {
             "type": "string",
-            "pattern": "^speaker-[0-9]{1,4}$",
+            "pattern": "^speaker-[0-9]{1,9}$",
             "title": "Speaker"
           }
         },

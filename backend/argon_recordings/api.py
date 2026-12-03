@@ -82,6 +82,8 @@ def create_app(settings=None):
         from .report_generation import Generation
         app.state.generation = Generation(app, settings, save_report, visual_actions)
         app.state.generation.start()
+        if hasattr(app.state, 'resume_openai_transcriptions'):
+            app.state.resume_openai_transcriptions()
         try:
             yield
         finally:
@@ -250,6 +252,7 @@ def create_app(settings=None):
 
     def view(row):
         row = dict(row)
+        row.pop('transcription_requester', None)
         with store().db() as db:
             job = db.execute('SELECT j.id,j.state,j.progress,j.stage,p.payload,p.updated FROM jobs j LEFT JOIN job_progress p ON p.job_id=j.id WHERE j.recording_id=?', (row['id'],)).fetchone()
             artifacts = db.execute('SELECT name,time,kind FROM artifacts WHERE recording_id=? ORDER BY time', (row['id'],)).fetchall()
@@ -303,12 +306,15 @@ def create_app(settings=None):
 
     @app.get('/api/health')
     def health():
+        from .ai_settings import controls
         with store().db() as db:
             needs_admin = app.state.accounts.enabled and not db.execute('SELECT 1 FROM users').fetchone()
+            transcription_enabled = controls(db, app.state.generation.budget).enabled
         return {'status': 'ok', 'profile': settings.auth_mode, 'model': 'large-v3-turbo', 'search': 'hybrid' if settings.embeddings.configured else 'keyword',
                 'embedding_profile': getattr(settings.embeddings, 'profile', None) if settings.embeddings.configured else 'off',
                 'worker_configured': bool(settings.worker_token or settings.worker_tokens), 'worker_count': settings.worker_limit, 'workers_online': sum(time.monotonic() - seen < 130 for seen in app.state.worker_seen.values()), 'max_upload_bytes': settings.max_upload,
                 'max_duration_seconds': None, 'accounts_setup_required': bool(needs_admin),
+                'transcription_api_available': bool(app.state.generation.key) and transcription_enabled,
                 'diarization_available': any(model and time.monotonic()-app.state.worker_seen.get(worker,0)<130 for worker,model in app.state.worker_capabilities.items())}
 
     @app.get('/api/projects', response_model=list[Project])
@@ -347,12 +353,22 @@ def create_app(settings=None):
                                  headers={'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no'})
 
     @app.post('/api/projects/{pid}/recordings', response_model=Recording, status_code=201)
-    def create_recording(pid: str, body: RecordingCreate):
+    def create_recording(pid: str, body: RecordingCreate, request: Request):
         project_or_404(pid)
+        if body.transcription_provider == 'openai':
+            from .ai_settings import controls
+            with store().db() as db:
+                enabled = controls(db, app.state.generation.budget).enabled
+            with app.state.generation._key_lock:
+                configured = bool(app.state.generation.key)
+            if not enabled or not configured:
+                raise HTTPException(409, 'OpenAI transcription is disabled or has no API key configured.')
         rid = identity()
         with store().db() as db:
-            db.execute('INSERT INTO recordings(id,project_id,title,filename,language,status,created) VALUES(?,?,?,?,?,?,?)',
-                       (rid, pid, body.title.strip(), body.filename, body.language, 'awaiting_upload', time.time()))
+            requester = getattr(request.state, 'account', None)
+            db.execute('INSERT INTO recordings(id,project_id,title,filename,language,status,created,transcription_provider,diarize,transcription_requester) VALUES(?,?,?,?,?,?,?,?,?,?)',
+                       (rid, pid, body.title.strip(), body.filename, body.language, 'awaiting_upload', time.time(),
+                        body.transcription_provider, int(body.diarize), requester['id'] if requester else None))
             # Priority is captured before upload; the job becomes claimable only after source commit.
             db.execute('INSERT INTO jobs(id,recording_id,state,priority,created) VALUES(?,?,?,?,?)',
                        (identity(), rid, 'awaiting_upload', int(body.priority == 'urgent'), time.time()))
@@ -393,15 +409,21 @@ def create_app(settings=None):
         return view(recording_or_404(rid))
 
     @app.post('/api/recordings/{rid}/retry', response_model=Recording)
-    def retry(rid: str, background_tasks: BackgroundTasks):
+    def retry(rid: str, request: Request, background_tasks: BackgroundTasks, confirm_openai_charges: bool = False):
         recording_or_404(rid)
         with store().db() as db:
             db.execute('BEGIN IMMEDIATE')
-            row = db.execute("SELECT r.status,j.state FROM recordings r JOIN jobs j ON j.recording_id=r.id WHERE r.id=?", (rid,)).fetchone()
+            row = db.execute("SELECT r.status,r.transcription_provider,j.state FROM recordings r JOIN jobs j ON j.recording_id=r.id WHERE r.id=?", (rid,)).fetchone()
             if row['status'] != 'failed' or row['state'] != 'failed':
                 raise HTTPException(409, 'Only a failed recording can be retried')
             if not (settings.data / 'sources' / rid).is_file():
                 raise HTTPException(409, 'Retained source is unavailable; upload a new recording')
+            if row['transcription_provider'] == 'openai':
+                if not confirm_openai_charges:
+                    raise HTTPException(409, 'Confirm possible additional OpenAI charges to retry this recording')
+                requester = getattr(request.state, 'account', None)
+                if requester:
+                    db.execute('UPDATE recordings SET transcription_requester=? WHERE id=?', (requester['id'], rid))
             job_id = db.execute('SELECT id FROM jobs WHERE recording_id=?', (rid,)).fetchone()[0]
             if db.execute('SELECT 1 FROM preparations WHERE job_id=?', (job_id,)).fetchone():
                 try:
@@ -415,6 +437,9 @@ def create_app(settings=None):
                     db.execute("UPDATE chunks SET state='queued',attempts=0,lease_id=NULL,lease_until=NULL,worker=NULL WHERE job_id=? AND state!='completed'", (job_id,))
                     db.execute("UPDATE jobs SET state='prepared',stage='Resuming unfinished chunks',result_sha=NULL WHERE id=?", (job_id,))
                     db.execute("UPDATE recordings SET status='running',error=NULL WHERE id=?", (rid,))
+                    if row['transcription_provider'] == 'openai':
+                        db.execute("UPDATE api_transcription_runs SET state='queued',error=NULL WHERE job_id=?", (job_id,))
+                        background_tasks.add_task(app.state.run_openai_transcription, app, job_id)
             else:
                 db.execute("UPDATE recordings SET status='queued',error=NULL WHERE id=?", (rid,))
                 db.execute("UPDATE jobs SET state='queued',attempts=0,lease_id=NULL,lease_until=NULL,worker=NULL,progress=0,stage='Waiting for worker',result_sha=NULL,created=? WHERE recording_id=?", (time.time(), rid))
@@ -494,7 +519,7 @@ def create_app(settings=None):
 
     @app.post('/api/worker/claim', dependencies=[Depends(worker_auth)])
     def claim(body: ClaimRequest, request: Request):
-        return store().claim(request.state.worker_id or body.worker)
+        return store().claim(request.state.worker_id or body.worker, legacy=True)
 
     @app.post('/api/worker/jobs/{jid}/heartbeat', dependencies=[Depends(worker_auth)])
     def heartbeat(jid: str, body: Heartbeat, x_lease_id: str = Header()):

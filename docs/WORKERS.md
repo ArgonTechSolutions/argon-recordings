@@ -2,7 +2,7 @@
 
 The installer runs a single API process and separate inference containers. Philemon defaults to **one worker**. This change does not expose any port publicly or change account ownership, models, or the existing data-volume identity.
 
-The API retains `/data` (accounts, projects, sources, queue and published artifacts) and the optional read-only embedding model. It does not mount the transcription model or worker workspace. Each worker mounts only its private `/work`, the verified read-only Turbo model, and its own read-only credential mount. It has no account database, application data mount, Docker socket or host process namespace.
+The API retains `/data` (accounts, projects, sources, queue and published artifacts) and the optional read-only embedding model. Each worker mounts its private `/work`, its own read-only credential, the verified read-only Turbo model and, when enabled, the read-only speaker models.
 
 The host launcher creates an installation-owned internal Docker bridge. Only the API's browser port is published, on localhost. Worker requests use a separate unadvertised listener on that bridge; it accepts registered worker endpoints only. Internal peers cannot use the browser listener, and the browser listener rejects all worker routes. Forwarded headers cannot select the worker interface. Workers have no external network route and use a fixed API host mapping with external DNS disabled.
 
@@ -31,6 +31,10 @@ api_memory_gib = 2
 A larger machine could use `count = 2` within an appropriate budget. Stop the installation before changing worker count or resource limits; `start` recreates containers while preserving data and models. Normal Git updates stop the complete owned stack before rebuilding and restart it afterward. No volume deletion or model redownload is required for this change.
 
 ## Chunk lifecycle and accuracy
+
+The upload dialog defaults to self-hosted transcription with large-v3-turbo on CPU, INT8 and two threads. Selecting **Identify speakers** also queues a local diarization pass on the normalized audio. Installation prepares the checksummed segmentation and speaker embedding models by default. Set `diarization = false` in the `[models]` table to omit them. Local speaker analysis supports up to two hours per recording. Speaker labels can be renamed or reassigned in the transcript.
+
+Choosing **OpenAI API** sends audio from the coordinator using its configured key. Plain GPT transcription uses non-overlapping audio clips and reports their time ranges. For native diarization, the coordinator can send up to 100 minutes in one compressed file when it fits the 25 MB provider limit. This gives the model one set of speaker labels for the recording. Longer recordings use separate clips with independent labels. The coordinator reserves costs against the workspace and requester limits before each call. The native model's token reservation can exceed the final charge. An explicit retry keeps completed clips and can incur another charge for unfinished audio. OpenAI has scheduled the native diarization model for retirement on 26 February 2027. [OpenAI file transcription guide](https://developers.openai.com/api/docs/guides/speech-to-text)
 
 One preparation task extracts normalized audio and visual references and creates approximately three-minute core intervals, preferring nearby silence. Core intervals cover the recording without gaps; each inference chunk includes the configured overlap. Preparation and chunk tasks have durable, identity-bound leases and bounded retries. One worker identity can hold at most one active preparation, chunk or correction task. Extra workers can claim different chunks of the same recording.
 

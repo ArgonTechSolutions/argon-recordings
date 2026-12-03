@@ -27,6 +27,8 @@ class RecordingCreate(Strict):
     filename: str = Field(min_length=1, max_length=255)
     language: Literal['es', 'en', 'auto'] = 'auto'
     priority: Literal['normal', 'urgent'] = 'normal'
+    transcription_provider: Literal['local', 'openai'] = 'local'
+    diarize: bool = False
 
 
 class TranscriptionProgress(Strict):
@@ -79,6 +81,10 @@ class Recording(Strict):
     title: str
     filename: str
     language: str
+    transcription_provider: Literal['local', 'openai'] = 'local'
+    diarize: bool = False
+    has_video: bool | None = None
+    has_audio: bool | None = None
     status: str
     bytes: int
     sha256: str | None

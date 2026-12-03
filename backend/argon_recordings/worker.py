@@ -131,25 +131,48 @@ def extract(source, output):
     probe = subprocess.run(['ffprobe', '-v', 'error', '-show_format', '-show_streams', '-of', 'json', str(source)],
                            check=True, capture_output=True, text=True, timeout=20)
     metadata = json.loads(probe.stdout)
-    duration = float(metadata['format']['duration'])
-    if not math.isfinite(duration) or duration <= 0:
-        raise RuntimeError('Recording duration must be positive and finite')
-    audio_budget = min(shutil.disk_usage(output).free - 1024**3, 4 * 1024**3 - 1024**2)
-    if duration * 32000 + 4096 > audio_budget:
-        raise RuntimeError('Insufficient workspace or WAV format capacity for retained audio')
-    audio = output / 'audio.wav'
-    # Bound disk use even when the source duration metadata is dishonest.
-    # Preserve leading track offsets so transcript times still match video time.
-    ffmpeg(['-i', str(source), '-fs', str(audio_budget), '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '16000',
-            '-af', 'aresample=async=1:first_pts=0', '-threads', '2', '-c:a', 'pcm_s16le', str(audio)], timeout=max(120, min(3600, math.ceil(duration))))
-    if audio.stat().st_size >= audio_budget - 4096:
-        raise RuntimeError('Audio decode exceeded the workspace budget; no partial transcript published')
-    with wave.open(str(audio)) as stream:
-        duration = stream.getnframes() / stream.getframerate()
-    if duration < 1:
-        raise RuntimeError('Recording contains less than one second of audio')
-    artifacts = [dict(name='audio.wav', kind='audio', time=None)]
-    if any(s['codec_type'] == 'video' for s in metadata['streams']):
+    durations = [metadata.get('format', {}).get('duration')]
+    durations.extend(stream.get('duration') for stream in metadata['streams'])
+    duration = next((float(value) for value in durations if value is not None and math.isfinite(float(value)) and float(value) > 0), None)
+    has_video = any(stream.get('codec_type') == 'video' and not stream.get('disposition', {}).get('attached_pic', 0)
+                    for stream in metadata['streams'])
+    has_audio = any(stream.get('codec_type') == 'audio' for stream in metadata['streams'])
+    if not has_audio and not has_video:
+        raise RuntimeError('Recording contains neither audio nor video')
+    if not has_audio and duration is None:
+        probe = subprocess.run(['ffmpeg','-nostdin','-v','error','-progress','pipe:1','-nostats',
+                                 '-i',str(source),'-map','0:V:0','-c','copy','-f','null','-'],
+                               check=True,capture_output=True,text=True,timeout=3600)
+        timestamps=[]
+        for line in probe.stdout.splitlines():
+            if line.startswith('out_time_us='):
+                try: timestamps.append(int(line.partition('=')[2]))
+                except ValueError: pass
+        if not timestamps or max(timestamps) <= 0:
+            raise RuntimeError('Video duration is unavailable from both container metadata and decoded packets')
+        duration=max(timestamps)/1_000_000
+    artifacts=[]
+    audio=None
+    if has_audio:
+        audio_budget = min(shutil.disk_usage(output).free - 1024**3, 4 * 1024**3 - 1024**2)
+        if duration is not None and duration * 32000 + 4096 > audio_budget:
+            raise RuntimeError('Insufficient workspace or WAV format capacity for retained audio')
+        audio = output / 'audio.wav'
+        # Bound disk use even when the source duration metadata is dishonest.
+        # Preserve leading track offsets so transcript times still match video time.
+        ffmpeg(['-i', str(source), '-fs', str(audio_budget), '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '16000',
+                '-af', 'aresample=async=1:first_pts=0', '-threads', '2', '-c:a', 'pcm_s16le', str(audio)],
+                timeout=max(120, min(3600, math.ceil(duration))) if duration is not None else 3600)
+        if audio.stat().st_size >= audio_budget - 4096:
+            raise RuntimeError('Audio decode exceeded the workspace budget; no partial transcript published')
+        with wave.open(str(audio)) as stream:
+            duration = stream.getnframes() / stream.getframerate()
+        if duration < 1:
+            raise RuntimeError('Recording contains less than one second of audio')
+        artifacts.append(dict(name='audio.wav', kind='audio', time=None))
+    elif duration < 1:
+        raise RuntimeError('Video recording contains less than one second of media')
+    if has_video:
         for i, timestamp in enumerate(range(0, math.ceil(duration), max(15, math.ceil(duration / 256)))):
             if timestamp >= duration:
                 break
@@ -158,7 +181,7 @@ def extract(source, output):
                     '-vf', "scale='min(1280,iw)':-2", '-q:v', '3', '-threads', '2', str(path)])
             if path.is_file():
                 artifacts.append(dict(name=path.name, kind='frame', time=float(timestamp)))
-    return duration, audio, artifacts
+    return duration, audio, artifacts, has_video, has_audio
 
 
 class TranscriptionTracker:
@@ -232,13 +255,26 @@ def run_once(client, transcriber, work_root=None):
             if size != job['recording']['bytes'] or digest.hexdigest() != job['recording']['sha256']:
                 raise RuntimeError('Source integrity mismatch')
             progress.update(progress=.05, stage='Preparing audio and visual references')
-            duration, audio, artifacts = extract(source, output)
-            from .chunk_audio import plan
-            _, planned = plan(audio, job.get('chunk_seconds', 180), job.get('overlap_seconds', 2))
+            duration, audio, artifacts, has_video, has_audio = extract(source, output)
+            if has_audio:
+                from .chunk_audio import plan
+                _, planned = plan(audio, job.get('chunk_seconds', 180), job.get('overlap_seconds', 2))
+                if job['recording'].get('transcription_provider') == 'openai':
+                    planned = [dict(start=item['core_start'],end=item['core_end'],
+                                    core_start=item['core_start'],core_end=item['core_end'],boundary=False)
+                               for item in planned if not item['boundary']]
+            else:
+                planned=[]
             progress = dict(progress=.08, stage='Uploading prepared audio and references')
             for artifact in artifacts:
                 with (output / artifact['name']).open('rb') as stream:
                     client.put(f'/api/worker/jobs/{jid}/artifacts/{artifact["name"]}', headers=headers, content=stream).raise_for_status()
+            if not has_audio:
+                client.post(f'/api/worker/jobs/{jid}/prepare', headers=headers,
+                            json={'duration':duration,'artifacts':artifacts,'chunks':[],
+                                  'has_video':has_video,'has_audio':False},timeout=600).raise_for_status()
+                print(json.dumps({'job_id': jid, 'status': 'ready', 'has_audio': False, 'has_video': has_video}), flush=True)
+                return True
             manifest = []
             for index, chunk in enumerate(planned):
                 if cancelled.is_set():
@@ -251,7 +287,8 @@ def run_once(client, transcriber, work_root=None):
                 manifest.append({**chunk,'bytes':path.stat().st_size,'sha256':digest})
                 path.unlink()
             client.post(f'/api/worker/jobs/{jid}/prepare', headers=headers,
-                        json={'duration':duration,'artifacts':artifacts,'chunks':manifest},timeout=600).raise_for_status()
+                        json={'duration':duration,'artifacts':artifacts,'chunks':manifest,
+                              'has_video':has_video,'has_audio':True},timeout=600).raise_for_status()
             print(json.dumps({'job_id': jid, 'status': 'prepared', 'chunks': len(manifest)}), flush=True)
         return True
     except Exception as exc:

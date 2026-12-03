@@ -327,13 +327,21 @@ def test_custom_request_requires_a_task_and_focus_is_separate(client,tmp_path,mo
         response=client.post(base,json={'kind':'custom','instruction':instruction,'focus':'Deployment details'})
         assert response.status_code==422 and response.json()['detail']=='Describe what the custom report should do'
     assert client.get(base).json()['jobs']==[]
-    jid=queue(client,rid,kind='custom',instruction='Write an implementation guide',focus='Mobile accessibility',visuals=False)
+    guidance={'kind':'custom','instruction':'Write an implementation guide',
+              'focus':'Which budget was approved? I thought it was USD 300.'}
+    jid=queue(client,rid,**guidance)
     sent=transport(monkeypatch,client,body,images=False)
     client.portal.call(client.app.state.generation.run,jid)
-    payload=json.loads(next(p for p in sent if p['model']==WRITER_MODEL)['input'][0]['content'])
-    assert payload['request']=='Write an implementation guide'
-    assert payload['focus']=='Mobile accessibility'
+    reader, writer = sent
+    for call in (reader, writer):
+        payload = json.loads(call['input'][0]['content'])
+        assert payload['request'] == guidance['instruction']
+        assert payload['focus'] == guidance['focus']
+    assert [tool['name'] for tool in writer['tools']] == ['read_transcript']
+    assert payload['evidence'][0]['offset'] == 0
     assert client.get(base).json()['jobs'][0]['state']=='completed'
+    for request, expected in [(guidance, 1), ({**guidance, 'focus':'What were the final head counts?'}, 0), ({}, 0)]:
+        assert client.post(base+'/estimate',json=request).json()['cached_batches'] == expected
 
 
 def test_scope_expansion_preserves_requested_fractional_video_bounds(client,tmp_path):
@@ -496,7 +504,7 @@ def test_reader_schema_constrains_transcript_and_consolidated_source_ids(client,
     other=queue(client,rid,visuals=False)
     async def consolidate():
         async with httpx.AsyncClient() as http:
-            return await g.read_batch(http,other,reference,'en',[{'text':'Decision summary','segment_ids':['canonical-a','canonical-b']}],rid,consolidate=True)
+            return await g.read_batch(http,other,reference,GenerateReport(),[{'text':'Decision summary','segment_ids':['canonical-a','canonical-b']}],rid,consolidate=True)
     result=client.portal.call(consolidate)
     last=sent[-1]
     assert last['text']['format']['schema']['$defs']['ReadingNote']['properties']['segment_ids']['items']['enum']==['p0','p1']

@@ -11,6 +11,7 @@ export type Health = {
   max_upload_bytes: number
   search: string
   diarization_available?: boolean
+  transcription_api_available?: boolean
 }
 export const preview = new URLSearchParams(window.location.search).has(
   "preview"

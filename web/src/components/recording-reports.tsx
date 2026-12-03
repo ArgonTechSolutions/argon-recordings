@@ -133,6 +133,7 @@ export function RecordingReports({
   const cache = useQueryClient()
   const base = `/api/recordings/${recording.id}/reports`
   const generationBase = `/api/recordings/${recording.id}/report-generation`
+  const hasAudio = recording.has_audio !== false
   const [renameOpen, setRenameOpen] = useState(false)
   const [reportTitle, setReportTitle] = useState("")
   const [renameTarget, setRenameTarget] = useState<{
@@ -146,6 +147,22 @@ export function RecordingReports({
   const [previousReportId, setPreviousReportId] = useState<string | null>(null)
   const [instruction, setInstruction] = useState("")
   const [focus, setFocus] = useState("")
+  const taskText = kind === "custom" ? instruction.trim() : ""
+  const focusText = focus.trim()
+  const [estimateGuidance, setEstimateGuidance] = useState({
+    instruction: "",
+    focus: "",
+  })
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setEstimateGuidance({ instruction: taskText, focus: focusText }),
+      350
+    )
+    return () => window.clearTimeout(timer)
+  }, [taskText, focusText])
+  const estimatingGuidance =
+    estimateGuidance.instruction !== taskText ||
+    estimateGuidance.focus !== focusText
   const [formError, setFormError] = useState("")
   const [submitted, setSubmitted] = useState<Job | null>(null)
   const instructionInput = useRef<HTMLTextAreaElement>(null)
@@ -155,6 +172,7 @@ export function RecordingReports({
     recording.language === "es" ? "es" : "en"
   )
   const [visuals, setVisuals] = useState(false)
+  const includeVisuals = recording.has_video !== false && visuals
   const [start, setStart] = useState(0)
   const [end, setEnd] = useState(recording.duration ?? 0)
   const [draft, setDraft] = useState<Record<string, unknown> | null>(null)
@@ -222,16 +240,24 @@ export function RecordingReports({
       recording.id,
       kind,
       language,
-      visuals,
+      includeVisuals,
+      estimateGuidance,
       start,
       end,
     ],
     queryFn: () =>
       request<Estimate>(`${generationBase}/estimate`, {
         method: "POST",
-        body: JSON.stringify({ kind, language, visuals, start, end }),
+        body: JSON.stringify({
+          kind,
+          language,
+          visuals: includeVisuals,
+          start,
+          end,
+          ...estimateGuidance,
+        }),
       }),
-    enabled: createOpen && !rangeError,
+    enabled: createOpen && !rangeError && !estimatingGuidance,
     staleTime: 0,
     retry: false,
   })
@@ -273,10 +299,10 @@ export function RecordingReports({
         body: JSON.stringify({
           previous_report_id: previousReportId,
           kind,
-          instruction: kind === "custom" ? instruction.trim() : "",
-          focus: focus.trim(),
+          instruction: taskText,
+          focus: focusText,
           language,
-          visuals,
+          visuals: includeVisuals,
           start,
           end,
         }),
@@ -540,6 +566,7 @@ export function RecordingReports({
             <Button
               size="sm"
               disabled={
+                !hasAudio ||
                 !generation.data?.enabled ||
                 !!active ||
                 retryGeneration.isPending
@@ -657,6 +684,7 @@ export function RecordingReports({
                     disabled={
                       !!active ||
                       retryGeneration.isPending ||
+                      !hasAudio ||
                       !generation.data?.enabled
                     }
                     onClick={() => retryGeneration.mutate(latest.id)}
@@ -802,7 +830,7 @@ export function RecordingReports({
               )}
             />
             <footer className="report-footer">
-              {canEdit && generation.data?.enabled && (
+              {canEdit && hasAudio && generation.data?.enabled && (
                 <Button
                   size="sm"
                   variant="ghost"
@@ -895,20 +923,25 @@ export function RecordingReports({
                   ? "All reports are archived."
                   : latest?.state === "failed"
                     ? "No draft was saved."
-                    : "Turn this recording into something useful."}
+                    : hasAudio
+                      ? "Turn this recording into something useful."
+                      : "No transcript available."}
             </h2>
             <p>
               {active
                 ? "You can leave this tab and return while generation continues."
                 : latest?.state === "failed"
                   ? "You can edit your request above and try again when you are ready."
-                  : "Create a summary, an action list, or a report with supporting visuals."}
+                  : !hasAudio
+                    ? "This video has no audio track to use as report evidence."
+                    : "Create a summary, an action list, or a cited report."}
             </p>
-            {!generation.data?.enabled && canEdit && (
+            {hasAudio && !generation.data?.enabled && canEdit && (
               <p>Report generation is not configured on this server yet.</p>
             )}
             {!canEdit && <p>Reports created by your team will appear here.</p>}
             {canEdit &&
+              hasAudio &&
               generation.data?.enabled &&
               !active &&
               latest?.state !== "failed" && (
@@ -1100,7 +1133,13 @@ export function RecordingReports({
                 items={[
                   { value: "summary", label: "Summary" },
                   { value: "actions", label: "Action list" },
-                  { value: "report", label: "Visual report" },
+                  {
+                    value: "report",
+                    label:
+                      recording.has_video === false
+                        ? "Report"
+                        : "Visual report",
+                  },
                   { value: "custom", label: "Custom request" },
                 ]}
               />
@@ -1122,15 +1161,16 @@ export function RecordingReports({
               </label>
             )}
             <label>
-              Anything to focus on? <span className="muted">Optional</span>
+              Questions, figures or comments{" "}
+              <span className="muted">Optional</span>
               <textarea
-                aria-label="Anything to focus on?"
+                aria-label="Questions, figures or comments"
                 maxLength={2000}
                 rows={3}
                 value={focus}
                 disabled={generate.isPending}
                 onChange={(e) => setFocus(e.target.value)}
-                placeholder="For example: explain the demo and highlight next steps…"
+                placeholder="What budget was approved? Include the currency and distinguish the final amount from the initial estimate."
               />
             </label>
             <label>
@@ -1146,15 +1186,17 @@ export function RecordingReports({
                 ]}
               />
             </label>
-            <label className="report-check">
-              <input
-                type="checkbox"
-                checked={visuals}
-                disabled={generate.isPending}
-                onChange={(e) => setVisuals(e.target.checked)}
-              />{" "}
-              Let the agent inspect and embed relevant screenshots and clips
-            </label>
+            {recording.has_video !== false && (
+              <label className="report-check">
+                <input
+                  type="checkbox"
+                  checked={visuals}
+                  disabled={generate.isPending}
+                  onChange={(e) => setVisuals(e.target.checked)}
+                />{" "}
+                Let the agent inspect and embed relevant screenshots and clips
+              </label>
+            )}
             <details ref={rangeDetails}>
               <summary>Choose a time range</summary>
               <div className="report-range">
@@ -1189,7 +1231,7 @@ export function RecordingReports({
               OpenAI. The result is saved as a draft.
             </p>
             <div className="report-notice" role="status" aria-live="polite">
-              {estimate.isFetching ? (
+              {estimatingGuidance || estimate.isFetching ? (
                 "Estimating cost…"
               ) : estimate.data ? (
                 <>
