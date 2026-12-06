@@ -31,10 +31,12 @@ export function ReportBlocks({
   renderItem,
   renderMedia,
   renderText = (item) => item.text,
+  renderTitle = (block) => block.title,
 }: {
   report: Report
-  renderItem: (item: Item) => ReactNode
-  renderText?: (item: Item) => ReactNode
+  renderItem: (item: Item, sectionId?: string) => ReactNode
+  renderTitle?: (block: NonNullable<Report["blocks"]>[number]) => ReactNode
+  renderText?: (item: Item, sectionId?: string) => ReactNode
   renderMedia: (item: Item) => ReactNode
 }) {
   const byId = new Map(report.items.map((item) => [item.id, item]))
@@ -58,7 +60,7 @@ export function ReportBlocks({
             className={`report-widget report-widget-${block.kind}`}
             key={block.id}
           >
-            <h2>{block.title}</h2>
+            <h2>{renderTitle(block)}</h2>
             {block.kind === "actions" ? (
               <div className="report-table-scroll">
                 <table>
@@ -73,7 +75,7 @@ export function ReportBlocks({
                     {items.map((item) => (
                       <tr key={item.id}>
                         <td>
-                          {renderText(item)}
+                          {renderText(item, block.id)}
                           {item.basis !== "explicit" && (
                             <small> · {item.basis}</small>
                           )}
@@ -131,7 +133,7 @@ export function ReportBlocks({
                                 .filter((item) => calendarDate(item) === date)
                                 .map((item) => (
                                   <p key={item.id}>
-                                    {renderText(item)}
+                                    {renderText(item, block.id)}
                                     {item.owner && (
                                       <small>{item.owner.text}</small>
                                     )}
@@ -157,7 +159,7 @@ export function ReportBlocks({
                           <strong>
                             {item.due?.text ?? "No deadline specified"}
                           </strong>{" "}
-                          · {renderText(item)}
+                          · {renderText(item, block.id)}
                           {item.owner && <> · {item.owner.text}</>}
                         </p>
                       ))}
@@ -168,7 +170,7 @@ export function ReportBlocks({
               <ul className="report-key-points">
                 {items.map((item) => (
                   <li key={item.id}>
-                    {renderText(item)}
+                    {renderText(item, block.id)}
                     {item.basis !== "explicit" && (
                       <small> · {item.basis}</small>
                     )}
@@ -181,15 +183,15 @@ export function ReportBlocks({
             {["actions", "calendar", "key_points"].includes(block.kind) ? (
               <details className="report-block-evidence">
                 <summary>Supporting evidence</summary>
-                {items.map(renderItem)}
+                {items.map(item => renderItem(item, block.id))}
               </details>
             ) : (
-              items.map(renderItem)
+              items.map(item => renderItem(item, block.id))
             )}
           </section>
         )
       })}
-      {report.items.filter((item) => !covered.has(item.id)).map(renderItem)}
+      {report.items.filter((item) => !covered.has(item.id)).map(item => renderItem(item))}
     </>
   )
 }

@@ -31,7 +31,14 @@ type ReportContent = Detail["report"]
 type VersionedDetail = Detail
 type ReportComment = components["schemas"]["ReportComment"]
 type Proposal = components["schemas"]["ReportProposal"]
+type Citation = ReportContent["citations"][number]
+type EditTarget = { kind: "section"; id: string } | { kind: "passage"; id: string; sectionId?: string }
+const passageLabels: Record<string, string> = {
+  summary: "Summary", action: "Action", chapter: "Chapter", question: "Open question", decision: "Decision",
+}
 function ReportEditPanel({
+  target,
+  dirty,
   mode,
   onModeChange,
   report,
@@ -43,6 +50,8 @@ function ReportEditPanel({
   comments,
   agentPanel,
 }: {
+  target: EditTarget | null
+  dirty: boolean
   mode: "manual" | "comments" | "agent"
   onModeChange: (mode: "manual" | "comments" | "agent") => void
   report: ReportContent
@@ -65,6 +74,13 @@ function ReportEditPanel({
     })
     heading.current?.focus({ preventScroll: true })
   }, [])
+  const firstPassage = report.blocks?.find(block => block.item_ids.length)?.item_ids[0]
+  const passage = report.items.find(item => item.id === (target?.id ?? firstPassage)) ?? report.items[0]
+  const editingSection = target?.kind === "section"
+  const sectionId = editingSection ? target.id : target?.sectionId
+  const section = sectionId
+    ? report.blocks?.find(block => block.id === sectionId)
+    : report.blocks?.find(block => passage && block.item_ids.includes(passage.id))
   const updateBlock = (id: string, title: string) =>
     onChange({
       ...report,
@@ -82,17 +98,10 @@ function ReportEditPanel({
   return (
     <aside className="report-side-panel" aria-label="Edit report">
       <header>
-        <span className="report-eyebrow">
-          {mode === "manual"
-            ? "Manual edit · no AI call"
-            : mode === "comments"
-              ? "Discussion"
-              : "Proposed changes"}
-        </span>
         <h2 ref={heading} tabIndex={-1}>
           Edit report
         </h2>
-        <p>{mode === "comments" ? "Select an underlined passage to discuss it, or comment on the whole report." : mode === "manual" ? "Select an underlined passage to edit its text." : "Review the proposal before applying it."}</p>
+        <p>{mode === "comments" ? "Select an underlined passage to discuss it, or comment on the whole report." : mode === "manual" ? "Select a heading or passage in the report to edit it." : "Review the proposal before applying it."}</p>
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
           Close panel
         </Button>
@@ -106,66 +115,36 @@ function ReportEditPanel({
         event.preventDefault()
         onSave()
       }}>
-        <label>
-          Report limitations
-          <textarea
-            aria-label="Report limitations"
-            rows={3}
-            value={report.limitations?.join("\n") ?? ""}
-            disabled={pending}
-            onChange={(event) => {
-              onChange({
-                ...report,
-                limitations: event.target.value.split("\n"),
-              })
-            }}
-          />
-        </label>
-        {report.blocks?.map((block, index) => (
-          <label key={block.id}>
-            Section title {index + 1}
-            <Input
-              aria-label={`Section title ${index + 1}`}
-              value={block.title}
-              maxLength={150}
-              disabled={pending}
-              onChange={(event) => updateBlock(block.id, event.target.value)}
-            />
+        {editingSection && section ? (
+          <label>
+            Section heading
+            <Input id={`report-heading-${section.id}`} value={section.title} maxLength={150}
+              disabled={pending} onChange={(event) => updateBlock(section.id, event.target.value)} />
           </label>
-        ))}
-        {report.items.map((item, index) => (
-          <fieldset className="report-edit-item" key={item.id}>
-            <legend>
-              Item {index + 1} · {item.kind}
-            </legend>
-            <label>
-              Text
-              <textarea
-                id={`report-edit-${item.id}`}
-                aria-label={`Report item ${index + 1}`}
-                rows={3}
-                maxLength={4000}
-                value={item.text}
-                disabled={pending}
-                onChange={(event) => updateItem(item.id, event.target.value)}
-              />
-            </label>
-            <p className="report-edit-metadata">
-              {item.basis} · {item.citation_ids?.length ?? 0} source
-              {item.citation_ids?.length === 1 ? "" : "s"} retained
-            </p>
-          </fieldset>
-        ))}
+        ) : passage && (
+          <label className="report-selected-passage">
+            <strong>{section?.title || "Report"}</strong>
+            <span>{passageLabels[passage.kind] ?? "Passage"}</span>
+            <textarea id={`report-edit-${passage.id}`} aria-label="Selected passage" rows={4}
+              maxLength={4000} value={passage.text} disabled={pending}
+              onChange={(event) => updateItem(passage.id, event.target.value)} />
+          </label>
+        )}
+        <details className="report-edit-extra">
+          <summary><Plus size={14} aria-hidden="true" /> Report notes</summary>
+          <label>
+            Report limitations
+            <textarea aria-label="Report limitations" value={report.limitations?.join("\n") ?? ""} rows={2} disabled={pending}
+              onChange={(event) => onChange({...report, limitations:event.target.value.split("\n")})} />
+          </label>
+        </details>
         {error && (
           <p className="report-notice" role="alert">
             {error} Your edits are still here; retry after resolving the conflict.
           </p>
         )}
         <div className="report-side-actions">
-          <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" disabled={pending || !dirty}>
             {pending ? "Saving…" : "Save changes"}
           </Button>
         </div>
@@ -186,6 +165,7 @@ function ReportProposalPanel({
   onApply,
   onDiscard,
   renderMedia,
+  renderCitation,
 }: {
   proposal: Proposal
   original: VersionedDetail
@@ -197,6 +177,7 @@ function ReportProposalPanel({
   error?: string
   onApply: () => void
   onDiscard: () => void
+  renderCitation: (citation: Citation) => ReactNode
   renderMedia: (item: ReportContent["items"][number], report: ReportContent) => ReactNode
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
@@ -237,8 +218,8 @@ function ReportProposalPanel({
       )}
       {currentSectionOrder !== proposalSectionOrder && (
         <div className="report-proposal-diff">
-          <p><small>Current section order</small>{currentSectionOrder || "No sections"}</p>
-          <p><small>Proposed section order</small>{proposalSectionOrder || "No sections"}</p>
+          <p><small>Current sections</small>{currentSectionOrder || "No sections"}</p>
+          <p><small>Proposed sections</small>{proposalSectionOrder || "No sections"}</p>
         </div>
       )}
       {JSON.stringify(original.report.limitations ?? []) !== JSON.stringify(proposal.report.limitations ?? []) && (
@@ -263,7 +244,7 @@ function ReportProposalPanel({
             )
             return (
               <section className="report-section" key={item.id}>
-                <h4>{item.kind}{!current ? " · New" : current.text === item.text && !metadataChanged ? " · Unchanged" : " · Changed"}</h4>
+                <h4>{passageLabels[item.kind] ?? "Passage"}{!current ? " · New" : current.text === item.text && !metadataChanged ? " · Unchanged" : " · Changed"}</h4>
                 {current && current.text !== item.text && <p><small>Current</small>{current.text}</p>}
                 <p><small>Proposed</small>{item.text}</p>
                 {metadataChanged && <p className="report-edit-metadata">Evidence, labels, owner or due date also changed.</p>}
@@ -271,7 +252,7 @@ function ReportProposalPanel({
                 <div className="report-citations">
                   {item.citation_ids?.map((id) => {
                     const citation = proposal.report.citations.find((entry) => entry.id === id)
-                    return citation ? <span className="report-proposal-citation" key={id}>{citation.kind} · {stamp(citation.interval.start)}</span> : null
+                    return citation ? renderCitation(citation) : null
                   })}
                 </div>
                 {renderMedia(item, proposal.report)}
@@ -282,7 +263,7 @@ function ReportProposalPanel({
       </section>
       {original.report.items.filter((item) => !proposalItems.has(item.id)).map((item) => (
         <article className="report-proposal-diff" key={item.id}>
-          <h4>Removed item</h4>
+          <h4>Removed {passageLabels[item.kind]?.toLowerCase() ?? "passage"}</h4>
           <p><small>Current</small>{item.text}</p>
         </article>
       ))}
@@ -320,9 +301,7 @@ export function ReportSource({
   playing: boolean
   toggle: () => void
 }) {
-  const [expanded, setExpanded] = useState(
-    () => window.matchMedia("(min-width: 960px)").matches
-  )
+  const [expanded, setExpanded] = useState(false)
   const transcriptPanel = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const panel = transcriptPanel.current
@@ -341,7 +320,8 @@ export function ReportSource({
       onToggle={(e) => setExpanded(e.currentTarget.open)}
     >
       <summary>
-        View source <span>{stamp(time)}</span>
+        {expanded ? "Hide recording & transcript" : "Open recording & transcript"}{" "}
+        <span>{stamp(time)}</span>
       </summary>
       <div className="report-source-body">
         {frame && (
@@ -411,6 +391,7 @@ export function RecordingReports({
   const generationBase = `/api/recordings/${recording.id}/report-generation`
   const selectedStorageKey = `report-selection:${recording.id}`
   const hasAudio = recording.has_audio !== false
+  const [screenshot, setScreenshot] = useState<Citation | null>(null)
   const [renameOpen, setRenameOpen] = useState(false)
   const [reportTitle, setReportTitle] = useState("")
   const [renameTarget, setRenameTarget] = useState<{
@@ -466,6 +447,7 @@ export function RecordingReports({
   const [editReport, setEditReport] = useState<ReportContent | null>(null)
   const [editRevision, setEditRevision] = useState<number | null>(null)
   const [historicalVersion, setHistoricalVersion] = useState<number | null>(null)
+  const [editTarget, setEditTarget] = useState<EditTarget | null>(null)
   const [commentAnchor, setCommentAnchor] = useState<string | null>(null)
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({})
   const [showArchived, setShowArchived] = useState(false)
@@ -659,6 +641,7 @@ export function RecordingReports({
     setEditRevision(null)
     setReportPanelMode(null)
     setHistoricalVersion(null)
+    setEditTarget(null)
     setCommentAnchor(null)
     setCommentDrafts({})
     setPreviousReportId(null)
@@ -958,6 +941,18 @@ export function RecordingReports({
       )
       .flatMap((block) => block.item_ids) ?? []
   )
+  const screenshotUrl = (citation: Citation) => citation.evidence_id.startsWith("asset:")
+    ? `/api/recordings/${recording.id}/visual-evidence/${citation.evidence_id.slice(6)}/media`
+    : `/api/recordings/${recording.id}/media/${citation.evidence_id.slice(6)}`
+  const renderCitation = (citation: Citation) => {
+    const image = citation.kind === "image"
+    return (
+      <Button key={citation.id} size="sm" variant="ghost" onClick={() =>
+        image ? setScreenshot(citation) : seek(citation.interval.start)}>
+        {image ? "View screenshot" : "Jump to recording"} · {stamp(citation.interval.start)}
+      </Button>
+    )
+  }
   const renderMediaWithReport = (
     item: Detail["report"]["items"][number],
     report = saved?.report
@@ -976,14 +971,10 @@ export function RecordingReports({
                   <img
                     loading="lazy"
                     alt={`Supporting screenshot at ${stamp(c.interval.start)}`}
-                    src={
-                      c.evidence_id.startsWith("asset:")
-                        ? `/api/recordings/${recording.id}/visual-evidence/${c.evidence_id.slice(6)}/media`
-                        : `/api/recordings/${recording.id}/media/${c.evidence_id.slice(6)}`
-                    }
+                    src={screenshotUrl(c)}
                   />
                   <figcaption>
-                    Source screen · {stamp(c.interval.start)}
+                    Screenshot · {stamp(c.interval.start)}
                   </figcaption>
                 </figure>
               )
@@ -1016,18 +1007,14 @@ export function RecordingReports({
   }
   const renderMedia = (item: Detail["report"]["items"][number]) =>
     renderMediaWithReport(item)
-  const renderComments = (anchorId: string | null, expanded = false) => {
+  const renderComments = (anchorId: string | null) => {
     const commentKey = anchorId ?? "document"
     const thread =
       reportComments.data?.comments.filter(
         (comment) => comment.anchor_id === anchorId
       ) ?? []
     return (
-      <details className="report-comments" open={expanded}>
-        <summary>
-          Comments ({thread.length})
-          {thread.some((comment) => !comment.resolved) ? " · open" : ""}
-        </summary>
+      <div className="report-comments">
         <div className="report-comment-thread">
           {thread.map((comment) => (
             <article className="report-comment" key={comment.id}>
@@ -1100,24 +1087,25 @@ export function RecordingReports({
             )
           )}
         </div>
-      </details>
+      </div>
     )
   }
-  const renderDocumentText = (item: ReportContent["items"][number]) => {
+  const renderDocumentText = (item: ReportContent["items"][number], sectionId?: string) => {
     if ((reportPanelMode !== "comments" && reportPanelMode !== "manual") || viewingHistory) return item.text
     const editing = reportPanelMode === "manual"
     return (
       <button type="button" className="report-annotation" data-item-id={item.id}
-        aria-label={`${editing ? "Edit" : "Discuss"} passage: ${item.text}`} aria-pressed={commentAnchor === item.id}
+        aria-label={`${editing ? "Edit" : "Discuss"} passage: ${item.text}`} aria-pressed={editing ? editTarget?.kind === "passage" && editTarget.id === item.id : commentAnchor === item.id}
         onClick={() => {
-          setCommentAnchor(item.id)
           if (editing) {
-            document.getElementById(`report-edit-${item.id}`)?.focus()
+            setEditTarget({kind:"passage", id:item.id, sectionId})
+            requestAnimationFrame(() => document.getElementById(`report-edit-${item.id}`)?.focus())
             return
           }
+          setCommentAnchor(item.id)
           requestAnimationFrame(() => {
             const thread = document.getElementById(`report-thread-${item.id}`)
-            const target = thread?.querySelector<HTMLElement>("textarea") ?? thread?.querySelector<HTMLElement>("summary")
+            const target = thread?.querySelector<HTMLElement>("textarea") ?? thread?.querySelector<HTMLElement>("h3")
             target?.focus()
           })
         }}>{item.text}</button>
@@ -1125,36 +1113,29 @@ export function RecordingReports({
   }
   const renderCommentThreads = () => {
     const comments = reportComments.data?.comments ?? []
-    const anchors = [
-      null,
-      ...new Set([...(commentAnchor ? [commentAnchor] : []), ...comments
-          .map((comment) => comment.anchor_id)
-          .filter((anchorId): anchorId is string => anchorId !== null)]),
-    ]
+    const anchors = [...new Set([commentAnchor, null, ...comments.map(comment => comment.anchor_id)])]
     return (
       <div className="report-comment-overview">
         {anchors.map((anchorId) => {
-          const item = anchorId
-            ? savedCurrent?.report.items.find((candidate) => candidate.id === anchorId)
-            : undefined
-          const oldItem = anchorId !== null && !item
-          return (
+          const item = savedCurrent?.report.items.find(candidate => candidate.id === anchorId)
+          const section = savedCurrent?.report.blocks?.find(block => item && block.item_ids.includes(item.id))
+          const label = anchorId === null ? "Whole report" : item
+            ? [section?.title, passageLabels[item.kind] ?? "Passage"].filter(Boolean).join(" · ")
+            : "Earlier report item"
+          const activeThread = anchorId === commentAnchor
+          const first = comments.find(comment => comment.anchor_id === anchorId)
+          return activeThread ? (
             <section key={anchorId ?? "document"} id={`report-thread-${anchorId ?? "document"}`}>
-              <h3>
-                {anchorId === null
-                  ? "Report"
-                  : oldItem
-                    ? "Earlier report item"
-                    : `Report item · ${item?.kind}`}
-              </h3>
-              {item && <p className="report-comment-anchor">{item.text}</p>}
-              {oldItem && (
-                <p className="report-comment-anchor">
-                  This item is no longer in the current report. Its comments are retained below.
-                </p>
-              )}
-              {renderComments(anchorId, true)}
+              <h3 tabIndex={-1}>{label}</h3>
+              {item && <blockquote className="report-comment-anchor">{item.text}</blockquote>}
+              {renderComments(anchorId)}
             </section>
+          ) : (
+            <button key={anchorId ?? "document"} type="button" className="report-thread-link"
+              onClick={() => setCommentAnchor(anchorId)}>
+              <MessageSquare size={14} aria-hidden="true"/>
+              <span>{label}{first && <small>{first.text}</small>}</span>
+            </button>
           )
         })}
         {reportComments.isLoading && <p>Loading comments…</p>}
@@ -1162,6 +1143,9 @@ export function RecordingReports({
     )
   }
   const beginEdit = (current: VersionedDetail) => {
+    const section = current.report.blocks?.find(block => block.item_ids.length)
+    const passageId = section?.item_ids[0] ?? current.report.items[0]?.id
+    setEditTarget(passageId ? {kind:"passage", id:passageId, sectionId:section?.id} : null)
     setEditReport(structuredClone(current.report))
     setEditRevision(current.revision)
     saveContent.reset()
@@ -1437,24 +1421,6 @@ export function RecordingReports({
                     Edit report
                   </Button>
                 )}
-                {canEdit && !saved.archived && !viewingHistory && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    aria-label="Rename report"
-                    onClick={() => {
-                      setReportTitle(saved.title)
-                      setRenameTarget({
-                        id: saved.id,
-                        revision: reports.data!.revision,
-                      })
-                      rename.reset()
-                      setRenameOpen(true)
-                    }}
-                  >
-                    Rename
-                  </Button>
-                )}
               </div>
               {saved.stale && (
                 <p className="report-notice">
@@ -1489,17 +1455,19 @@ export function RecordingReports({
                   <p className="report-current-label">Current report</p>
                 )}
                 <h1>{saved.title}</h1>
-                {saved.report.limitations?.map((l, i) => (
-                  <p key={i} className="report-limitation">
-                    {l}
-                  </p>
-                ))}
-
                 <ReportBlocks
                   report={saved.report}
                   renderText={renderDocumentText}
+                  renderTitle={block => reportPanelMode === "manual" && !viewingHistory ? (
+                    <button type="button" className="report-annotation" aria-label={`Edit heading: ${block.title}`}
+                      aria-pressed={editTarget?.kind === "section" && editTarget.id === block.id}
+                      onClick={() => {
+                        setEditTarget({kind:"section", id:block.id})
+                        requestAnimationFrame(() => document.getElementById(`report-heading-${block.id}`)?.focus())
+                      }}>{block.title}</button>
+                  ) : block.title}
                   renderMedia={renderMedia}
-                  renderItem={(item) => (
+                  renderItem={(item, sectionId) => (
                     <section className="report-section" key={item.id}>
                       {(item.kind !== "summary" || item.basis !== "explicit") && <h2>
                         {item.kind === "action"
@@ -1515,7 +1483,7 @@ export function RecordingReports({
                           <small> · {item.basis}</small>
                         )}
                       </h2>}
-                      <p>{renderDocumentText(item)}</p>
+                      <p>{renderDocumentText(item, sectionId)}</p>
                       {(item.owner || item.due) && (
                         <p className="report-assignment">
                           {item.owner && <>Owner: {item.owner.text}</>}
@@ -1526,19 +1494,7 @@ export function RecordingReports({
                       <div className="report-citations">
                         {item.citation_ids?.map((id) => {
                           const c = saved.report.citations.find((c) => c.id === id)
-                          if (!c) return null
-                          return (
-                            <Button
-                              key={id}
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => seek(c.interval.start)}
-                              aria-label={`View source at ${stamp(c.interval.start)}`}
-                            >
-                              {stamp(c.interval.start)} ·{" "}
-                              {c.kind === "image" ? "Screen" : "Source"}
-                            </Button>
-                          )
+                          return c ? renderCitation(c) : null
                         })}
                       </div>
                       {!groupedMedia.has(item.id) && renderMedia(item)}
@@ -1546,6 +1502,12 @@ export function RecordingReports({
                     </section>
                   )}
                 />
+                {!!saved.report.limitations?.length && (
+                  <section className="report-endnotes">
+                    <h2>Report notes</h2>
+                    {saved.report.limitations.map((note, index) => <p key={index}>{note}</p>)}
+                  </section>
+                )}
               </div>
               {reportPanelMode === "comments" && !viewingHistory && (!canEdit || saved.archived) && (
                 <aside className="report-side-panel" aria-label="Discussion">
@@ -1555,6 +1517,8 @@ export function RecordingReports({
               )}
               {reportPanelMode && !viewingHistory && canEdit && !saved.archived && (
                 <ReportEditPanel
+                  target={editTarget}
+                  dirty={!!editReport && JSON.stringify(editReport) !== JSON.stringify(saved.report)}
                   mode={reportPanelMode}
                   report={editReport ?? saved.report}
                   pending={saveContent.isPending || generate.isPending || !!active}
@@ -1619,10 +1583,7 @@ export function RecordingReports({
                         generate.mutate()
                       }}
                     >
-                      <p>
-                        The agent will create a reviewable proposal based on this
-                        report. The original remains unchanged until you apply it.
-                      </p>
+
                       <label>
                         What should change?
                         <textarea
@@ -1634,17 +1595,6 @@ export function RecordingReports({
                           disabled={generate.isPending}
                           onChange={(event) => setInstruction(event.target.value)}
                           placeholder="For example: add the approved budget and clarify which dates are confirmed."
-                        />
-                      </label>
-                      <label>
-                        Questions, figures or comments <span className="muted">Optional</span>
-                        <textarea
-                          aria-label="Additional guidance for changes"
-                          maxLength={2000}
-                          rows={3}
-                          value={focus}
-                          disabled={generate.isPending}
-                          onChange={(event) => setFocus(event.target.value)}
                         />
                       </label>
                       {agentCommentContextIsLimited && (
@@ -1694,6 +1644,7 @@ export function RecordingReports({
                     error={applyProposal.error?.message ?? discardProposal.error?.message}
                     onApply={() => applyProposal.mutate()}
                     onDiscard={() => discardProposal.mutate()}
+                    renderCitation={renderCitation}
                     renderMedia={renderMediaWithReport}
                   />
                 )}
@@ -1721,6 +1672,27 @@ export function RecordingReports({
                   Mark checked by me
                 </Button>
               )}
+            </footer>
+            <details className="report-advanced report-more-tools">
+              <summary>More tools</summary>
+              {canEdit && !saved.archived && !viewingHistory && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label="Rename report"
+                  onClick={() => {
+                    setReportTitle(saved.title)
+                    setRenameTarget({
+                      id: saved.id,
+                      revision: reports.data!.revision,
+                    })
+                    rename.reset()
+                    setRenameOpen(true)
+                  }}
+                >
+                  Rename report
+                </Button>
+              )}
               {canEdit && !viewingHistory && (
                 <Button
                   variant="ghost"
@@ -1733,9 +1705,8 @@ export function RecordingReports({
                   Manage report
                 </Button>
               )}
-            </footer>
-            <details className="report-provenance">
-              <summary>Report details</summary>
+              <section className="report-provenance">
+                <h3>Generation details</h3>
               <p>
                 {saved.generator.name} ·{" "}
                 {saved.generator.model ?? "Model unspecified"} ·{" "}
@@ -1744,11 +1715,7 @@ export function RecordingReports({
                   : "Partial coverage"}
               </p>
               <p>
-                Checking is optional: it records that an editor has read this
-                draft. It does not run another AI check or unlock any feature.
-                Download a single HTML document with embedded images; open it in
-                a browser to print or save as PDF. Video playback stays in the
-                app.{" "}
+
                 <Button
                   size="sm"
                   variant="ghost"
@@ -1760,8 +1727,8 @@ export function RecordingReports({
                   Download evidence ZIP
                 </Button>
               </p>
-            </details>
-            <details className="report-version-history">
+              </section>
+              <details className="report-version-history">
               <summary>
                 Version history ({versions.data?.versions.length ?? 0})
               </summary>
@@ -1802,6 +1769,19 @@ export function RecordingReports({
                   </div>
                 ))}
               {versions.isLoading && <p>Loading versions…</p>}
+              </details>
+              {canEdit && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    save.reset()
+                    setImportOpen(true)
+                  }}
+                >
+                  Import draft
+                </Button>
+              )}
             </details>
           </article>
         ) : (
@@ -1851,9 +1831,9 @@ export function RecordingReports({
               )}
           </div>
         )}
-        {canEdit && (
+        {!saved && canEdit && (
           <details className="report-advanced">
-            <summary>More options</summary>
+            <summary>More tools</summary>
             <Button
               variant="ghost"
               size="sm"
@@ -1868,6 +1848,12 @@ export function RecordingReports({
         )}
       </section>
       {source}
+      <Dialog open={screenshot !== null} onOpenChange={(open) => { if (!open) setScreenshot(null) }}>
+        <DialogContent className="report-screenshot-dialog">
+          <DialogHeader><DialogTitle>Screenshot at {stamp(screenshot?.interval.start ?? 0)}</DialogTitle></DialogHeader>
+          {screenshot && <img src={screenshotUrl(screenshot)} alt={`Recording screenshot at ${stamp(screenshot.interval.start)}`} />}
+        </DialogContent>
+      </Dialog>
       <Dialog open={manageOpen} onOpenChange={setManageOpen}>
         <DialogContent>
           <DialogHeader>
@@ -2066,6 +2052,8 @@ export function RecordingReports({
                 placeholder="What budget was approved? Include the currency and distinguish the final amount from the initial estimate."
               />
             </label>
+            <details ref={rangeDetails} className="report-create-settings">
+              <summary>Report settings</summary>
             <label>
               Language
               <ValueSelect
@@ -2090,8 +2078,7 @@ export function RecordingReports({
                 Let the agent inspect and embed relevant screenshots and clips
               </label>
             )}
-            <details ref={rangeDetails}>
-              <summary>Choose a time range</summary>
+
               <div className="report-range">
                 <label>
                   From (seconds)
