@@ -218,6 +218,140 @@ def test_refinement_preserves_old_report_and_creates_a_new_draft(client,tmp_path
     assert client.get(f'/api/recordings/{rid}/reports/{previous["id"]}').json()['report']==previous['report']
 
 
+def test_update_existing_generates_persisted_proposal_then_applies_idempotently(client,tmp_path,monkeypatch):
+    rid,body,_=draft(client,tmp_path);previous=save(client,rid,body)
+    root=f'/api/recordings/{rid}/reports/{previous["id"]}'
+    comment=client.post(root+'/comments',json={'anchor_id':'action','text':'Please clarify the deadline from the transcript.','expected_revision':previous['revision']})
+    assert comment.status_code==201,comment.text
+    request={'kind':'custom','instruction':'Add a concise follow-up','previous_report_id':previous['id'],
+             'update_existing':True,'base_revision':previous['revision']}
+    jid=queue(client,rid,**request)
+    sent=transport(monkeypatch,client,body)
+    client.portal.call(client.app.state.generation.run,jid)
+    assert client.get(f'/api/recordings/{rid}/reports/{previous["id"]}').json()['report']==previous['report']
+    proposal_url=f'/api/recordings/{rid}/reports/{previous["id"]}/proposals/{jid}'
+    proposal=client.get(proposal_url)
+    assert proposal.status_code==200 and proposal.json()['state']=='pending'
+    assert client.get(f'/api/recordings/{rid}/reports/{previous["id"]}/proposals').json()['proposals'][0]['job_id']==jid
+    # The queue snapshot also reaches the writer as editorial requests, never source evidence.
+    writer=next(p for p in sent if p['model']==WRITER_MODEL)
+    detail=writer['input'][0]['content'][0]['text'] if isinstance(writer['input'][0]['content'],list) else writer['input'][0]['content']
+    context=json.loads(detail)
+    assert context['kind']=='custom'
+    assert context['editorial_comments'][0]['text']=='Please clarify the deadline from the transcript.'
+    assert context['editorial_comments'][0]['id']==comment.json()['id']
+    assert context['evidence'][0]['id']==body['report']['citations'][0]['evidence_id']
+    applied=client.post(proposal_url+'/apply')
+    assert applied.status_code==200,applied.text
+    assert applied.json()['id']==previous['id'] and applied.json()['content_version']==2
+    repeated=client.post(proposal_url+'/apply')
+    assert repeated.status_code==200 and repeated.json()['content_version']==2
+    assert client.get(proposal_url).json()['state']=='applied'
+    assert client.get(f'/api/recordings/{rid}/reports/{previous["id"]}/versions').json()['versions'][0]['origin']=='agent'
+
+
+def test_report_update_revision_conflict_stops_before_provider_call(client,tmp_path,monkeypatch):
+    rid,body,_=draft(client,tmp_path);previous=save(client,rid,body)
+    jid=queue(client,rid,previous_report_id=previous['id'],update_existing=True,base_revision=previous['revision'])
+    calls=[];original=httpx.AsyncClient
+    def transport(request):
+        calls.append(True)
+        return httpx.Response(200,json={})
+    monkeypatch.setattr(httpx,'AsyncClient',lambda **kwargs: original(**kwargs,transport=httpx.MockTransport(transport)))
+    with client.app.state.store.db() as db: db.execute('UPDATE reports SET revision=revision+1 WHERE id=?',(previous['id'],))
+    with pytest.raises(HTTPException) as exc: client.portal.call(client.app.state.generation.run,jid)
+    assert exc.value.status_code==409 and calls==[]
+
+
+def test_update_proposal_can_add_new_registered_image_while_preserving_old_one(client,tmp_path,monkeypatch):
+    import hashlib
+    rid,body,_=draft(client,tmp_path);previous=save(client,rid,body);asset_id='e'*32;image_id='asset:'+asset_id
+    media=b'\xff\xd8\xffnew-registered-image';path=tmp_path/'new-visual.jpg';path.write_bytes(media);digest=hashlib.sha256(media).hexdigest()
+    source=body['report']['reference']['source_sha256']
+    manifest={'kind':'image','actual_start':0,'actual_end':0,'sha256':digest,'recipe_version':'test-image-v1'}
+    with client.app.state.store.db() as db:
+        db.execute("INSERT INTO visual_jobs(id,recording_id,source_sha256,recipe,cache_key,state,created) VALUES(?,?,?,'{}',?,'completed',0)",(asset_id,rid,source,asset_id))
+        db.execute('INSERT INTO visual_assets VALUES(?,?,?,?,?,?)',(asset_id,rid,source,'{}',json.dumps(manifest),str(path)))
+    changed=copy.deepcopy(body['report'])
+    changed['citations'].append({'id':'screen2','kind':'image','evidence_id':image_id,'interval':{'start':0,'end':0}})
+    changed['items'][0]['citation_ids'].append('screen2')
+    body['report']=changed
+    jid=queue(client,rid,previous_report_id=previous['id'],update_existing=True,base_revision=previous['revision'])
+    original=httpx.AsyncClient;calls=[];writers=0
+    def respond(request):
+        nonlocal writers
+        payload=json.loads(request.content);calls.append(payload)
+        if payload['model']==READER_MODEL:return reading_response(payload)
+        writers+=1
+        if writers==1:output=[{'type':'function_call','call_id':'read','name':'read_transcript','arguments':'{"offset":0}'}]
+        elif writers==2:output=[{'type':'function_call','call_id':'new-image','name':'inspect_image','arguments':json.dumps({'image_id':image_id})}]
+        else:output=[{'type':'message','role':'assistant','content':[{'type':'output_text','text':json.dumps(changed)}]}]
+        return httpx.Response(200,json={'status':'completed','output':output,'usage':{'input_tokens':100,'output_tokens':80}})
+    monkeypatch.setattr(httpx,'AsyncClient',lambda **kwargs:original(**kwargs,transport=httpx.MockTransport(respond)))
+    client.portal.call(client.app.state.generation.run,jid)
+    proposal_url=f'/api/recordings/{rid}/reports/{previous["id"]}/proposals/{jid}'
+    assert client.get(proposal_url).status_code==200
+    applied=client.post(proposal_url+'/apply')
+    assert applied.status_code==200,applied.text
+    assert applied.json()['selected_image_count']==2
+
+
+def test_open_comments_guide_reader_cache_and_retry_keeps_original_snapshot(client,tmp_path,monkeypatch):
+    rid,body,_=draft(client,tmp_path);previous=save(client,rid,body)
+    root=f'/api/recordings/{rid}/reports/{previous["id"]}'
+    original_text='¿Cuál fue la cifra aprobada, con moneda y periodo?'
+    comment=client.post(root+'/comments',json={'anchor_id':'action','text':original_text,'expected_revision':previous['revision']})
+    request={'kind':'custom','instruction':'Incorpora mis comentarios','previous_report_id':previous['id'],
+             'update_existing':True,'base_revision':previous['revision'],'visuals':False}
+    jid=queue(client,rid,**request)
+    original=httpx.AsyncClient;sent=[];writer_calls=0
+    def respond(request):
+        nonlocal writer_calls
+        payload=json.loads(request.content);sent.append(payload)
+        if payload['model']==READER_MODEL:
+            reader_context=json.loads(payload['input'][0]['content'])
+            assert reader_context['editorial_comment_requests']==[{'anchor_id':'action','text':original_text}]
+            source=reader_context['passages'][0]
+            value={'notes':[{'text':'Cifra aprobada: USD 300 por mes.','segment_ids':[source['id']]}]}
+            output=[{'type':'message','role':'assistant','content':[{'type':'output_text','text':json.dumps(value)}]}]
+        else:
+            writer_calls+=1
+            writer_context=json.loads(payload['input'][0]['content'])
+            assert 'USD 300 por mes' in writer_context['transcript_notes'][0]['text']
+            assert writer_context['editorial_comments'][0]['text']==original_text
+            if writer_calls%2==1:
+                output=[{'type':'function_call','call_id':'read','name':'read_transcript','arguments':'{"offset":0}'}]
+            else:
+                report=copy.deepcopy(body['report']);report['citations']=[c for c in report['citations'] if c['kind']=='transcript']
+                report['items'][0]['citation_ids']=['speech']
+                output=[{'type':'message','role':'assistant','content':[{'type':'output_text','text':json.dumps(report)}]}]
+        return httpx.Response(200,json={'status':'completed','output':output,'usage':{'input_tokens':100,'output_tokens':80}})
+    monkeypatch.setattr(httpx,'AsyncClient',lambda **kwargs:original(**kwargs,transport=httpx.MockTransport(respond)))
+    client.portal.call(client.app.state.generation.run,jid)
+    estimate=client.post(f'/api/recordings/{rid}/report-generation/estimate',json=request)
+    assert estimate.status_code==200 and estimate.json()['cached_batches']==1
+    with client.app.state.store.db() as db:
+        snapshot=json.loads(db.execute('SELECT comments FROM report_generation_editorial WHERE job_id=?',(jid,)).fetchone()[0])
+        db.execute("UPDATE report_generation SET state='failed',reserved=0 WHERE id=?",(jid,))
+    assert snapshot==[{'id':comment.json()['id'],'anchor_id':'action','text':original_text}]
+    assert client.patch(root+'/comments/'+comment.json()['id'],json={'resolved':True}).status_code==200
+    newer=client.post(root+'/comments',json={'anchor_id':None,'text':'What was the final headcount?','expected_revision':previous['revision']})
+    assert newer.status_code==201
+    estimate=client.post(f'/api/recordings/{rid}/report-generation/estimate',json=request)
+    assert estimate.status_code==200 and estimate.json()['cached_batches']==0
+    retry=client.post(f'/api/recordings/{rid}/report-generation/{jid}/retry')
+    assert retry.status_code==202,retry.text
+    retry_id=retry.json()['id']
+    with client.app.state.store.db() as db:
+        assert json.loads(db.execute('SELECT comments FROM report_generation_editorial WHERE job_id=?',(retry_id,)).fetchone()[0])==snapshot
+        db.execute("UPDATE report_generation SET state='running' WHERE id=?",(retry_id,))
+        db.execute('DELETE FROM report_readings WHERE recording_id=?',(rid,))
+    sent.clear();writer_calls=0
+    client.portal.call(client.app.state.generation.run,retry_id)
+    reader_payload=next(p for p in sent if p['model']==READER_MODEL)
+    assert json.loads(reader_payload['input'][0]['content'])['editorial_comment_requests']==[{'anchor_id':'action','text':original_text}]
+
+
 def test_stale_and_foreign_refinement_rejected_before_paid_call(client,tmp_path):
     rid,body,_=draft(client,tmp_path); previous=save(client,rid,body)
     with client.app.state.store.db() as db: db.execute("UPDATE segments SET text='Changed' WHERE recording_id=?",(rid,))
@@ -327,13 +461,21 @@ def test_custom_request_requires_a_task_and_focus_is_separate(client,tmp_path,mo
         response=client.post(base,json={'kind':'custom','instruction':instruction,'focus':'Deployment details'})
         assert response.status_code==422 and response.json()['detail']=='Describe what the custom report should do'
     assert client.get(base).json()['jobs']==[]
-    jid=queue(client,rid,kind='custom',instruction='Write an implementation guide',focus='Mobile accessibility',visuals=False)
+    guidance={'kind':'custom','instruction':'Write an implementation guide',
+              'focus':'Which budget was approved? I thought it was USD 300.'}
+    jid=queue(client,rid,**guidance)
     sent=transport(monkeypatch,client,body,images=False)
     client.portal.call(client.app.state.generation.run,jid)
-    payload=json.loads(next(p for p in sent if p['model']==WRITER_MODEL)['input'][0]['content'])
-    assert payload['request']=='Write an implementation guide'
-    assert payload['focus']=='Mobile accessibility'
+    reader, writer = sent
+    for call in (reader, writer):
+        payload = json.loads(call['input'][0]['content'])
+        assert payload['request'] == guidance['instruction']
+        assert payload['focus'] == guidance['focus']
+    assert [tool['name'] for tool in writer['tools']] == ['read_transcript']
+    assert payload['evidence'][0]['offset'] == 0
     assert client.get(base).json()['jobs'][0]['state']=='completed'
+    for request, expected in [(guidance, 1), ({**guidance, 'focus':'What were the final head counts?'}, 0), ({}, 0)]:
+        assert client.post(base+'/estimate',json=request).json()['cached_batches'] == expected
 
 
 def test_scope_expansion_preserves_requested_fractional_video_bounds(client,tmp_path):
@@ -496,7 +638,7 @@ def test_reader_schema_constrains_transcript_and_consolidated_source_ids(client,
     other=queue(client,rid,visuals=False)
     async def consolidate():
         async with httpx.AsyncClient() as http:
-            return await g.read_batch(http,other,reference,'en',[{'text':'Decision summary','segment_ids':['canonical-a','canonical-b']}],rid,consolidate=True)
+            return await g.read_batch(http,other,reference,GenerateReport(),[{'text':'Decision summary','segment_ids':['canonical-a','canonical-b']}],rid,consolidate=True)
     result=client.portal.call(consolidate)
     last=sent[-1]
     assert last['text']['format']['schema']['$defs']['ReadingNote']['properties']['segment_ids']['items']['enum']==['p0','p1']

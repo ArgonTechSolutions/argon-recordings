@@ -41,6 +41,17 @@ def api_args(config, installed, label=None):
              '-e', 'RECORDINGS_OVERLAP_SECONDS=' + str(config['overlap_seconds']),
              '-e', 'RECORDINGS_WORKER_SUBNETS=' + config.get('_worker_subnets', '')]
     key = config.get('ai_key_file')
+    meeting = config.get('meeting_bot')
+    if meeting:
+        credential = meeting['key_file']
+        info = credential.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or not 0 < info.st_size <= 4096:
+            raise ValueError('Meeting recorder secret must be an existing private regular file of at most 4096 bytes')
+        args += ['--mount', f'type=bind,src={credential},dst=/run/meeting-bot/key,readonly',
+                 '-e','RECORDINGS_MEETING_KEY_FILE=/run/meeting-bot/key']
+        for name, value in meeting.items():
+            if name != 'key_file':
+                args += ['-e', 'RECORDINGS_MEETING_' + name.upper() + '=' + value]
     if key is not None:
         info = key.lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or not 0 < info.st_size <= 4096:
@@ -70,6 +81,10 @@ def worker_args(config, installed, index):
              '-v', credential_volume(config, index) + ':/run/worker-credentials/self:ro',
              '-e', 'RECORDINGS_WORKER_ID=worker-' + str(index),
              '-e', 'RECORDINGS_JOB_TIMEOUT_SECONDS=' + str(config['timeout'])]
+    if config['diarization']:
+        directory = config['home'] / 'models' / 'diarization'
+        args += ['--mount', f'type=bind,src={directory},dst=/models/diarization,readonly',
+                 '-e', 'RECORDINGS_DIARIZATION_DIR=/models/diarization']
     return [*args, '--entrypoint', 'python', installed['image'], '-m', 'argon_recordings.isolated', 'worker']
 
 

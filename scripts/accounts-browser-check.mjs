@@ -60,7 +60,7 @@ try {
 
   await page.setViewportSize({width:1440,height:1000})
   await page.getByRole('navigation',{name:'Administration sections'}).getByRole('button',{name:'AI & budgets',exact:true}).click()
-  const ai = page.getByRole('region',{name:'AI reports configuration',exact:true})
+  const ai = page.getByRole('region',{name:'AI service configuration',exact:true})
   await ai.getByLabel('Per report soft limit (USD)',{exact:true}).fill('0.05')
   await ai.getByLabel('Per report hard limit (USD)',{exact:true}).fill('0.2')
   await ai.getByLabel('Monthly soft limit (USD)',{exact:true}).fill('5')

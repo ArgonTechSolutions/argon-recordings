@@ -7,17 +7,18 @@ A self-hosted workspace for finding the useful moments in recordings. Built by A
 ## Implemented
 
 - Projects and recording library, with a clearly labelled synthetic design preview.
-- Streaming uploads with a configurable per-file limit (256 MiB by default), with upload progress/cancellation and a durable queue.
+- Upload audio or video, or record in the upload dialog using a microphone, camera or shared screen. Browser capture requires HTTPS or localhost. Preview the take, then upload it for transcription. A silent video retains its visual evidence. Uploads show progress, support cancellation and enter a durable queue. The configurable file limit defaults to 256 MiB.
 - SQLite-backed per-worker leases, fencing, idempotent publication, and bounded retry after worker loss. Urgent work gets a five-minute priority advantage; older normal work can overtake it.
 - Isolated CPU INT8 Turbo workers using explicit, checksum-verified local model files, with one worker by default. Recordings split into overlapping chunks with boundary reconciliation; additional workers can share one recording.
 - No fixed recording-duration limit. Audio extraction and source-relative timestamps are preserved; visual references use explicit seeks with adaptive spacing and at most 256 frames per recording. Uploads use the configured per-file limit; retained audio must fit available work space and the WAV format budget.
 - Audio/transcript navigation, nearest retained frame with time offset, multilingual semantic/keyword search, and transcript text download.
 - Mark misheard text, find similar spelling variants in the recording, retry selected audio passages with a hint, and review proposals before acceptance. Prior text is retained in correction history.
 - Light/dark appearance and responsive layouts using the supplied shadcn preset.
-- Editable speaker names and manual range attribution, including speaker creation without an automatic result. Optional CPU diarization remains experimental.
+- Choose self-hosted Turbo or OpenAI transcription per recording. Both support optional speaker labels. Local workers prepare the offline speaker models during installation. Automatic speaker counts remain experimental and labels can be edited in the transcript.
 - Timeline marks, source-derived screenshots/clips, reviewed visual suggestions, and synchronized evidence playback.
 - Invitation-only accounts, project permissions, OIDC/admin MFA, account-scoped MCP access and a cited-summary skill; explicit report review and portable evidence ZIPs.
-- Opt-in [OpenAI report generation](docs/AI-REPORTS.md): summaries, action lists, custom/visual reports and separate refinements, with cited images, in-app clip references and a mobile-ready Reports tab.
+- Generate summaries, action lists and custom or visual reports in the Reports tab. Edit an existing report alongside its original text, comment on specific items and review proposed additions before applying them. Reports retain their version history, transcript citations and linked media. [AI reports](docs/AI-REPORTS.md)
+- Record a Meet tab in the browser or connect a visible meeting participant that captures audio and imports it into a project. The Google Meet pilot supports direct links and accepted calendar invitations. [Meeting provider pilot](docs/MEETING-PROVIDERS.md)
 
 Start with the [speakers → video → agent summary workflow](docs/FUNCTIONAL-WORKFLOW.md). Model optimization is deferred while the functional workflow is prepared for owner use; local checks do not establish installed/private-recording acceptance.
 
@@ -35,7 +36,7 @@ python3 recordings.py init
 python3 recordings.py up
 ```
 
-The launcher builds and installs dependencies inside Docker, prepares verified local models, and starts the web/API/background worker on your configured localhost port. Set `app.max_upload_mb = 2048` for 2 GiB uploads (default 256 MiB); restart after changing the limit. Search choices are `large` (default), `base`, `small`, or `off`; transcription stays Turbo CPU INT8. `stop` preserves data, `start` reuses the installation, and `evaluate` measures the selected embedding model on the host. Temporary internal worker credentials live in dedicated RAM-backed volumes, with a separate credential for each worker. See [installation and Philemon testing](docs/INSTALL.md) for Docker permissions, benchmark model reuse, SSH access, resource caps and upgrades.
+The launcher builds and installs dependencies inside Docker, prepares verified local models, and starts the web/API/background worker on your configured localhost port. Set `app.max_upload_mb = 2048` for 2 GiB uploads (default 256 MiB) and restart to apply the change. Search choices are `large` (default), `base`, `small`, or `off`. Self-hosted transcription uses Turbo CPU INT8. `stop` preserves data, `start` reuses the installation, and `evaluate` measures the selected embedding model on the host. Temporary internal worker credentials live in dedicated RAM-backed volumes, with a separate credential for each worker. See [installation and Philemon testing](docs/INSTALL.md) for Docker permissions, benchmark model reuse, SSH access, resource caps and upgrades.
 
 ## Local build and preview
 

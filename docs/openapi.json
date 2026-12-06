@@ -850,6 +850,16 @@
               "type": "string",
               "title": "Rid"
             }
+          },
+          {
+            "name": "confirm_openai_charges",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Confirm Openai Charges"
+            }
           }
         ],
         "responses": {
@@ -3441,6 +3451,237 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/meeting-captures": {
+      "get": {
+        "summary": "List Captures",
+        "operationId": "list_captures_api_projects__pid__meeting_captures_get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Invite Participant",
+        "operationId": "invite_participant_api_projects__pid__meeting_captures_post",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeetingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/meeting-captures/calendar": {
+      "put": {
+        "summary": "Switch Calendar",
+        "operationId": "switch_calendar_api_projects__pid__meeting_captures_calendar_put",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarSwitch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/meeting-captures/{cid}/stop": {
+      "post": {
+        "summary": "Stop Capture",
+        "operationId": "stop_capture_api_projects__pid__meeting_captures__cid__stop_post",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/meeting-captures/{cid}/retry-import": {
+      "post": {
+        "summary": "Retry Import",
+        "operationId": "retry_import_api_projects__pid__meeting_captures__cid__retry_import_post",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureView"
+                }
               }
             }
           },
@@ -6092,6 +6333,559 @@
         }
       }
     },
+    "/api/recordings/{rid}/reports/{report_id}/content": {
+      "put": {
+        "summary": "Edit Content",
+        "operationId": "edit_content_api_recordings__rid__reports__report_id__content_put",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          },
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditReport"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recordings/{rid}/reports/{report_id}/versions": {
+      "get": {
+        "summary": "Content Versions",
+        "operationId": "content_versions_api_recordings__rid__reports__report_id__versions_get",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          },
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentVersions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recordings/{rid}/reports/{report_id}/versions/{number}": {
+      "get": {
+        "summary": "Content Version",
+        "operationId": "content_version_api_recordings__rid__reports__report_id__versions__number__get",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          },
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recordings/{rid}/reports/{report_id}/comments": {
+      "get": {
+        "summary": "Comments",
+        "operationId": "comments_api_recordings__rid__reports__report_id__comments_get",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          },
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportComments"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add Comment",
+        "operationId": "add_comment_api_recordings__rid__reports__report_id__comments_post",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          },
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateReportComment"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportComment"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recordings/{rid}/reports/{report_id}/comments/{cid}": {
+      "patch": {
+        "summary": "Resolve Comment",
+        "operationId": "resolve_comment_api_recordings__rid__reports__report_id__comments__cid__patch",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          },
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          },
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveReportComment"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportComment"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recordings/{rid}/reports/{report_id}/proposals": {
+      "get": {
+        "summary": "Proposals",
+        "operationId": "proposals_api_recordings__rid__reports__report_id__proposals_get",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          },
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportProposals"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recordings/{rid}/reports/{report_id}/proposals/{jid}": {
+      "get": {
+        "summary": "Proposal",
+        "operationId": "proposal_api_recordings__rid__reports__report_id__proposals__jid__get",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          },
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          },
+          {
+            "name": "jid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Jid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportProposal"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recordings/{rid}/reports/{report_id}/proposals/{jid}/apply": {
+      "post": {
+        "summary": "Apply Proposal",
+        "operationId": "apply_proposal_api_recordings__rid__reports__report_id__proposals__jid__apply_post",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          },
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          },
+          {
+            "name": "jid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Jid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recordings/{rid}/reports/{report_id}/proposals/{jid}/discard": {
+      "post": {
+        "summary": "Discard Proposal",
+        "operationId": "discard_proposal_api_recordings__rid__reports__report_id__proposals__jid__discard_post",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          },
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          },
+          {
+            "name": "jid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Jid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportProposal"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recordings/{rid}/reports/{report_id}/archive": {
       "post": {
         "summary": "Archive",
@@ -8269,6 +9063,151 @@
         ],
         "title": "AssignSpeaker"
       },
+      "CalendarSwitch": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "CalendarSwitch"
+      },
+      "CaptureList": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "invite_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invite Address"
+          },
+          "calendar_enabled": {
+            "type": "boolean",
+            "title": "Calendar Enabled"
+          },
+          "calendar_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Error"
+          },
+          "captures": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureView"
+            },
+            "type": "array",
+            "title": "Captures"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled",
+          "invite_address",
+          "calendar_enabled",
+          "calendar_error",
+          "captures"
+        ],
+        "title": "CaptureList"
+      },
+      "CaptureView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "dispatching",
+              "active",
+              "importing",
+              "import_failed",
+              "complete",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Phase"
+          },
+          "provider_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider State"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "stop_requested": {
+            "type": "boolean",
+            "title": "Stop Requested"
+          },
+          "created": {
+            "type": "number",
+            "title": "Created"
+          },
+          "recording_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recording Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "phase",
+          "provider_state",
+          "error",
+          "stop_requested",
+          "created",
+          "recording_id"
+        ],
+        "title": "CaptureView"
+      },
       "ChunkInput": {
         "properties": {
           "start": {
@@ -8421,6 +9360,57 @@
           "artifacts"
         ],
         "title": "Completion"
+      },
+      "ContentVersion": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created": {
+            "type": "number",
+            "title": "Created"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "initial",
+              "manual",
+              "agent"
+            ],
+            "title": "Origin"
+          },
+          "instruction": {
+            "type": "string",
+            "title": "Instruction"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "created",
+          "origin",
+          "instruction"
+        ],
+        "title": "ContentVersion"
+      },
+      "ContentVersions": {
+        "properties": {
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/ContentVersion"
+            },
+            "type": "array",
+            "title": "Versions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "versions"
+        ],
+        "title": "ContentVersions"
       },
       "CorrectionCandidateHit": {
         "properties": {
@@ -8615,6 +9605,39 @@
           "end"
         ],
         "title": "CorrectionView"
+      },
+      "CreateReportComment": {
+        "properties": {
+          "anchor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Id"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text",
+          "expected_revision"
+        ],
+        "title": "CreateReportComment"
       },
       "Credential": {
         "properties": {
@@ -8823,6 +9846,25 @@
           "reference"
         ],
         "title": "DiarizationRequest"
+      },
+      "EditReport": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Revision"
+          },
+          "report": {
+            "$ref": "#/components/schemas/Report-Input"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision",
+          "report"
+        ],
+        "title": "EditReport"
       },
       "EnrichmentJob": {
         "properties": {
@@ -9050,6 +10092,28 @@
               }
             ],
             "title": "Previous Report Id"
+          },
+          "update_existing": {
+            "type": "boolean",
+            "title": "Update Existing",
+            "default": false
+          },
+          "base_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Revision"
+          },
+          "propose_changes": {
+            "type": "boolean",
+            "title": "Propose Changes",
+            "default": true
           },
           "start": {
             "type": "number",
@@ -10131,6 +11195,59 @@
         ],
         "title": "MarksSnapshot"
       },
+      "MeetingRequest": {
+        "properties": {
+          "meeting_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "title": "Meeting Url"
+          },
+          "request_key": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Request Key"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 150,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Title"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "en",
+              "es"
+            ],
+            "title": "Language",
+            "default": "auto"
+          },
+          "transcription_provider": {
+            "type": "string",
+            "enum": [
+              "local",
+              "openai"
+            ],
+            "title": "Transcription Provider",
+            "default": "local"
+          },
+          "diarize": {
+            "type": "boolean",
+            "title": "Diarize",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "meeting_url",
+          "request_key",
+          "title"
+        ],
+        "title": "MeetingRequest"
+      },
       "Member": {
         "properties": {
           "email": {
@@ -10259,7 +11376,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^speaker-[0-9]{1,4}$"
+                "pattern": "^speaker-[0-9]{1,9}$"
               },
               {
                 "type": "null"
@@ -10284,7 +11401,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^speaker-[0-9]{1,4}$"
+                "pattern": "^speaker-[0-9]{1,9}$"
               },
               {
                 "type": "null"
@@ -10402,8 +11519,29 @@
             },
             "type": "array",
             "maxItems": 4096,
-            "minItems": 1,
             "title": "Chunks"
+          },
+          "has_video": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Video"
+          },
+          "has_audio": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Audio"
           }
         },
         "additionalProperties": false,
@@ -10679,6 +11817,42 @@
             "type": "string",
             "title": "Language"
           },
+          "transcription_provider": {
+            "type": "string",
+            "enum": [
+              "local",
+              "openai"
+            ],
+            "title": "Transcription Provider",
+            "default": "local"
+          },
+          "diarize": {
+            "type": "boolean",
+            "title": "Diarize",
+            "default": false
+          },
+          "has_video": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Video"
+          },
+          "has_audio": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Audio"
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -10839,6 +12013,20 @@
             ],
             "title": "Priority",
             "default": "normal"
+          },
+          "transcription_provider": {
+            "type": "string",
+            "enum": [
+              "local",
+              "openai"
+            ],
+            "title": "Transcription Provider",
+            "default": "local"
+          },
+          "diarize": {
+            "type": "boolean",
+            "title": "Diarize",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -11182,6 +12370,64 @@
         "title": "ReportBlock",
         "description": "Declarative presentation of validated items; never executable markup."
       },
+      "ReportComment": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "anchor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "resolved": {
+            "type": "boolean",
+            "title": "Resolved"
+          },
+          "created": {
+            "type": "number",
+            "title": "Created"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "anchor_id",
+          "text",
+          "resolved",
+          "created"
+        ],
+        "title": "ReportComment"
+      },
+      "ReportComments": {
+        "properties": {
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/ReportComment"
+            },
+            "type": "array",
+            "title": "Comments"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "comments"
+        ],
+        "title": "ReportComments"
+      },
       "ReportDetail": {
         "properties": {
           "id": {
@@ -11237,6 +12483,10 @@
           "selected_image_count": {
             "type": "integer",
             "title": "Selected Image Count"
+          },
+          "content_version": {
+            "type": "integer",
+            "title": "Content Version"
           }
         },
         "additionalProperties": false,
@@ -11251,9 +12501,89 @@
           "reviewed",
           "generator",
           "report",
-          "selected_image_count"
+          "selected_image_count",
+          "content_version"
         ],
         "title": "ReportDetail"
+      },
+      "ReportProposal": {
+        "properties": {
+          "base_revision": {
+            "type": "integer",
+            "title": "Base Revision"
+          },
+          "report": {
+            "$ref": "#/components/schemas/Report-Output"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "applied",
+              "discarded"
+            ],
+            "title": "State"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "base_revision",
+          "report",
+          "state"
+        ],
+        "title": "ReportProposal"
+      },
+      "ReportProposalRow": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "base_revision": {
+            "type": "integer",
+            "title": "Base Revision"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "applied",
+              "discarded"
+            ],
+            "title": "State"
+          },
+          "created": {
+            "type": "number",
+            "title": "Created"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "job_id",
+          "base_revision",
+          "state",
+          "created"
+        ],
+        "title": "ReportProposalRow"
+      },
+      "ReportProposals": {
+        "properties": {
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/ReportProposalRow"
+            },
+            "type": "array",
+            "title": "Proposals"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "proposals"
+        ],
+        "title": "ReportProposals"
       },
       "ReportView": {
         "properties": {
@@ -11368,6 +12698,20 @@
           "password"
         ],
         "title": "Reset"
+      },
+      "ResolveReportComment": {
+        "properties": {
+          "resolved": {
+            "type": "boolean",
+            "title": "Resolved"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "resolved"
+        ],
+        "title": "ResolveReportComment"
       },
       "ReviewReport": {
         "properties": {
@@ -11689,7 +13033,7 @@
           },
           "speaker": {
             "type": "string",
-            "pattern": "^speaker-[0-9]{1,4}$",
+            "pattern": "^speaker-[0-9]{1,9}$",
             "title": "Speaker"
           }
         },

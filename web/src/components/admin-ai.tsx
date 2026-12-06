@@ -65,12 +65,12 @@ function ControlsForm({
           onChange={(event) => setEnabled(event.target.checked)}
           disabled={busy}
         />{" "}
-        Enable report generation
+        Enable OpenAI transcription and report generation
       </label>
       <p>
-        Soft limits show an alert and ask generation to finish concisely,
-        without further visual research. Hard limits block the next paid call
-        before its conservative cost estimate would exceed the limit.
+        Monthly hard limits cover both transcription and reports. Each paid
+        call reserves its estimated cost before it starts. Per-report limits
+        apply to report generation, and soft limits guide the report writer.
       </p>
       <div className="admin-ai-limits">
         {fields.map(([key, label]) => (
@@ -146,7 +146,7 @@ export function AdminAI() {
     },
   })
   return (
-    <section className="admin-card" aria-label="AI reports configuration">
+    <section className="admin-card" aria-label="AI service configuration">
       <h2>AI service & server-wide limits</h2>
       {state.isPending ? (
         <p>Loading AI settings…</p>

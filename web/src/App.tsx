@@ -49,13 +49,13 @@ import { useTheme } from "@/components/theme-provider"
 import {
   preview,
   request,
-  uploadSource,
   type Health,
   type Project,
   type Recording,
   type SearchHit,
   type Transcript,
 } from "@/lib/api"
+import { UploadDialog } from "@/components/upload-recording"
 import { Corrections } from "@/components/corrections"
 import { ValueSelect } from "@/components/value-select"
 import "./workspace.css"
@@ -213,8 +213,17 @@ function App() {
     },
   })
   const retryRecording = useMutation({
-    mutationFn: (id: string) =>
-      request<Recording>(`/api/recordings/${id}/retry`, { method: "POST" }),
+    retry: false,
+    mutationFn: (recording: Recording) => {
+      const confirmation =
+        recording.transcription_provider === "openai"
+          ? "?confirm_openai_charges=true"
+          : ""
+      return request<Recording>(
+        `/api/recordings/${recording.id}/retry${confirmation}`,
+        { method: "POST" }
+      )
+    },
     onSuccess: () => {
       void cache.invalidateQueries({ queryKey: ["recordings"] })
     },
@@ -603,7 +612,11 @@ function App() {
                             />
                           ) : (
                             <>
-                              <FileVideo size={36} strokeWidth={1.2} />
+                              {r.has_video === false ? (
+                                <AudioLines size={36} strokeWidth={1.2} />
+                              ) : (
+                                <FileVideo size={36} strokeWidth={1.2} />
+                              )}
                               <span>
                                 {preview
                                   ? "Example recording"
@@ -624,6 +637,8 @@ function App() {
                                 <Check size={11} />
                               ) : isBusy(r) ? (
                                 <LoaderCircle size={11} className="spin" />
+                              ) : r.has_video === false ? (
+                                <AudioLines size={11} />
                               ) : (
                                 <FileVideo size={11} />
                               )}
@@ -659,7 +674,7 @@ function App() {
                       </div>
                       <h3>Bring another conversation.</h3>
                       <p>
-                        Upload a video or audio recording.
+                        Upload audio or video, or record with your microphone.
                         <br />
                         We’ll help you find your way through it.
                       </p>
@@ -856,15 +871,25 @@ function App() {
                         </>
                       )}
                       {current.status === "failed" && (
-                        <Button
-                          className="retry-recording"
-                          disabled={retryRecording.isPending || !canEdit}
-                          onClick={() => retryRecording.mutate(current.id)}
-                        >
-                          {retryRecording.isPending
-                            ? "Queuing…"
-                            : "Retry recording"}
-                        </Button>
+                        <>
+                          {current.transcription_provider === "openai" && (
+                            <p>
+                              Retrying sends unfinished audio to OpenAI. A
+                              previous attempt may already have been billed.
+                            </p>
+                          )}
+                          <Button
+                            className="retry-recording"
+                            disabled={retryRecording.isPending || !canEdit}
+                            onClick={() => retryRecording.mutate(current)}
+                          >
+                            {retryRecording.isPending
+                              ? "Queuing…"
+                              : current.transcription_provider === "openai"
+                                ? "Retry with OpenAI"
+                                : "Retry recording"}
+                          </Button>
+                        </>
                       )}
                       {retryRecording.isError && (
                         <p role="alert">{retryRecording.error.message}</p>
@@ -872,7 +897,7 @@ function App() {
                     </div>
                   ) : (
                     <div
-                      className="recording-workspace"
+                      className={`recording-workspace ${current.has_video === false ? "audio-only" : ""}`}
                       id="recording-transcript-view"
                       role="tabpanel"
                     >
@@ -949,7 +974,11 @@ function App() {
                             ))
                           ) : (
                             <div className="empty-search">
-                              <p>No speech was detected in this recording.</p>
+                              <p>
+                                {current.has_audio === false
+                                  ? "This video has no audio track. No transcript was generated."
+                                  : "No speech was detected in this recording."}
+                              </p>
                             </div>
                           )}
                         </div>
@@ -1155,70 +1184,82 @@ function App() {
                           <span>
                             {preview
                               ? "Example timeline · no audio attached"
-                              : audioAsset
-                                ? "Original recording timeline"
-                                : "Audio unavailable"}
+                              : current.has_audio === false
+                                ? "Video only · no audio track"
+                                : audioAsset
+                                  ? "Original recording timeline"
+                                  : "Audio unavailable"}
                           </span>
                         </div>
                       </div>
-                      <div className="audio-controls">
-                        <button
-                          aria-label="Back ten seconds"
-                          onClick={() => seek(time - 10)}
-                        >
-                          <SkipBack size={17} />
-                        </button>
-                        <Button
-                          size="icon-sm"
-                          className="play-button"
-                          disabled={!audioAsset}
-                          aria-label={
-                            playing ? "Pause recording" : "Play recording"
-                          }
-                          onClick={() => {
-                            if (audio.current) {
-                              if (playing) audio.current.pause()
-                              else
-                                audio.current
-                                  .play()
-                                  .catch(() =>
-                                    setNotice("Audio playback could not start.")
-                                  )
+                      {current.has_audio === false ? (
+                        <p className="audio-no-track" role="status">
+                          This video was saved without an audio track or
+                          transcript.
+                        </p>
+                      ) : (
+                        <div className="audio-controls">
+                          <button
+                            aria-label="Back ten seconds"
+                            onClick={() => seek(time - 10)}
+                          >
+                            <SkipBack size={17} />
+                          </button>
+                          <Button
+                            size="icon-sm"
+                            className="play-button"
+                            disabled={!audioAsset}
+                            aria-label={
+                              playing ? "Pause recording" : "Play recording"
                             }
-                          }}
-                        >
-                          {playing ? <Pause size={16} /> : <Play size={16} />}
-                        </Button>
-                        <button
-                          aria-label="Forward ten seconds"
-                          onClick={() => seek(time + 10)}
-                        >
-                          <SkipForward size={17} />
-                        </button>
-                        <span>{stamp(time)}</span>
-                        <input
-                          aria-label="Recording position"
-                          type="range"
-                          min={0}
-                          max={duration || 1}
-                          step={0.1}
-                          value={Math.min(time, duration)}
-                          onChange={(e) => seek(Number(e.target.value))}
-                        />
-                        <span>{stamp(duration)}</span>
-                        <button
-                          aria-label="Change playback speed"
-                          className="speed-button"
-                          onClick={() => {
-                            const next = speed >= 2 ? 1 : speed + 0.25
-                            setSpeed(next)
-                            if (audio.current) audio.current.playbackRate = next
-                          }}
-                        >
-                          {speed}×
-                        </button>
-                      </div>
-                      {audioAsset && (
+                            onClick={() => {
+                              if (audio.current) {
+                                if (playing) audio.current.pause()
+                                else
+                                  audio.current
+                                    .play()
+                                    .catch(() =>
+                                      setNotice(
+                                        "Audio playback could not start."
+                                      )
+                                    )
+                              }
+                            }}
+                          >
+                            {playing ? <Pause size={16} /> : <Play size={16} />}
+                          </Button>
+                          <button
+                            aria-label="Forward ten seconds"
+                            onClick={() => seek(time + 10)}
+                          >
+                            <SkipForward size={17} />
+                          </button>
+                          <span>{stamp(time)}</span>
+                          <input
+                            aria-label="Recording position"
+                            type="range"
+                            min={0}
+                            max={duration || 1}
+                            step={0.1}
+                            value={Math.min(time, duration)}
+                            onChange={(e) => seek(Number(e.target.value))}
+                          />
+                          <span>{stamp(duration)}</span>
+                          <button
+                            aria-label="Change playback speed"
+                            className="speed-button"
+                            onClick={() => {
+                              const next = speed >= 2 ? 1 : speed + 0.25
+                              setSpeed(next)
+                              if (audio.current)
+                                audio.current.playbackRate = next
+                            }}
+                          >
+                            {speed}×
+                          </button>
+                        </div>
+                      )}
+                      {current.has_audio !== false && audioAsset && (
                         <audio
                           key={current.id}
                           ref={audio}
@@ -1335,6 +1376,8 @@ function App() {
           onOpenChange={setUploadOpen}
           project={activeProject}
           maxUploadBytes={health.data?.max_upload_bytes}
+          transcriptionApiAvailable={health.data?.transcription_api_available}
+          diarizationAvailable={health.data?.diarization_available}
           onComplete={(r) => {
             chooseRecording(r.id)
             setUploadOpen(false)
@@ -1354,196 +1397,6 @@ function App() {
         </div>
       )}
     </div>
-  )
-}
-
-function UploadDialog({
-  open,
-  onOpenChange,
-  project,
-  maxUploadBytes,
-  onComplete,
-}: {
-  open: boolean
-  onOpenChange: (value: boolean) => void
-  project: Project
-  maxUploadBytes?: number
-  onComplete: (recording: Recording) => void
-}) {
-  const cache = useQueryClient()
-  const [file, setFile] = useState<File | null>(null)
-  const [title, setTitle] = useState("")
-  const [language, setLanguage] = useState("auto")
-  const [urgent, setUrgent] = useState(false)
-  const [percent, setPercent] = useState(0)
-  const abort = useRef<AbortController | null>(null)
-  const draft = useRef<{ id: string; projectId: string } | null>(null)
-  const mutation = useMutation({
-    mutationFn: async () => {
-      if (!file) throw new Error("Choose a file first")
-      if (!maxUploadBytes)
-        throw new Error("Upload settings unavailable. Try again.")
-      if (file.size > maxUploadBytes)
-        throw new Error(`Choose a file up to ${size(maxUploadBytes)}`)
-      abort.current = new AbortController()
-      setPercent(0)
-      if (!draft.current || draft.current.projectId !== project.id) {
-        const r = await request<Recording>(
-          `/api/projects/${project.id}/recordings`,
-          {
-            method: "POST",
-            body: JSON.stringify({
-              title,
-              filename: file.name,
-              language,
-              priority: urgent ? "urgent" : "normal",
-            }),
-          }
-        )
-        draft.current = { id: r.id, projectId: project.id }
-      }
-      return uploadSource(
-        draft.current.id,
-        file,
-        setPercent,
-        abort.current.signal
-      )
-    },
-    onSuccess: async (r) => {
-      await Promise.all([
-        cache.invalidateQueries({ queryKey: ["recordings"] }),
-        cache.invalidateQueries({ queryKey: ["projects"] }),
-      ])
-      draft.current = null
-      setFile(null)
-      setTitle("")
-      onComplete(r)
-    },
-  })
-  const selectFile = (chosen: File | null) => {
-    setFile(chosen)
-    setTitle(chosen?.name.replace(/\.[^.]+$/, "") ?? "")
-    draft.current = null
-    mutation.reset()
-  }
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!mutation.isPending) onOpenChange(value)
-      }}
-    >
-      <DialogContent aria-describedby={undefined}>
-        <DialogHeader>
-          <DialogTitle>Upload recording</DialogTitle>
-        </DialogHeader>
-        <form
-          className="dialog-form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            mutation.mutate()
-          }}
-        >
-          <label
-            className={`file-drop ${file ? "has-file" : ""}`}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault()
-              if (!mutation.isPending)
-                selectFile(e.dataTransfer.files[0] ?? null)
-            }}
-          >
-            <input
-              type="file"
-              accept="video/*,audio/*"
-              disabled={mutation.isPending}
-              onChange={(e) => selectFile(e.target.files?.[0] ?? null)}
-            />
-            <div className="upload-icon">
-              {file ? <FileVideo size={25} /> : <Upload size={25} />}
-            </div>
-            <strong>{file?.name ?? "Choose a file or drop it here"}</strong>
-            <span>
-              {file
-                ? size(file.size)
-                : maxUploadBytes
-                  ? `Video or audio · up to ${size(maxUploadBytes)}`
-                  : "Loading upload limit…"}
-            </span>
-          </label>
-          <label htmlFor="recording-title">Recording title</label>
-          <Input
-            id="recording-title"
-            placeholder="Give this conversation a name"
-            required
-            maxLength={150}
-            value={title}
-            disabled={mutation.isPending}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-          <div className="upload-options">
-            <label>
-              Spoken language
-              <ValueSelect
-                label="Spoken language"
-                value={language}
-                disabled={mutation.isPending}
-                onChange={setLanguage}
-                className="w-full"
-                items={[
-                  { value: "auto", label: "Detect automatically" },
-                  { value: "es", label: "Spanish" },
-                  { value: "en", label: "English" },
-                ]}
-              />
-            </label>
-            <label className="priority-option">
-              <input
-                type="checkbox"
-                checked={urgent}
-                disabled={mutation.isPending}
-                onChange={(e) => setUrgent(e.target.checked)}
-              />
-              <span>
-                Prioritize this recording
-                <small>Moves ahead of recent normal jobs.</small>
-              </span>
-            </label>
-          </div>
-          {mutation.isPending && (
-            <div className="upload-progress">
-              <progress max={100} value={percent} />
-              <span>
-                {percent < 100 ? `Uploading ${percent}%` : "Finishing upload…"}
-              </span>
-            </div>
-          )}
-          {mutation.error && (
-            <p role="alert" className="form-error">
-              {mutation.error.message}
-            </p>
-          )}
-          <div className="upload-dialog-footer">
-            {mutation.isPending ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => abort.current?.abort()}
-              >
-                Cancel upload
-              </Button>
-            ) : (
-              <Button
-                type="submit"
-                disabled={!file || !title.trim() || !maxUploadBytes || preview}
-              >
-                Upload recording <ArrowRight size={14} />
-              </Button>
-            )}
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
   )
 }
 

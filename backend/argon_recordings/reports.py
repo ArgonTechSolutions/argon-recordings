@@ -15,7 +15,8 @@ from pydantic import Field
 
 from .contracts import Strict
 from .evidence import snapshot
-from .report_contract import Report, Reference, Segment, InspectedImage, Generator, ReportDraft, ContractError, validate_citations
+from .report_contract import (Report, Reference, Segment, InspectedImage, ImageAcknowledgement, Generator, ReportDraft,
+                              ContractError, validate_citations, MAX_DRAFT_BYTES)
 from .store import identity
 
 MAX_IMAGE_BYTES = 4*1024**2
@@ -31,6 +32,20 @@ CREATE TABLE IF NOT EXISTS reports(
  status TEXT NOT NULL,revision INTEGER NOT NULL,created REAL NOT NULL,reviewed REAL);
 CREATE INDEX IF NOT EXISTS reports_recording ON reports(recording_id);
 CREATE TABLE IF NOT EXISTS report_archive(report_id TEXT PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE,archived REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS report_content_versions(
+ report_id TEXT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,version INTEGER NOT NULL,
+ title TEXT NOT NULL,generator TEXT NOT NULL,payload TEXT NOT NULL,snapshot TEXT NOT NULL,
+ origin TEXT NOT NULL,instruction TEXT NOT NULL,created REAL NOT NULL,
+ PRIMARY KEY(report_id,version));
+CREATE TABLE IF NOT EXISTS report_comments(
+ id TEXT PRIMARY KEY,report_id TEXT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+ anchor_id TEXT,text TEXT NOT NULL,resolved INTEGER NOT NULL DEFAULT 0,created REAL NOT NULL,created_by TEXT);
+CREATE INDEX IF NOT EXISTS report_comments_open ON report_comments(report_id,resolved,created);
+CREATE TABLE IF NOT EXISTS report_proposals(
+ job_id TEXT PRIMARY KEY REFERENCES report_generation(id) ON DELETE CASCADE,
+ report_id TEXT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,base_revision INTEGER NOT NULL,
+ payload TEXT NOT NULL,generator TEXT NOT NULL,snapshot TEXT NOT NULL,inspected_images TEXT NOT NULL,
+ instruction TEXT NOT NULL,state TEXT NOT NULL,created REAL NOT NULL,applied_version INTEGER);
 '''
 
 
@@ -89,6 +104,62 @@ class ReportsList(Strict):
 class ReportDetail(ReportView):
     report: Report
     selected_image_count: int
+    content_version: int
+
+
+class EditReport(Strict):
+    expected_revision: int = Field(ge=0)
+    report: Report
+
+
+class ContentVersion(Strict):
+    version: int
+    created: float
+    origin: Literal['initial','manual','agent']
+    instruction: str
+
+
+class ContentVersions(Strict):
+    versions: list[ContentVersion]
+
+
+class ReportComment(Strict):
+    id: str
+    anchor_id: str | None
+    text: str
+    resolved: bool
+    created: float
+
+
+class CreateReportComment(Strict):
+    anchor_id: str | None = None
+    text: str = Field(min_length=1,max_length=4000)
+    expected_revision: int = Field(ge=0)
+
+
+class ResolveReportComment(Strict):
+    resolved: bool
+
+
+class ReportComments(Strict):
+    comments: list[ReportComment]
+
+
+class ReportProposal(Strict):
+    base_revision: int
+    report: Report
+    state: Literal['pending','applied','discarded']
+
+
+class ReportProposalRow(Strict):
+    job_id: str
+    base_revision: int
+    state: Literal['pending','applied','discarded']
+    created: float
+
+
+class ReportProposals(Strict):
+    proposals: list[ReportProposalRow]
 
 
 def reference_matches(left,right):
@@ -173,6 +244,81 @@ def install(app,get_store,reserve):
         return ReportView(**{k:row[k] for k in ('id','title','status','revision','created','reviewed')},
                           generator=json.loads(row['generator']),stale=not reference_matches(report.reference,current),archived=bool(row['archived']) if 'archived' in row.keys() else False)
 
+    def ensure_content_version(db,row):
+        latest=db.execute('SELECT max(version) FROM report_content_versions WHERE report_id=?',(row['id'],)).fetchone()[0]
+        if latest is None:
+            minimal_snapshot={'images':json.loads(row['snapshot']).get('images',[])}
+            db.execute('INSERT INTO report_content_versions VALUES(?,?,?,?,?,?,?,?,?)',
+                (row['id'],1,row['title'],row['generator'],row['payload'],json.dumps(minimal_snapshot),'initial','',row['created']))
+            return 1
+        return latest
+
+    def detail_value(row,current,content_version=None):
+        return ReportDetail(**view(row,current).model_dump(),report=json.loads(row['payload']),
+            selected_image_count=len(json.loads(row['snapshot'])['images']),content_version=content_version or 1)
+
+    def historical_value(row,current,version_row,revision=None):
+        report=json.loads(version_row['payload'])
+        stale=not reference_matches(Report.model_validate(report).reference,current)
+        return ReportDetail(id=row['id'],title=version_row['title'],status=row['status'],
+            revision=row['revision'] if revision is None else revision,stale=stale,created=version_row['created'],
+            reviewed=row['reviewed'],archived=bool(row['archived']),generator=json.loads(version_row['generator']),
+            report=report,selected_image_count=len(json.loads(version_row['snapshot'])['images']),content_version=version_row['version'])
+
+    def validate_content(db,rid,report,acknowledgements,prior_snapshot=None,allow_new_images=False):
+        acknowledgements=[a if isinstance(a,ImageAcknowledgement) else ImageAcknowledgement.model_validate(a) for a in acknowledgements]
+        if len(report.model_dump_json().encode())>MAX_DRAFT_BYTES:
+            raise HTTPException(413,'Report content exceeds the one MiB limit')
+        current=current_reference(db,get_store(),rid)
+        if report.reference!=current: raise HTTPException(409,'Recording evidence changed; regenerate or reconcile the draft')
+        segments={}
+        for sid in {c.evidence_id for c in report.citations if c.kind=='transcript'}:
+            row=db.execute('SELECT id,start,end,text FROM segments WHERE recording_id=? AND id=?',(rid,sid)).fetchone()
+            if row: segments[sid]=Segment(**dict(row))
+        selected={c.evidence_id for c in report.citations if c.kind=='image'}
+        prior_images={i['id']:i for i in ((prior_snapshot or {}).get('images') or [])}
+        if prior_snapshot is not None and not allow_new_images:
+            if not selected<=prior_images.keys(): raise HTTPException(422,'Manual edits can preserve registered images already cited by this report')
+            acknowledgements=[ImageAcknowledgement(id=i,sha256=prior_images[i]['sha256'],inspected=True) for i in selected]
+        if len({i.id for i in acknowledgements})!=len(acknowledgements) or selected!={i.id for i in acknowledgements}:
+            raise HTTPException(422,'Acknowledge exactly the selected inspected images')
+        images=[];snap_images=[]
+        for acknowledgement in acknowledgements:
+            path,item=image_record(db,rid,acknowledgement.id);_,digest=checked_image(path)
+            if digest!=acknowledgement.sha256: raise HTTPException(409,'Selected image changed; inspect it again')
+            if prior_snapshot is not None and acknowledgement.id in prior_images and digest!=prior_images[acknowledgement.id]['sha256']:
+                raise HTTPException(409,'Previously cited image changed; reconcile the report before editing')
+            item['sha256']=digest
+            images.append(InspectedImage(**{k:item[k] for k in ('id','source_sha256','timestamp','recipe_version','sha256')},inspected=True))
+            snap_images.append(item)
+        for video in report.video_references:
+            asset=db.execute('SELECT * FROM visual_assets WHERE recording_id=? AND id=?',(rid,video.asset_id)).fetchone()
+            if not asset or asset['source_sha256']!=current.source_sha256: raise HTTPException(422,'Video reference is not registered for this source')
+            manifest=json.loads(asset['manifest'])
+            if manifest['kind']!='clip' or manifest['sha256']!=video.sha256 or video.interval.start!=manifest['actual_start'] or video.interval.end!=manifest['actual_end']:
+                raise HTTPException(422,'Video reference does not match registered clip')
+        try: validate_citations(report,current,segments,images)
+        except ContractError as exc: raise HTTPException(422,str(exc)) from None
+        captured={'reference':current.model_dump(),'segments':[s.model_dump() for s in sorted(segments.values(),key=lambda s:(s.start,s.id))],
+            'project_id':db.execute('SELECT project_id FROM recordings WHERE id=?',(rid,)).fetchone()['project_id'],
+            'speakers':speaker_snapshot(db,rid,current,report.scope),'images':snap_images,
+            'coverage_is_importer_assertion':True,'inspection_is_importer_assertion':True}
+        encoded=json.dumps(captured,ensure_ascii=False)
+        if len(encoded.encode())>MAX_SNAPSHOT_BYTES: raise HTTPException(422,'Report snapshot exceeds four MiB; select a shorter scope')
+        return current,captured,images
+
+    def append_content_version(db,report_id,title,generator,report,snapshot_value,origin,instruction,created):
+        minimal_snapshot={'images':snapshot_value.get('images',[])}
+        latest=db.execute('SELECT max(version) FROM report_content_versions WHERE report_id=?',(report_id,)).fetchone()[0]
+        if latest is None:
+            db.execute('INSERT INTO report_content_versions VALUES(?,?,?,?,?,?,?,?,?)',
+                (report_id,1,title,generator,report.model_dump_json(),json.dumps(minimal_snapshot,ensure_ascii=False),origin,instruction[:2000],created))
+            return 1
+        current=latest
+        db.execute('INSERT INTO report_content_versions VALUES(?,?,?,?,?,?,?,?,?)',
+            (report_id,current+1,title,generator,report.model_dump_json(),json.dumps(minimal_snapshot,ensure_ascii=False),origin,instruction[:2000],created))
+        return current+1
+
     @app.get('/api/recordings/{rid}/reports',response_model=ReportsList)
     def reports(rid: str,include_archived: bool=False):
         store=get_store()
@@ -180,7 +326,7 @@ def install(app,get_store,reserve):
             db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid)
             return ReportsList(archived_count=db.execute('SELECT count(*) FROM report_archive a JOIN reports r ON r.id=a.report_id WHERE r.recording_id=?',(rid,)).fetchone()[0],revision=version(db,rid),reports=[view(row,current) for row in db.execute('SELECT r.*,EXISTS(SELECT 1 FROM report_archive a WHERE a.report_id=r.id) AS archived FROM reports r WHERE recording_id=? AND (? OR NOT EXISTS(SELECT 1 FROM report_archive a WHERE a.report_id=r.id)) ORDER BY created DESC,id',(rid,include_archived))])
 
-    def persist(rid: str,body: SaveReport,generation_id=None):
+    def persist(rid: str,body: SaveReport,generation_id=None,*,update_existing_id=None,base_revision=None,proposal=False,instruction=''):
         store=get_store();report=body.report
         with store.db() as db:
             db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid)
@@ -190,46 +336,39 @@ def install(app,get_store,reserve):
                 if app.state.accounts.enabled:
                     permission=db.execute('SELECT m.role FROM memberships m JOIN users u ON u.id=m.user_id JOIN recordings r ON r.project_id=m.project_id WHERE r.id=? AND m.user_id=? AND u.disabled=0',(rid,job['requester'])).fetchone()
                     if not permission or permission['role'] not in {'editor','owner'}: raise HTTPException(403,'Generation access was removed')
-            if report.reference!=current: raise HTTPException(409,'Recording evidence changed; regenerate or reconcile the draft')
-            if db.execute('SELECT count(*) FROM reports WHERE recording_id=?',(rid,)).fetchone()[0]>=100:
+            if db.execute('SELECT count(*) FROM reports WHERE recording_id=?',(rid,)).fetchone()[0]>=100 and not update_existing_id:
                 raise HTTPException(409,'Report history limit reached')
-            segments={}
-            for sid in {c.evidence_id for c in report.citations if c.kind=='transcript'}:
-                row=db.execute('SELECT id,start,end,text FROM segments WHERE recording_id=? AND id=?',(rid,sid)).fetchone()
-                if row: segments[sid]=Segment(**dict(row))
-            selected={c.evidence_id for c in report.citations if c.kind=='image'}
-            if len({i.id for i in body.inspected_images})!=len(body.inspected_images) or selected!={i.id for i in body.inspected_images}:
-                raise HTTPException(422,'Acknowledge exactly the selected inspected images')
-            images=[];snap_images=[]
-            for acknowledgement in body.inspected_images:
-                path,item=image_record(db,rid,acknowledgement.id);_,digest=checked_image(path)
-                if digest!=acknowledgement.sha256: raise HTTPException(409,'Selected image changed; inspect it again')
-                item['sha256']=digest
-                images.append(InspectedImage(**{k:item[k] for k in ('id','source_sha256','timestamp','recipe_version','sha256')},inspected=True))
-                snap_images.append(item)
-            for video in report.video_references:
-                asset=db.execute('SELECT * FROM visual_assets WHERE recording_id=? AND id=?',(rid,video.asset_id)).fetchone()
-                if not asset or asset['source_sha256']!=current.source_sha256:
-                    raise HTTPException(422,'Video reference is not registered for this source')
-                manifest=json.loads(asset['manifest'])
-                if (manifest['kind']!='clip' or manifest['sha256']!=video.sha256 or
-                        video.interval.start!=manifest['actual_start'] or video.interval.end!=manifest['actual_end']):
-                    raise HTTPException(422,'Video reference does not match registered clip')
-            try: validate_citations(report,current,segments,images)
-            except ContractError as exc: raise HTTPException(422,str(exc)) from None
-            captured={'reference':current.model_dump(),'segments':[s.model_dump() for s in sorted(segments.values(),key=lambda s:(s.start,s.id))],
-                      'project_id':db.execute('SELECT project_id FROM recordings WHERE id=?',(rid,)).fetchone()['project_id'],
-                      'speakers':speaker_snapshot(db,rid,current,report.scope),'images':snap_images,
-                      'coverage_is_importer_assertion':True,'inspection_is_importer_assertion':True}
+            previous=None
+            if update_existing_id:
+                previous=report_row(db,rid,update_existing_id)
+                ensure_content_version(db,previous)
+                if previous['archived']: raise HTTPException(409,'Archived reports cannot be edited')
+                if previous['revision']!=base_revision: raise HTTPException(409,'Report changed; refresh before applying this update')
+                if proposal and not generation_id: raise HTTPException(409,'Proposal generation is unavailable')
+            current,captured,images=validate_content(db,rid,report,body.inspected_images,
+                json.loads(previous['snapshot']) if previous else None,allow_new_images=proposal)
             encoded=json.dumps(captured,ensure_ascii=False)
-            if len(encoded.encode())>MAX_SNAPSHOT_BYTES: raise HTTPException(422,'Report snapshot exceeds four MiB; select a shorter scope')
             if shutil.disk_usage(store.root).free < reserve+MAX_BUNDLE_BYTES:
                 raise HTTPException(507,'Insufficient reserved space for report storage/export')
-            revision=advance(db,rid,body.expected_revision);report_id=identity();now=time.time()
-            db.execute('INSERT INTO reports VALUES(?,?,?,?,?,?,?,?,?,NULL)',(report_id,rid,body.title,body.generator.model_dump_json(),report.model_dump_json(),encoded,'draft',revision,now))
+            now=time.time();report_id=identity()
+            if proposal:
+                db.execute('INSERT INTO report_proposals VALUES(?,?,?,?,?,?,?,?,?,?,NULL)',(generation_id,update_existing_id,base_revision,report.model_dump_json(),body.generator.model_dump_json(),encoded,json.dumps([i.model_dump() for i in images]),instruction[:2000],'pending',now))
+                report_id=update_existing_id
+            elif update_existing_id:
+                revision=advance(db,rid,version(db,rid))
+                report_id=update_existing_id
+                db.execute("UPDATE reports SET title=?,generator=?,payload=?,snapshot=?,status='draft',revision=?,reviewed=NULL WHERE id=?",
+                    (previous['title'],body.generator.model_dump_json(),report.model_dump_json(),encoded,revision,report_id))
+                content_version=append_content_version(db,report_id,previous['title'],body.generator.model_dump_json(),report,captured,'agent' if generation_id else 'manual',instruction,now)
+            else:
+                revision=advance(db,rid,body.expected_revision)
+                db.execute('INSERT INTO reports VALUES(?,?,?,?,?,?,?,?,?,NULL)',(report_id,rid,body.title,body.generator.model_dump_json(),report.model_dump_json(),encoded,'draft',revision,now))
+                content_version=append_content_version(db,report_id,body.title,body.generator.model_dump_json(),report,captured,'agent' if generation_id else 'initial',instruction,now)
             if generation_id:
-                db.execute("UPDATE report_generation SET state='completed',stage='Draft ready',report_id=?,reserved=0,updated=? WHERE id=?",(report_id,now,generation_id))
-            return ReportDetail(**view(report_row(db,rid,report_id),current).model_dump(),report=report,selected_image_count=len(images))
+                db.execute("UPDATE report_generation SET state='completed',stage=?,report_id=?,reserved=0,updated=? WHERE id=?",('Proposal ready' if proposal else 'Draft ready',report_id,now,generation_id))
+            if proposal: return ReportProposal(base_revision=base_revision,report=report,state='pending')
+            row=report_row(db,rid,report_id)
+            return detail_value(row,current,content_version)
 
     @app.post('/api/recordings/{rid}/reports',response_model=ReportDetail,status_code=201)
     def save(rid: str,body: SaveReport):
@@ -240,7 +379,125 @@ def install(app,get_store,reserve):
         store=get_store()
         with store.db() as db:
             db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid);row=report_row(db,rid,report_id)
-            return ReportDetail(**view(row,current).model_dump(),report=json.loads(row['payload']),selected_image_count=len(json.loads(row['snapshot'])['images']))
+            return detail_value(row,current,ensure_content_version(db,row))
+
+    @app.put('/api/recordings/{rid}/reports/{report_id}/content',response_model=ReportDetail)
+    def edit_content(rid: str,report_id: str,body: EditReport):
+        store=get_store()
+        with store.db() as db:
+            db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid);row=report_row(db,rid,report_id)
+            ensure_content_version(db,row)
+            if row['archived']: raise HTTPException(409,'Archived reports cannot be edited')
+            if row['revision']!=body.expected_revision: raise HTTPException(409,'Report changed; refresh before saving')
+            revision=advance(db,rid,version(db,rid));prior=json.loads(row['snapshot'])
+            current,captured,_=validate_content(db,rid,body.report,[],prior)
+            encoded=json.dumps(captured,ensure_ascii=False);now=time.time()
+            db.execute("UPDATE reports SET payload=?,snapshot=?,status='draft',revision=?,reviewed=NULL WHERE id=?",
+                (body.report.model_dump_json(),encoded,revision,report_id))
+            content_version=append_content_version(db,report_id,row['title'],row['generator'],body.report,captured,'manual','',now)
+            return detail_value(report_row(db,rid,report_id),current,content_version)
+
+    @app.get('/api/recordings/{rid}/reports/{report_id}/versions',response_model=ContentVersions)
+    def content_versions(rid: str,report_id: str):
+        with get_store().db() as db:
+            report_row(db,rid,report_id)
+            row=db.execute('SELECT * FROM reports WHERE id=?',(report_id,)).fetchone();ensure_content_version(db,row)
+            return ContentVersions(versions=[ContentVersion(version=r['version'],created=r['created'],origin=r['origin'],instruction=r['instruction'])
+                for r in db.execute('SELECT version,created,origin,instruction FROM report_content_versions WHERE report_id=? ORDER BY version DESC',(report_id,))])
+
+    @app.get('/api/recordings/{rid}/reports/{report_id}/versions/{number}',response_model=ReportDetail)
+    def content_version(rid: str,report_id: str,number: int):
+        store=get_store()
+        with store.db() as db:
+            db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid);row=report_row(db,rid,report_id);ensure_content_version(db,row)
+            historical=db.execute('SELECT * FROM report_content_versions WHERE report_id=? AND version=?',(report_id,number)).fetchone()
+            if not historical: raise HTTPException(404,'Report version not found')
+            return historical_value(row,current,historical)
+
+    @app.get('/api/recordings/{rid}/reports/{report_id}/comments',response_model=ReportComments)
+    def comments(rid: str,report_id: str):
+        with get_store().db() as db:
+            report_row(db,rid,report_id)
+            return ReportComments(comments=[ReportComment(id=r['id'],anchor_id=r['anchor_id'],text=r['text'],resolved=bool(r['resolved']),created=r['created'])
+                for r in db.execute('SELECT id,anchor_id,text,resolved,created FROM report_comments WHERE report_id=? ORDER BY created,id',(report_id,))])
+
+    @app.post('/api/recordings/{rid}/reports/{report_id}/comments',response_model=ReportComment,status_code=201)
+    def add_comment(rid: str,report_id: str,body: CreateReportComment,request: Request):
+        with get_store().db() as db:
+            db.execute('BEGIN IMMEDIATE');row=report_row(db,rid,report_id)
+            if not body.text.strip(): raise HTTPException(422,'Comment text cannot be blank')
+            if row['archived']: raise HTTPException(409,'Archived reports cannot receive comments')
+            if row['revision']!=body.expected_revision: raise HTTPException(409,'Report changed; refresh before adding a comment')
+            if body.anchor_id is not None:
+                report=Report.model_validate_json(row['payload'])
+                if body.anchor_id not in {item.id for item in report.items}: raise HTTPException(422,'Comment anchor must identify a report item or be null')
+            cid=identity();created=time.time();account=getattr(request.state,'account',None)
+            db.execute('INSERT INTO report_comments VALUES(?,?,?,?,?,?,?)',(cid,report_id,body.anchor_id,body.text.strip(),0,created,account.get('id') if account else None))
+            return ReportComment(id=cid,anchor_id=body.anchor_id,text=body.text.strip(),resolved=False,created=created)
+
+    @app.patch('/api/recordings/{rid}/reports/{report_id}/comments/{cid}',response_model=ReportComment)
+    def resolve_comment(rid: str,report_id: str,cid: str,body: ResolveReportComment):
+        with get_store().db() as db:
+            db.execute('BEGIN IMMEDIATE');row=report_row(db,rid,report_id)
+            if row['archived']: raise HTTPException(409,'Archived reports cannot be changed')
+            comment=db.execute('SELECT * FROM report_comments WHERE id=? AND report_id=?',(cid,report_id)).fetchone()
+            if not comment: raise HTTPException(404,'Comment not found')
+            db.execute('UPDATE report_comments SET resolved=? WHERE id=?',(int(body.resolved),cid))
+            return ReportComment(id=cid,anchor_id=comment['anchor_id'],text=comment['text'],resolved=body.resolved,created=comment['created'])
+
+    @app.get('/api/recordings/{rid}/reports/{report_id}/proposals',response_model=ReportProposals)
+    def proposals(rid: str,report_id: str):
+        with get_store().db() as db:
+            report_row(db,rid,report_id)
+            return ReportProposals(proposals=[ReportProposalRow(job_id=r['job_id'],base_revision=r['base_revision'],state=r['state'],created=r['created'])
+                for r in db.execute('SELECT job_id,base_revision,state,created FROM report_proposals WHERE report_id=? ORDER BY created DESC',(report_id,))])
+
+    @app.get('/api/recordings/{rid}/reports/{report_id}/proposals/{jid}',response_model=ReportProposal)
+    def proposal(rid: str,report_id: str,jid: str):
+        with get_store().db() as db:
+            report_row(db,rid,report_id)
+            row=db.execute('SELECT * FROM report_proposals WHERE report_id=? AND job_id=?',(report_id,jid)).fetchone()
+            if not row: raise HTTPException(404,'Proposal not found')
+            return ReportProposal(base_revision=row['base_revision'],report=json.loads(row['payload']),state=row['state'])
+
+    @app.post('/api/recordings/{rid}/reports/{report_id}/proposals/{jid}/apply',response_model=ReportDetail)
+    def apply_proposal(rid: str,report_id: str,jid: str):
+        store=get_store()
+        with store.db() as db:
+            db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid);target=report_row(db,rid,report_id)
+            p=db.execute('SELECT * FROM report_proposals WHERE report_id=? AND job_id=?',(report_id,jid)).fetchone()
+            if not p: raise HTTPException(404,'Proposal not found')
+            if p['state']=='applied':
+                v=db.execute('SELECT * FROM report_content_versions WHERE report_id=? AND version=?',(report_id,p['applied_version'])).fetchone()
+                return historical_value(target,current,v)
+            if p['state']!='pending': raise HTTPException(409,'Discarded proposal cannot be applied')
+            if target['archived']: raise HTTPException(409,'Archived reports cannot be changed')
+            ensure_content_version(db,target)
+            if target['revision']!=p['base_revision']: raise HTTPException(409,'Report changed after this proposal; review it again before applying')
+            job=db.execute('SELECT * FROM report_generation WHERE id=? AND recording_id=? AND state=\'completed\'',(jid,rid)).fetchone()
+            if not job: raise HTTPException(409,'Proposal generation is no longer available')
+            if app.state.accounts.enabled:
+                role=db.execute('SELECT m.role FROM memberships m JOIN recordings r ON r.project_id=m.project_id JOIN users u ON u.id=m.user_id WHERE r.id=? AND m.user_id=? AND u.disabled=0',(rid,job['requester'])).fetchone()
+                if not role or role['role'] not in {'editor','owner'}: raise HTTPException(403,'Generation access was removed')
+            report=Report.model_validate_json(p['payload']);previous=json.loads(target['snapshot'])
+            acknowledgements=[{'id':i['id'],'sha256':i['sha256'],'inspected':True} for i in json.loads(p['inspected_images'])]
+            current,captured,images=validate_content(db,rid,report,acknowledgements,previous,allow_new_images=True)
+            revision=advance(db,rid,version(db,rid));now=time.time();encoded=json.dumps(captured,ensure_ascii=False)
+            db.execute("UPDATE reports SET payload=?,generator=?,snapshot=?,status='draft',revision=?,reviewed=NULL WHERE id=?",
+                (report.model_dump_json(),p['generator'],encoded,revision,report_id))
+            content_version=append_content_version(db,report_id,target['title'],p['generator'],report,captured,'agent',p['instruction'],now)
+            db.execute("UPDATE report_proposals SET state='applied',applied_version=? WHERE job_id=?",(content_version,jid))
+            return detail_value(report_row(db,rid,report_id),current,content_version)
+
+    @app.post('/api/recordings/{rid}/reports/{report_id}/proposals/{jid}/discard',response_model=ReportProposal)
+    def discard_proposal(rid: str,report_id: str,jid: str):
+        with get_store().db() as db:
+            db.execute('BEGIN IMMEDIATE');report_row(db,rid,report_id)
+            p=db.execute('SELECT * FROM report_proposals WHERE report_id=? AND job_id=?',(report_id,jid)).fetchone()
+            if not p: raise HTTPException(404,'Proposal not found')
+            if p['state']=='applied': raise HTTPException(409,'Applied proposal cannot be discarded')
+            db.execute("UPDATE report_proposals SET state='discarded' WHERE job_id=? AND state='pending'",(jid,))
+            return ReportProposal(base_revision=p['base_revision'],report=json.loads(p['payload']),state='discarded')
 
     @app.patch('/api/recordings/{rid}/reports/{report_id}',response_model=ReportView)
     def rename(rid: str, report_id: str, body: RenameReport):

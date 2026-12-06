@@ -17,7 +17,8 @@ with tempfile.TemporaryDirectory(prefix='recordings-media-check-') as directory:
                     'testsrc2=size=320x180:rate=1:duration=31', '-f', 'lavfi', '-i',
                     'anullsrc=r=16000:cl=mono', '-t', '31', '-c:v', 'libx264', '-preset', 'ultrafast',
                     '-threads', '1', '-c:a', 'aac', str(source)], check=True, timeout=30)
-    duration, audio, artifacts = extract(source, root)
+    duration, audio, artifacts, has_video, has_audio = extract(source, root)
+    assert has_video and has_audio
     frames = [a for a in artifacts if a['kind'] == 'frame']
     assert 31 <= duration < 31.2, duration  # AAC may retain a small encoder-padding tail.
     assert [f['time'] for f in frames] == [0, 15, 30]
@@ -32,7 +33,7 @@ with tempfile.TemporaryDirectory(prefix='recordings-media-check-') as directory:
                     '-threads', '1', '-c:a', 'aac', str(delayed)], check=True, timeout=30)
     delayed_output = root / 'delayed-output'
     delayed_output.mkdir()
-    delayed_duration, delayed_audio, _ = extract(delayed, delayed_output)
+    delayed_duration, delayed_audio, _, _, _ = extract(delayed, delayed_output)
     import wave
     import array
     with wave.open(str(delayed_audio)) as stream:
@@ -46,7 +47,8 @@ with tempfile.TemporaryDirectory(prefix='recordings-media-check-') as directory:
                     '-t', '601', '-c:a', 'pcm_s16le', str(long_source)], check=True, timeout=30)
     long_output = root / 'long-output'
     long_output.mkdir()
-    long_duration, long_audio, _ = extract(long_source, long_output)
+    long_duration, long_audio, _, has_video, has_audio = extract(long_source, long_output)
+    assert has_audio and not has_video
     assert long_duration == 601
     assert long_audio.stat().st_size > 12 * 1024**2
     print(json.dumps({'status': 'passed', 'audio_seconds': duration,

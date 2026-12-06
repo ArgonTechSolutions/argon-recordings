@@ -1,9 +1,12 @@
 """Synthetic inference validates durable distributed protocol, not model accuracy."""
 import hashlib
 import io
+import json
+import subprocess
 import time
 import wave
 from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -16,6 +19,193 @@ from argon_recordings.worker import _check_chunk_completion, crop_audio, run_onc
 from test_workflow import project, upload
 
 TOKENS = {'one':'synthetic-one','two':'synthetic-two'}
+
+
+def test_openai_transcription_uses_coordinator_key_and_publishes_diarization(tmp_path, monkeypatch):
+    monkeypatch.setenv('OPENAI_API_KEY','synthetic-transcription-key')
+    app = create_app(Settings(tmp_path/'data',worker_tokens=TOKENS,worker_limit=2,reserve=0))
+    calls=[]
+
+    class Response:
+        is_error=False
+        status_code=200
+        def __init__(self, payload): self.payload=payload
+        def json(self): return self.payload
+
+    def openai_post(url, *, headers, data, files, timeout, trust_env, follow_redirects):
+        assert url == 'https://api.openai.com/v1/audio/transcriptions'
+        assert headers['Authorization'] == 'Bearer synthetic-transcription-key'
+        assert timeout.read == 300
+        assert trust_env is False and follow_redirects is False
+        calls.append((dict(data),files['file'][0],files['file'][2],files['file'][1].read()))
+        return Response({'segments':[{'start':.25,'end':1.5,'text':'API transcript','speaker':'speaker_0'}]})
+
+    monkeypatch.setattr('argon_recordings.chunk_tasks.httpx.post',openai_post)
+    with TestClient(app) as client:
+        pid=project(client)
+        response=client.post(f'/api/projects/{pid}/recordings',json={
+            'title':'API capture','filename':'capture.wav','language':'en',
+            'transcription_provider':'openai','diarize':True,
+        })
+        assert response.status_code==201,response.text
+        rid=response.json()['id']
+        assert response.json()['transcription_provider']=='openai'
+        assert response.json()['diarize'] is True
+        assert client.get('/api/health').json()['transcription_api_available'] is True
+        assert client.put(f'/api/recordings/{rid}/source',content=pcm(240)).status_code==200
+        assert app.state.store.claim('legacy',legacy=True) is None
+        def forward(request):
+            response=client.request(request.method,str(request.url),headers=dict(request.headers),content=request.read())
+            assert response.status_code < 400,response.text
+            return response
+        with httpx.Client(base_url='http://testserver',headers=auth('one'),transport=httpx.MockTransport(forward)) as transport:
+            assert run_once(transport,None,tmp_path)
+        recording=client.get(f'/api/recordings/{rid}').json()
+        assert recording['status']=='ready'
+        assert recording['has_video'] is False
+        assert len(calls)==1
+        with app.state.store.db() as db:
+            assert db.execute('SELECT openai_audio_mode FROM preparations WHERE job_id=(SELECT id FROM jobs WHERE recording_id=?)',(rid,)).fetchone()[0]=='full'
+            chunks=db.execute('SELECT state,start,end FROM chunks WHERE job_id=(SELECT id FROM jobs WHERE recording_id=?) ORDER BY ordinal',(rid,)).fetchall()
+            assert len(chunks)==2 and all(row['state']=='completed' for row in chunks)
+            assert max(row['end'] for row in chunks)==240
+        assert calls[0][0]=={'model':'gpt-4o-transcribe-diarize','response_format':'diarized_json','chunking_strategy':'auto','language':'en'}
+        assert calls[0][1:3]==('audio.mp3','audio/mpeg')
+        mp3=tmp_path/'captured.mp3'; mp3.write_bytes(calls[0][3])
+        probe=subprocess.run(['ffprobe','-v','error','-show_entries','format=duration','-of','json',str(mp3)],
+                             check=True,capture_output=True,text=True)
+        assert abs(float(json.loads(probe.stdout)['format']['duration'])-240)<.2
+        transcript=client.get(f'/api/recordings/{rid}/transcript').json()
+        assert transcript['segments'][0]['text']=='API transcript'
+        speakers=client.get(f'/api/recordings/{rid}/speakers').json()
+        assert speakers['model']=='openai:gpt-4o-transcribe-diarize'
+        assert speakers['turns']==[{'start':.25,'end':1.5,'speaker':'speaker-0'}]
+
+
+def test_openai_full_audio_retry_reuses_persisted_mode(tmp_path, monkeypatch):
+    monkeypatch.setenv('OPENAI_API_KEY','synthetic-transcription-key')
+    app=create_app(Settings(tmp_path/'data',worker_tokens=TOKENS,reserve=0))
+    requests=[]
+    class Response:
+        def __init__(self,error=False):
+            self.is_error=error
+            self.status_code=500 if error else 200
+        def json(self): return {'segments':[{'start':.1,'end':.3,'text':'retry evidence','speaker':'speaker_0'}]}
+    def openai_post(url, *, headers, data, files, timeout, trust_env, follow_redirects):
+        requests.append(files['file'][1].read())
+        return Response(error=len(requests)==1)
+    monkeypatch.setattr('argon_recordings.chunk_tasks.httpx.post',openai_post)
+    with TestClient(app) as client:
+        pid=project(client)
+        recording=client.post(f'/api/projects/{pid}/recordings',json={
+            'title':'Retry API diarization','filename':'capture.wav','language':'en',
+            'transcription_provider':'openai','diarize':True,
+        }).json()
+        rid=recording['id']
+        assert client.put(f'/api/recordings/{rid}/source',content=pcm(3)).status_code==200
+        def forward(request):
+            return client.request(request.method,str(request.url),headers=dict(request.headers),content=request.read())
+        with httpx.Client(base_url='http://testserver',headers=auth('one'),transport=httpx.MockTransport(forward)) as transport:
+            assert run_once(transport,None,tmp_path)
+        assert client.get(f'/api/recordings/{rid}').json()['status']=='failed'
+        with app.state.store.db() as db:
+            mode=db.execute('SELECT openai_audio_mode FROM preparations WHERE job_id=(SELECT id FROM jobs WHERE recording_id=?)',(rid,)).fetchone()[0]
+        assert mode=='full'
+        retried=client.post(f'/api/recordings/{rid}/retry',params={'confirm_openai_charges':'true'})
+        assert retried.status_code==200,retried.text
+        assert client.get(f'/api/recordings/{rid}').json()['status']=='ready'
+        assert len(requests)==2 and requests[0]==requests[1]
+        with app.state.store.db() as db:
+            assert db.execute('SELECT openai_audio_mode FROM preparations WHERE job_id=(SELECT id FROM jobs WHERE recording_id=?)',(rid,)).fetchone()[0]=='full'
+
+
+def test_openai_transcription_requires_configured_key(tmp_path, monkeypatch):
+    monkeypatch.delenv('OPENAI_API_KEY',raising=False)
+    app=create_app(Settings(tmp_path,worker_tokens=TOKENS,reserve=0))
+    with TestClient(app) as client:
+        pid=project(client)
+        response=client.post(f'/api/projects/{pid}/recordings',json={
+            'title':'API capture','filename':'capture.webm','transcription_provider':'openai',
+        })
+        assert response.status_code==409
+        assert client.get(f'/api/projects/{pid}/recordings').json()==[]
+        assert client.get('/api/health').json()['transcription_api_available'] is False
+
+
+def test_openai_plain_transcription_sends_language_and_publishes_clip_text(tmp_path, monkeypatch):
+    monkeypatch.setenv('OPENAI_API_KEY','synthetic-transcription-key')
+    app=create_app(Settings(tmp_path/'data',worker_tokens=TOKENS,reserve=0,chunk_seconds=600))
+    requests=[]
+    class Response:
+        is_error=False
+        status_code=200
+        def json(self): return {'text':'The complete unaligned transcript'}
+    def openai_post(url, *, headers, data, files, timeout, trust_env, follow_redirects):
+        requests.append((dict(data),files['file'][0],files['file'][2],files['file'][1].read()))
+        return Response()
+    monkeypatch.setattr('argon_recordings.chunk_tasks.httpx.post',openai_post)
+    with TestClient(app) as client:
+        pid=project(client)
+        recording=client.post(f'/api/projects/{pid}/recordings',json={
+            'title':'Plain API transcript','filename':'capture.wav','language':'es','transcription_provider':'openai',
+        }).json()
+        rid=recording['id']
+        assert client.put(f'/api/recordings/{rid}/source',content=pcm(201)).status_code==200
+        def forward(request):
+            response=client.request(request.method,str(request.url),headers=dict(request.headers),content=request.read())
+            assert response.status_code < 400,response.text
+            return response
+        with httpx.Client(base_url='http://testserver',headers=auth('one'),transport=httpx.MockTransport(forward)) as transport:
+            assert run_once(transport,None,tmp_path)
+        assert client.get(f'/api/recordings/{rid}').json()['status']=='ready'
+        assert len(requests)==2
+        for call in requests:
+            assert call[:3]==({'model':'gpt-transcribe','response_format':'json','languages[]':'es'},'audio.wav','audio/wav')
+        transcript=client.get(f'/api/recordings/{rid}/transcript').json()['segments']
+        assert [segment['text'] for segment in transcript] == ['The complete unaligned transcript'] * 2
+        assert [(segment['start'], segment['end']) for segment in transcript] == [(0,180),(180,201)]
+
+
+def test_openai_diarization_clip_ids_do_not_collide_above_32_speakers(tmp_path, monkeypatch):
+    monkeypatch.setenv('OPENAI_API_KEY','synthetic-transcription-key')
+    app=create_app(Settings(tmp_path/'data',worker_tokens=TOKENS,worker_limit=2,reserve=0,
+                            chunk_seconds=30,overlap_seconds=2))
+    calls=[]
+    class Response:
+        is_error=False
+        status_code=200
+        def json(self):
+            segments=[{'start':index*.05,'end':index*.05+.03,'text':f'turn {index}',
+                       'speaker':f'speaker_{index}'} for index in range(40)]
+            return {'segments':segments}
+    def openai_post(url, *, headers, data, files, timeout, trust_env, follow_redirects):
+        calls.append(files['file'][0])
+        return Response()
+    monkeypatch.setattr('argon_recordings.chunk_tasks.httpx.post',openai_post)
+    monkeypatch.setattr('argon_recordings.chunk_tasks.build_diarization_mp3',lambda *args: None)
+    with TestClient(app) as client:
+        pid=project(client)
+        recording=client.post(f'/api/projects/{pid}/recordings',json={
+            'title':'Long API diarization','filename':'capture.webm','language':'en',
+            'transcription_provider':'openai','diarize':True,
+        }).json()
+        rid=recording['id']
+        assert client.put(f'/api/recordings/{rid}/source',content=b'synthetic source').status_code==200
+        def fake_extract(source,output):
+            audio=output/'audio.wav'; audio.write_bytes(pcm(70))
+            return 70,audio,[{'name':'audio.wav','kind':'audio','time':None}],False,True
+        def forward(request):
+            return client.request(request.method,str(request.url),headers=dict(request.headers),content=request.read())
+        with httpx.Client(base_url='http://testserver',headers=auth('one'),transport=httpx.MockTransport(forward)) as transport:
+            with patch('argon_recordings.worker.extract',fake_extract):
+                assert run_once(transport,None,tmp_path)
+        speaker_snapshot=client.get(f'/api/recordings/{rid}/speakers').json()
+        ids={turn['speaker'] for turn in speaker_snapshot['turns']}
+        assert len(calls)==3
+        assert len(ids)==120
+        assert speaker_snapshot['model']=='openai:gpt-4o-transcribe-diarize:per-clip-identities'
+        with app.state.store.db() as db:
+            assert db.execute('SELECT openai_audio_mode FROM preparations WHERE job_id=(SELECT id FROM jobs WHERE recording_id=?)',(rid,)).fetchone()[0]=='clips'
 
 
 def auth(worker, lease=None):
@@ -95,6 +285,26 @@ def test_worker_persists_safe_chunk_rejection_and_preserves_completed_work(prepa
         assert failed['error'] == message and failed['attempts'] == 3
     recording = client.get(f'/api/recordings/{rid}').json()
     assert recording['status'] == 'failed' and recording['error'] == message
+
+
+def test_local_diarization_queue_full_does_not_rollback_ready_transcript(prepared):
+    client,rid,jid,_,_=prepared
+    with client.app.state.store.db() as db:
+        db.execute('UPDATE recordings SET diarize=1 WHERE id=?',(rid,))
+        for index in range(32):
+            db.execute('INSERT INTO diarization_jobs(id,recording_id,reference,options,cache_key,state,created,model) VALUES(?,?,?,?,?,?,?,?)',
+                       (f'queued-{index}',rid,'{}','{}',f'queue-cache-{index}','queued',time.time(),'synthetic'))
+        pending=db.execute("SELECT id FROM chunks WHERE job_id=? AND state='queued' ORDER BY ordinal",(jid,)).fetchall()
+    for _ in pending:
+        task=claim(client,'one')
+        response=client.post(f"/api/worker/chunks/{task['id']}/complete",
+                             headers=auth('one',task['lease_id']),json=result(0,1,'valid local transcript'))
+        assert response.status_code==200,response.text
+    assert client.get(f'/api/recordings/{rid}').json()['status']=='ready'
+    assert client.get(f'/api/recordings/{rid}/transcript').json()['segments']
+    with client.app.state.store.db() as db:
+        failed=db.execute("SELECT state,error FROM diarization_jobs WHERE recording_id=? AND error='Speaker task queue is full'",(rid,)).fetchone()
+        assert failed and failed['state']=='failed'
 
 
 @pytest.mark.parametrize('body, expected', [

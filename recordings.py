@@ -22,10 +22,12 @@ LABEL = 'com.argon.recordings.installation'
 def load_config(path):
     path = path.resolve()
     data = tomllib.loads(path.read_text())
-    allowed = {'app': {'port', 'name', 'max_upload_mb'}, 'models': {'transcription', 'embedding', 'turbo_path'},
+    allowed = {'app': {'port', 'name', 'max_upload_mb'}, 'models': {'transcription', 'embedding', 'turbo_path', 'diarization'},
                'resources': {'cpus', 'memory_gib', 'job_timeout_seconds'}, 'docker': {'sudo'}, 'auth': {'mode', 'public_url', 'allow_totp'},
                'workers': {'count', 'chunk_seconds', 'overlap_seconds', 'api_cpus', 'api_memory_gib'},
-               'deployment': {'mode'}, 'ai': {'key_file', 'budget_usd'}, 'transport': {'origin','bind_address','port','certificate','private_key','peer_certificate'}}
+               'deployment': {'mode'}, 'ai': {'key_file', 'budget_usd'},
+               'meeting_bot': {'provider','origin','media_origin','key_file','use_login','calendar_id','project_id','invite_address','organizer'},
+               'transport': {'origin','bind_address','port','certificate','private_key','peer_certificate'}}
     for section, fields in data.items():
         if section not in allowed or not isinstance(fields, dict) or set(fields) - allowed[section]:
             raise ValueError(f'Unknown configuration key in {section}')
@@ -39,6 +41,9 @@ def load_config(path):
     if type(max_upload_mb) is not int or not 1 <= max_upload_mb <= (2**53 - 1) // 1024**2:
         raise ValueError('app.max_upload_mb must be a positive whole MiB value within the supported byte range')
     embedding = models.get('embedding', 'large')
+    diarization = models.get('diarization', True)
+    if type(diarization) is not bool:
+        raise ValueError('models.diarization must be true or false')
     if not isinstance(embedding, str) or embedding not in {'large', 'base', 'small', 'off'} or models.get('transcription', 'turbo') != 'turbo':
         raise ValueError('Choose transcription=turbo and embedding=large, base, small, or off')
     mode = data.get('deployment', {}).get('mode', 'local')
@@ -97,9 +102,11 @@ def load_config(path):
     if key is not None and (mode == 'worker' or not isinstance(key, str) or not key.strip() or any(c in key for c in ':,\x00\n\r')):
         raise ValueError('ai.key_file requires a coordinator/local role and a safe nonempty local path')
     ai_key_file = home / key if key is not None else None
+    from backend.argon_recordings.meeting_config import configuration as meeting_configuration
+    meeting_bot = meeting_configuration(data.get('meeting_bot',{}), home, mode)
     turbo = (home / external).resolve() if external else home / 'models' / 'turbo'
     return dict(ai_key_file=ai_key_file, ai_budget=budget, mode=mode, transport=transport, workers=count, chunk_seconds=chunk_seconds, overlap_seconds=overlap, api_cpus=api_cpus, api_memory=api_memory, allow_totp=allow_totp, auth_mode=auth_mode, public_url=public_url.rstrip('/'), config_path=path, max_upload_mb=max_upload_mb, timeout=timeout, port=port, name=name, embedding=embedding, cpus=cpus, memory=memory, sudo=sudo,
-                home=home, turbo=turbo, external=bool(external), identity=hashlib.sha256(str(home).encode()).hexdigest()[:16])
+                meeting_bot=meeting_bot, home=home, turbo=turbo, diarization=diarization, external=bool(external), identity=hashlib.sha256(str(home).encode()).hexdigest()[:16])
 
 
 def docker(config, *args, **kwargs):
@@ -109,6 +116,7 @@ def docker(config, *args, **kwargs):
     if arguments[:1] == ['run'] and '--rm' in arguments and not any(
             value == '--name' or value.startswith('--name=') for value in arguments):
         roles = {'scripts/prepare_turbo.py': 'prepare-turbo',
+                 'scripts/prepare_diarization.py': 'prepare-speakers',
                  'scripts/prepare_embeddings.py': 'prepare-search',
                  'scripts/evaluate_embeddings.py': 'evaluate-search'}
         role = next((role for script, role in roles.items() if script in arguments), 'utility')
@@ -134,7 +142,8 @@ def source_id():
     digest = hashlib.sha256()
     paths = [ROOT / 'Dockerfile.install', ROOT / 'backend/requirements.txt', ROOT / 'backend/requirements-inference.lock']
     paths += list((ROOT / 'backend/argon_recordings').glob('*.py'))
-    paths += [ROOT / 'scripts' / name for name in ['prepare_turbo.py', 'prepare_embeddings.py', 'check_media_runtime.py', 'evaluate_embeddings.py']]
+    paths += [ROOT / 'scripts' / name for name in ['prepare_turbo.py', 'prepare_embeddings.py', 'prepare_diarization.py',
+                                                  'check_media_runtime.py', 'evaluate_embeddings.py', 'preview_meeting_invitation.py']]
     paths += [ROOT / 'scripts' / name for name in ['worker_stack.py','remote_stack.py','git_updates.py','update_backups.py','visual_netguard.c']]
     for directory, folders, filenames in os.walk(ROOT / 'web'):
         folders[:] = [name for name in folders if name not in {'node_modules', 'dist', '.git'}]
@@ -153,7 +162,8 @@ def state(config):
     data = json.loads(state_path(config).read_text())
     if data.get('mode','local') != config.get('mode','local'):
         raise ValueError('Deployment mode changed; run install before starting')
-    if data['source'] != source_id() or data['embedding'] != config['embedding'] or data['turbo'] != str(config['turbo']):
+    if (data['source'] != source_id() or data['embedding'] != config['embedding'] or data['turbo'] != str(config['turbo'])
+            or (config['mode'] != 'coordinator' and data.get('diarization', False) != config['diarization'])):
         raise ValueError('Source or model configuration changed; run install again before starting')
     return data
 
@@ -224,6 +234,9 @@ def _install(config):
         else:
             docker(config, 'run', '--rm', '--user', '0:0', '--cpus=1', '--memory=512m', '--memory-swap=512m',
                    '-v', f'{models}:/models', '--entrypoint', 'python', image, 'scripts/prepare_turbo.py', '/models/turbo')
+    if config['mode'] != 'coordinator' and config['diarization']:
+        docker(config, 'run', '--rm', '--user', '0:0', '--cpus=1', '--memory=512m', '--memory-swap=512m',
+               '-v', f'{models}:/models', '--entrypoint', 'python', image, 'scripts/prepare_diarization.py', '/models/diarization')
     if config['mode'] != 'coordinator' and config['embedding'] != 'off':
         docker(config, 'run', '--rm', '--user', '0:0', '--cpus=1', '--memory=512m', '--memory-swap=512m',
                '-v', f'{models}:/models', '--entrypoint', 'python', image,
@@ -231,7 +244,8 @@ def _install(config):
     path = state_path(config)
     path.parent.mkdir(exist_ok=True)
     temporary = path.with_suffix('.part')
-    temporary.write_text(json.dumps(dict(mode=config['mode'], image=image, source=revision, embedding=config['embedding'], turbo=str(config['turbo'])), indent=2) + '\n')
+    temporary.write_text(json.dumps(dict(mode=config['mode'], image=image, source=revision, embedding=config['embedding'],
+                                         diarization=config['diarization'], turbo=str(config['turbo'])), indent=2) + '\n')
     temporary.replace(path)
     print('Installed. Start with: python3 recordings.py start')
 

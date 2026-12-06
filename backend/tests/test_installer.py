@@ -32,11 +32,14 @@ def test_config_defaults_and_resource_limited_start(tmp_path):
     assert '/models/turbo' not in ' '.join(args)
     assert 'RECORDINGS_WORKER_TOKEN' not in ' '.join(args)
     assert str(tmp_path / 'models/turbo') + ':/models/turbo:ro' in worker
+    assert f'type=bind,src={tmp_path}/models/diarization,dst=/models/diarization,readonly' in worker
+    assert 'RECORDINGS_DIARIZATION_DIR=/models/diarization' in worker
+    assert '/models/diarization' not in ' '.join(args)
     assert any(':/data' in value for value in args)
 
 
 @pytest.mark.parametrize('body', ['[app]\nport=80', '[app]\nport=true', '[app]\nname="bad/name"',
-                                  '[models]\nembedding="download-anything"', '[models]\ntranscription="tiny"',
+                                  '[models]\nembedding="download-anything"', '[models]\ntranscription="tiny"', '[models]\ndiarization="yes"',
                                   '[resources]\nmemory_gib=1', '[resources]\ncpus=true', '[docker]\nsudo="yes"',
                                   '[app]\nunknown="ignored"'])
 def test_invalid_configuration_fails_before_docker(tmp_path, body):
@@ -47,9 +50,10 @@ def test_invalid_configuration_fails_before_docker(tmp_path, body):
 
 
 def test_off_profile_external_model_and_scoped_identity(tmp_path):
-    settings = config(tmp_path, '[models]\nembedding="off"\nturbo_path="../existing-model"\n[docker]\nsudo=true\n')
+    settings = config(tmp_path, '[models]\nembedding="off"\ndiarization=false\nturbo_path="../existing-model"\n[docker]\nsudo=true\n')
     assert settings['sudo'] is True
     assert settings['turbo'] == (tmp_path.parent / 'existing-model').resolve()
+    assert '/models/diarization' not in ' '.join(worker_args(settings, {'image':'test-image'}, 1))
     args = installer.start_args(settings, {'image': 'test-image'})
     assert 'RECORDINGS_EMBEDDING_DIR=/models/embeddings' not in args
     assert all(':/models/embeddings:' not in value for value in args)

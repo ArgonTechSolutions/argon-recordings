@@ -17,7 +17,7 @@ WORKDIR /app
 COPY backend/requirements-inference.lock backend/requirements.txt ./
 RUN pip install --no-cache-dir --only-binary=:all: --require-hashes -r requirements-inference.lock && pip install --no-cache-dir -r requirements.txt && pip check
 COPY backend/argon_recordings ./argon_recordings
-COPY scripts/prepare_embeddings.py scripts/prepare_turbo.py scripts/check_media_runtime.py scripts/evaluate_embeddings.py ./scripts/
+COPY scripts/prepare_embeddings.py scripts/prepare_turbo.py scripts/prepare_diarization.py scripts/check_media_runtime.py scripts/evaluate_embeddings.py scripts/preview_meeting_invitation.py ./scripts/
 COPY --from=web /web/dist ./static
 COPY --from=visual-guard /tmp/visual_netguard.so ./lib/visual_netguard.so
 # Git may run under the updater's private umask (0077). COPY preserves those
