@@ -30,9 +30,11 @@ export function ReportBlocks({
   report,
   renderItem,
   renderMedia,
+  renderText = (item) => item.text,
 }: {
   report: Report
   renderItem: (item: Item) => ReactNode
+  renderText?: (item: Item) => ReactNode
   renderMedia: (item: Item) => ReactNode
 }) {
   const byId = new Map(report.items.map((item) => [item.id, item]))
@@ -71,7 +73,7 @@ export function ReportBlocks({
                     {items.map((item) => (
                       <tr key={item.id}>
                         <td>
-                          {item.text}
+                          {renderText(item)}
                           {item.basis !== "explicit" && (
                             <small> · {item.basis}</small>
                           )}
@@ -129,7 +131,7 @@ export function ReportBlocks({
                                 .filter((item) => calendarDate(item) === date)
                                 .map((item) => (
                                   <p key={item.id}>
-                                    {item.text}
+                                    {renderText(item)}
                                     {item.owner && (
                                       <small>{item.owner.text}</small>
                                     )}
@@ -155,7 +157,7 @@ export function ReportBlocks({
                           <strong>
                             {item.due?.text ?? "No deadline specified"}
                           </strong>{" "}
-                          · {item.text}
+                          · {renderText(item)}
                           {item.owner && <> · {item.owner.text}</>}
                         </p>
                       ))}
@@ -166,7 +168,7 @@ export function ReportBlocks({
               <ul className="report-key-points">
                 {items.map((item) => (
                   <li key={item.id}>
-                    {item.text}
+                    {renderText(item)}
                     {item.basis !== "explicit" && (
                       <small> · {item.basis}</small>
                     )}

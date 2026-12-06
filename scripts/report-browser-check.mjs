@@ -187,30 +187,39 @@ try {
  for(const width of [320,390,1440]){
   await page.setViewportSize({width,height:900})
   await page.getByRole('button',{name:'Edit report',exact:true}).click()
-  await page.getByText('The original stays visible as you work on it.',{exact:true}).waitFor()
+  await page.getByText('Select an underlined passage to edit its text.',{exact:true}).waitFor()
   await page.waitForFunction(()=>{const rect=document.querySelector('.report-workspace-layout')?.getBoundingClientRect();return !!rect&&Math.abs(rect.top)<2},null,{timeout:5000})
   assert.ok((await page.locator('.report-original').innerText()).includes(originalText))
   const preview=page.getByRole('region',{name:'Current report preview, scrollable while editing',exact:true})
   assert.equal(await preview.getAttribute('tabindex'),'0','mobile preview must be reachable by keyboard')
   const visibility=await page.evaluate(()=>{
    const rect=selector=>{const r=document.querySelector(selector).getBoundingClientRect();return {top:r.top,bottom:r.bottom}}
-   return {height:innerHeight,width:innerWidth,preview:rect('.report-original'),editor:rect('.report-side-panel h2'),title:rect('.report-title-row h1'),edit:rect('.report-title-row button')}
+   return {height:innerHeight,width:innerWidth,preview:rect('.report-original'),editor:rect('.report-side-panel h2'),title:rect('.report-original h1'),edit:rect('.report-title-row button')}
   })
   assert.ok(visibility.preview.bottom>0&&visibility.preview.top<visibility.height,`current report preview is out of view at ${width}px: ${JSON.stringify(visibility)}`)
   assert.ok(visibility.editor.bottom>0&&visibility.editor.top<visibility.height,`editor heading is out of view at ${width}px: ${JSON.stringify(visibility)}`)
-  if(width===320){assert.ok(visibility.title.bottom-visibility.title.top>20&&visibility.title.bottom-visibility.title.top<80,`report title must remain a readable line at ${width}px: ${JSON.stringify(visibility)}`);assert.ok(visibility.title.bottom<=visibility.edit.top,`editing actions should follow the title at ${width}px: ${JSON.stringify(visibility)}`)}
-  if(width===1440)assert.equal(await page.locator('.report-original .report-calendar-grid').evaluate(el=>getComputedStyle(el).display),'flex','narrow original column should use the day-list calendar at desktop viewport width')
+  if(width===320){assert.ok(visibility.title.bottom-visibility.title.top>20&&visibility.title.bottom-visibility.title.top<80,`report title must remain a readable line at ${width}px: ${JSON.stringify(visibility)}`);assert.ok(visibility.edit.bottom<=visibility.title.top,`editing actions should sit outside and above the document at ${width}px: ${JSON.stringify(visibility)}`)}
+  if(width===1440){
+   const layout=await page.locator('.report-original').evaluate(el=>({width:el.clientWidth-parseFloat(getComputedStyle(el).paddingLeft)-parseFloat(getComputedStyle(el).paddingRight),calendar:getComputedStyle(el.querySelector('.report-calendar-grid')).display}))
+   assert.equal(layout.calendar,layout.width<=480?'flex':'grid','calendar layout follows available document width')
+  }
+  if(width<=390){
+   assert.ok(await page.locator('.report-side-panel').evaluate(el=>el.clientHeight<=innerHeight*.65 && el.scrollHeight>el.clientHeight),'editor scroll belongs in the panel')
+   await page.screenshot({path:path.join(evidence,`editor-viewport-${width}.png`)})
+  }
   await page.screenshot({path:path.join(evidence,`editor-${width}.png`),fullPage:true})
   await page.getByRole('button',{name:'Close panel',exact:true}).click()
  }
  assert.equal(await page.locator('.report-original .report-calendar-grid').evaluate(el=>getComputedStyle(el).display),'grid','wide original report should retain its standard calendar')
  await page.setViewportSize({width:390,height:900})
  await page.getByRole('button',{name:'Edit report',exact:true}).click()
- await page.getByText('The original stays visible as you work on it.',{exact:true}).waitFor()
+ await page.getByText('Select an underlined passage to edit its text.',{exact:true}).waitFor()
  await page.getByLabel('Section title 1',{exact:true}).fill('Edited section title')
  const limitations=page.getByLabel('Report limitations',{exact:true})
  await limitations.fill('  first note  \nsecond note ')
  assert.equal(await limitations.inputValue(),'  first note  \nsecond note ')
+ await page.locator('.report-original .report-annotation').filter({hasText:originalText}).first().click()
+ assert.ok(await page.getByLabel('Report item 1',{exact:true}).evaluate(el=>el===document.activeElement))
  const editedText=originalText+' Manual clarification.'
  await page.getByLabel('Report item 1',{exact:true}).fill(editedText)
  let conflictOnce=true
@@ -236,7 +245,7 @@ try {
  await page.getByRole('button',{name:'Edit report',exact:true}).click()
  await page.getByRole('button',{name:'Comments',exact:true}).first().click()
  await page.locator('.report-side-panel').getByLabel('Comment on report',{exact:true}).fill('Please confirm the budget figure.')
- await page.locator('.report-side-panel').getByRole('button',{name:'Comment',exact:true}).click()
+ await page.locator('#report-thread-document').getByRole('button',{name:'Comment',exact:true}).click()
  await page.locator('.report-side-panel').getByText('Please confirm the budget figure.',{exact:true}).waitFor()
  const documentThread=page.locator('.report-side-panel .report-comments').filter({hasText:'Please confirm the budget figure.'})
  await documentThread.getByRole('button',{name:'Resolve comment',exact:true}).click()
@@ -244,10 +253,12 @@ try {
  await documentThread.getByRole('button',{name:'Reopen comment',exact:true}).click()
  await documentThread.getByText('Open',{exact:true}).waitFor()
  const commentItem=before.report.items.at(-1)
- await page.locator('.report-original .report-block-evidence > summary').last().click()
+ assert.equal(await page.locator('.report-original .report-comments').count(),0,'discussion forms belong outside the reading surface')
+ await page.locator('.report-original .report-annotation').filter({hasText:commentItem.text}).first().click()
  const itemComment=page.getByLabel(`Comment on report item ${commentItem.id}`,{exact:true})
  const itemThread=itemComment.locator('xpath=ancestor::details[contains(@class,"report-comments")]')
- await itemThread.locator(':scope > summary').click()
+ await page.waitForFunction(id=>document.activeElement?.closest('section')?.id===`report-thread-${id}`,commentItem.id)
+ assert.ok(await itemComment.evaluate(el=>el===document.activeElement))
  await itemComment.fill('Add the delivery date here.')
  await itemThread.getByRole('button',{name:'Comment',exact:true}).click()
  await page.locator('.report-side-panel').getByText('Add the delivery date here.',{exact:true}).waitFor()
@@ -256,9 +267,13 @@ try {
  assert.ok(commentRows.comments.some(c=>c.text==='Please confirm the budget figure.'&&!c.resolved))
  await page.reload();await page.locator('.recording-card').first().click();await page.getByRole('tab',{name:'Reports',exact:true}).click()
  await page.getByRole('heading',{name:'Mobile review',exact:true}).waitFor()
- await page.locator('.report-original .report-block-evidence > summary').last().click()
- const persistedItemThread=page.locator('.report-original .report-comments').filter({hasText:'Add the delivery date here.'})
- await persistedItemThread.locator(':scope > summary').click()
+ await page.waitForFunction(()=>{const y=document.querySelector('.report-original h1')?.getBoundingClientRect().top;return y>=0&&y<450},null,{timeout:5000})
+ const entryTitle=await page.locator('.report-original h1').boundingBox()
+ assert.ok(entryTitle && entryTitle.y>=0 && entryTitle.y<450,'mobile report title is visible on entering the tab')
+ await page.screenshot({path:path.join(evidence,'reading-viewport-390.png')})
+ assert.equal(await page.locator('.report-original button.report-annotation').count(),0)
+ await page.getByRole('button',{name:/^Discussion/}).click()
+ const persistedItemThread=page.locator('.report-side-panel .report-comments').filter({hasText:'Add the delivery date here.'})
  await persistedItemThread.getByText('Add the delivery date here.',{exact:true}).waitFor()
  assert.ok(await page.locator('.report-comment').filter({hasText:'Please confirm the budget figure.'}).getByText('Open',{exact:true}).count())
  result.checks.push('document and item comments persist, reload, and retain resolved state')
@@ -322,7 +337,10 @@ try {
  for(const width of [1440,390,320]){
   await page.setViewportSize({width,height:900})
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`proposal view overflows at ${width}px`)
-  if(width===1440)assert.equal(await page.locator('.report-proposal-panel .report-calendar-grid').evaluate(el=>getComputedStyle(el).display),'flex','narrow proposal panel should use the day-list calendar at desktop viewport width')
+  if(width===1440){
+   const layout=await page.locator('.report-proposal-panel').evaluate(el=>({width:el.clientWidth-parseFloat(getComputedStyle(el).paddingLeft)-parseFloat(getComputedStyle(el).paddingRight),calendar:getComputedStyle(el.querySelector('.report-calendar-grid')).display}))
+   assert.equal(layout.calendar,layout.width<=480?'flex':'grid','calendar layout follows available document width')
+  }
   await page.screenshot({path:path.join(evidence,`proposal-${width}.png`),fullPage:true})
  }
  await page.getByRole('button',{name:'Discard proposal',exact:true}).click()
