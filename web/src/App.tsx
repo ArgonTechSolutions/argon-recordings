@@ -100,6 +100,7 @@ function App() {
   )
   const [mobileMenu, setMobileMenu] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
+  const [liveCaptureOpen, setLiveCaptureOpen] = useState(false)
   useEffect(() => {
     if (!mobileMenu) return
     const close = (event: KeyboardEvent) => {
@@ -426,10 +427,21 @@ function App() {
           <div className="top-actions">
             <Button
               size="sm"
+              variant="outline"
+              className="live-capture-action"
+              onClick={() => setLiveCaptureOpen(true)}
+              disabled={!activeProject || preview || !canEdit}
+              aria-label="Record live"
+            >
+              <AudioLines size={14} /> <span>Record live</span>
+            </Button>
+            <Button
+              size="sm"
               onClick={() => setUploadOpen(true)}
               disabled={!activeProject || preview || !canEdit}
+              aria-label="Upload file"
             >
-              <Plus size={14} /> Upload recording
+              <Upload size={14} /> <span>Upload file</span>
             </Button>
           </div>
         </header>
@@ -1374,6 +1386,7 @@ function App() {
         <UploadDialog
           open={uploadOpen}
           onOpenChange={setUploadOpen}
+          source="file"
           project={activeProject}
           maxUploadBytes={health.data?.max_upload_bytes}
           transcriptionApiAvailable={health.data?.transcription_api_available}
@@ -1381,6 +1394,21 @@ function App() {
           onComplete={(r) => {
             chooseRecording(r.id)
             setUploadOpen(false)
+          }}
+        />
+      )}
+      {activeProject && (
+        <UploadDialog
+          open={liveCaptureOpen}
+          onOpenChange={setLiveCaptureOpen}
+          source="live"
+          project={activeProject}
+          maxUploadBytes={health.data?.max_upload_bytes}
+          transcriptionApiAvailable={health.data?.transcription_api_available}
+          diarizationAvailable={health.data?.diarization_available}
+          onComplete={(r) => {
+            chooseRecording(r.id)
+            setLiveCaptureOpen(false)
           }}
         />
       )}

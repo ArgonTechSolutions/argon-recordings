@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowRight,
@@ -34,6 +34,7 @@ const size = (bytes: number) =>
 export function UploadDialog({
   open,
   onOpenChange,
+  source,
   project,
   maxUploadBytes,
   transcriptionApiAvailable,
@@ -42,6 +43,7 @@ export function UploadDialog({
 }: {
   open: boolean
   onOpenChange: (value: boolean) => void
+  source: "file" | "live"
   project: Project
   maxUploadBytes?: number
   transcriptionApiAvailable?: boolean
@@ -53,7 +55,7 @@ export function UploadDialog({
   const [title, setTitle] = useState("")
   const [language, setLanguage] = useState("auto")
   const [urgent, setUrgent] = useState(false)
-  const [captureMode, setCaptureMode] = useState("file")
+  const [captureMode, setCaptureMode] = useState(source === "file" ? "file" : "microphone")
   const [transcriptionProvider, setTranscriptionProvider] = useState("local")
   const [diarize, setDiarize] = useState(false)
   const [addMicrophone, setAddMicrophone] = useState(true)
@@ -82,17 +84,17 @@ export function UploadDialog({
   const previewUrl = useRef<string | null>(null)
   const [filePreviewUrl, setFilePreviewUrl] = useState<string | null>(null)
 
-  const setSelectedFile = (chosen: File | null) => {
+  const setSelectedFile = useCallback((chosen: File | null) => {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
     previewUrl.current = chosen ? URL.createObjectURL(chosen) : null
     setFilePreviewUrl(previewUrl.current)
     setFile(chosen)
-  }
+  }, [])
 
-  const clearUploadDraft = () => {
+  const clearUploadDraft = useCallback(() => {
     draft.current = null
     setUploadDraftActive(false)
-  }
+  }, [])
 
   const releaseCapture = () => {
     recordingStream.current
@@ -186,7 +188,7 @@ export function UploadDialog({
       clearUploadDraft()
       setSelectedFile(null)
       setTitle("")
-      setCaptureMode("file")
+      setCaptureMode(source === "file" ? "file" : "microphone")
       setCaptureHasAudio(null)
       setTranscriptionProvider("local")
       setDiarize(false)
@@ -205,7 +207,7 @@ export function UploadDialog({
     clearUploadDraft()
     setSelectedFile(null)
     setTitle("")
-    setCaptureMode("file")
+    setCaptureMode(source === "file" ? "file" : "microphone")
     setCaptureHasAudio(null)
     setCaptureError(
       "The project changed. Start a new recording in the selected project."
@@ -219,7 +221,7 @@ export function UploadDialog({
       if (!mediaRecorder.current) discardCapture.current = false
     }
     resetMutation()
-  }, [project.id, resetMutation])
+  }, [project.id, source, resetMutation, clearUploadDraft, setSelectedFile])
   const selectFile = (chosen: File | null) => {
     captureRequestToken.current++
     if (recording) stopCapture()
@@ -466,7 +468,7 @@ export function UploadDialog({
         )
         setSelectedFile(capturedFile)
         setTitle(capturedFile.name.replace(/\.[^.]+$/, ""))
-        setCaptureMessage("Recording ready to upload.")
+        setCaptureMessage("Recording ready to review.")
         clearUploadDraft()
         mutation.reset()
       }
@@ -508,7 +510,7 @@ export function UploadDialog({
     >
       <DialogContent aria-describedby={undefined} className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Upload recording</DialogTitle>
+          <DialogTitle>{source === "file" ? "Upload a recording" : "Record live"}</DialogTitle>
         </DialogHeader>
         <form
           className="dialog-form"
@@ -517,33 +519,34 @@ export function UploadDialog({
             if (captureMode !== "meet") mutation.mutate()
           }}
         >
-          <label className="upload-input-mode">
-            Recording source
-            <ValueSelect
-              label="Recording source"
-              value={captureMode}
-              disabled={mutation.isPending || recording}
-              onChange={(value) => {
-                captureRequestToken.current++
-                setCaptureMode(value)
-                setCaptureError(null)
-                setCaptureMessage(null)
-                setSelectedFile(null)
-                setCaptureHasAudio(null)
-                setTitle("")
-                clearUploadDraft()
-              }}
-              className="w-full"
-              items={[
-                { value: "file", label: "Upload audio or video" },
-                { value: "microphone", label: "Record microphone" },
-                { value: "camera", label: "Record camera and microphone" },
-                { value: "camera-only", label: "Record camera only" },
-                { value: "screen", label: "Record screen" },
-                { value: "meet", label: "Invite to Google Meet" },
-              ]}
-            />
-          </label>
+          {source === "live" && (
+            <label className="upload-input-mode">
+              Live recording
+              <ValueSelect
+                label="Live recording type"
+                value={captureMode}
+                disabled={mutation.isPending || recording}
+                onChange={(value) => {
+                  captureRequestToken.current++
+                  setCaptureMode(value)
+                  setCaptureError(null)
+                  setCaptureMessage(null)
+                  setSelectedFile(null)
+                  setCaptureHasAudio(null)
+                  setTitle("")
+                  clearUploadDraft()
+                }}
+                className="w-full"
+                items={[
+                  { value: "microphone", label: "Microphone" },
+                  { value: "camera", label: "Camera and microphone" },
+                  { value: "camera-only", label: "Camera only" },
+                  { value: "screen", label: "Screen" },
+                  { value: "meet", label: "Invite to Google Meet" },
+                ]}
+              />
+            </label>
+          )}
           {captureMode === "meet" ? (
             <MeetingCapture key={project.id} project={project} apiAvailable={transcriptionApiAvailable}
               diarizationAvailable={diarizationAvailable} openRecording={onComplete}
@@ -632,17 +635,17 @@ export function UploadDialog({
                 </>
               )}
               {recording ? (
-                <Button type="button" variant="outline" onClick={stopCapture}>
+                <Button type="button" variant="default" onClick={stopCapture}>
                   <Pause size={14} /> Stop recording
                 </Button>
               ) : (
                 <Button
                   type="button"
-                  variant="outline"
+                  variant={file ? "outline" : "default"}
                   disabled={mutation.isPending || capturePending}
                   onClick={() => void startCapture()}
                 >
-                  <Mic size={14} /> Start recording
+                  <Mic size={14} /> {file ? "Record again" : "Start recording"}
                 </Button>
               )}
             </div>
@@ -678,6 +681,7 @@ export function UploadDialog({
               {captureError}
             </p>
           )}
+          {(source === "file" || file) && <>
           <label htmlFor="recording-title">Recording title</label>
           <Input
             id="recording-title"
@@ -803,13 +807,14 @@ export function UploadDialog({
                 type="submit"
                 disabled={!file || !title.trim() || !maxUploadBytes || preview}
               >
-                {captureHasAudio === false
+                {captureHasAudio === false || source === "live"
                   ? "Save recording"
                   : "Upload recording"}{" "}
                 <ArrowRight size={14} />
               </Button>
             )}
           </div>
+          </>}
           </>)}
         </form>
       </DialogContent>

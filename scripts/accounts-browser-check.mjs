@@ -58,6 +58,20 @@ try {
   await page.getByRole('button',{name:'Continue with passkey',exact:true}).click()
   await page.getByLabel('Invitation email').waitFor()
 
+  // A public edge returns 404 for the admin page. Keep the user on the app
+  // and explain that the private Argon Network route is required.
+  await page.goto(base+'/')
+  await page.getByRole('link',{name:'Administration',exact:true}).waitFor()
+  await page.route(base+'/admin/',route=>route.fulfill({status:404,body:'Not found'}))
+  await page.getByRole('link',{name:'Administration',exact:true}).click()
+  await page.getByRole('alert').filter({hasText:'Administration is unavailable here.'}).waitFor()
+  assert.equal(page.url(),base+'/')
+  await page.unroute(base+'/admin/')
+  // When the private route serves the admin application, the same link opens it.
+  await page.getByRole('link',{name:'Administration',exact:true}).click()
+  await page.waitForURL(base+'/admin/')
+  await page.getByRole('heading',{name:'Users',exact:true}).waitFor()
+
   await page.setViewportSize({width:1440,height:1000})
   await page.getByRole('navigation',{name:'Administration sections'}).getByRole('button',{name:'AI & budgets',exact:true}).click()
   const ai = page.getByRole('region',{name:'AI service configuration',exact:true})
@@ -117,7 +131,8 @@ try {
   execFileSync('python',['-c',"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]+'/recordings.sqlite'); c.execute(\"UPDATE recordings SET status='ready',duration=1,sha256=? WHERE id=?\",('0'*64,sys.argv[2])); c.execute(\"INSERT INTO segments VALUES(?,?,?,?,?,?)\",('viewer-segment',sys.argv[2],0,1,'Synthetic speaker review fixture.','[]')); c.commit()",data,viewerFixture.id],{env,timeout:30000})
   await guestPage.reload()
   await guestPage.getByRole('heading',{name:'Private team project',exact:true}).waitFor()
-  assert.ok(await guestPage.getByRole('button',{name:'Upload recording',exact:true}).isDisabled())
+  assert.ok(await guestPage.getByRole('button',{name:'Upload file',exact:true}).isDisabled())
+  assert.ok(await guestPage.getByRole('button',{name:'Record live',exact:true}).isDisabled())
   await guestPage.locator('.recording-card').filter({hasText:'Viewer speaker fixture'}).click()
   const viewerSpeakers=guestPage.getByRole('region',{name:'Speakers',exact:true})
   await viewerSpeakers.waitFor()

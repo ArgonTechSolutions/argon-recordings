@@ -248,6 +248,8 @@ export function AccountControls() {
   const session = useContext(Session)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState("")
+  const [adminAccessError, setAdminAccessError] = useState("")
+  const [checkingAdminAccess, setCheckingAdminAccess] = useState(false)
   if (!session?.user) return null
   async function logout(all = false) {
     try {
@@ -259,6 +261,27 @@ export function AccountControls() {
       setError(message(error))
     }
   }
+  async function openAdministration(
+    event: React.MouseEvent<HTMLAnchorElement>
+  ) {
+    event.preventDefault()
+    if (checkingAdminAccess) return
+    setCheckingAdminAccess(true)
+    setAdminAccessError("")
+    try {
+      const response = await fetch("/admin/", { cache: "no-store", signal: AbortSignal.timeout(8000) })
+      if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) {
+        throw new Error("Private administration route unavailable")
+      }
+      location.assign("/admin/")
+    } catch {
+      setAdminAccessError(
+        "Administration is unavailable here. Connect to Argon Network and retry. Already connected? Ask your administrator to check private DNS."
+      )
+    } finally {
+      setCheckingAdminAccess(false)
+    }
+  }
   return (
     <div className="account-controls">
       <span>{session.user.name}</span>
@@ -266,9 +289,18 @@ export function AccountControls() {
         <UserRound size={16} /> Account
       </Button>
       {!!session.user.admin && (
-        <a href="/admin/">
-          <Shield size={16} /> Administration
+        <a
+          href="/admin/"
+          onClick={openAdministration}
+          aria-busy={checkingAdminAccess}
+        >
+          <Shield size={16} /> {checkingAdminAccess ? "Checking access…" : "Administration"}
         </a>
+      )}
+      {adminAccessError && (
+        <p className="account-admin-access-error" role="alert">
+          {adminAccessError}
+        </p>
       )}
       <Button variant="ghost" onClick={() => logout()}>
         <LogOut size={16} /> Sign out

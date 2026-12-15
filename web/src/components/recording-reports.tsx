@@ -8,7 +8,9 @@ import {
   Plus,
   RotateCcw,
   Sparkles,
+  X,
 } from "lucide-react"
+import { CommentMargin, SelectionComment } from "@/components/report-margin"
 import { ReportBlocks } from "@/components/report-blocks"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -64,7 +66,9 @@ function ReportEditPanel({
   agentPanel: ReactNode
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
+  const initialMode = useRef(mode)
   useEffect(() => {
+    if (initialMode.current === "comments") return
     const reducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     ).matches
@@ -96,14 +100,14 @@ function ReportEditPanel({
       ),
     })
   return (
-    <aside className="report-side-panel" aria-label="Edit report">
+    <aside className="report-side-panel" aria-label="Comments & corrections">
       <header>
         <h2 ref={heading} tabIndex={-1}>
-          Edit report
+          {mode === "manual" ? "Edit text" : mode === "agent" ? "Request changes" : "Comments"}
         </h2>
-        <p>{mode === "comments" ? "Select an underlined passage to discuss it, or comment on the whole report." : mode === "manual" ? "Select a heading or passage in the report to edit it." : "Review the proposal before applying it."}</p>
-        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
-          Close panel
+        {mode !== "comments" && <p>{mode === "manual" ? "Select a heading or passage in the report to edit it." : "Review the proposal before applying it."}</p>}
+        <Button type="button" size="icon" variant="ghost" aria-label="Close panel" title="Close panel" onClick={onCancel}>
+          <X aria-hidden="true" />
         </Button>
       </header>
       <div className="report-panel-tabs" role="group" aria-label="Report editing options">
@@ -449,6 +453,7 @@ export function RecordingReports({
   const [historicalVersion, setHistoricalVersion] = useState<number | null>(null)
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null)
   const [commentAnchor, setCommentAnchor] = useState<string | null>(null)
+  const [quotes, setQuotes] = useState<Record<string, string>>({})
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({})
   const [showArchived, setShowArchived] = useState(false)
   const [manageOpen, setManageOpen] = useState(false)
@@ -644,6 +649,7 @@ export function RecordingReports({
     setEditTarget(null)
     setCommentAnchor(null)
     setCommentDrafts({})
+    setQuotes({})
     setPreviousReportId(null)
     setUpdateExisting(false)
     setProposeChanges(false)
@@ -700,6 +706,7 @@ export function RecordingReports({
       }),
     retry: false,
     onSuccess: (_, variables) => {
+      setQuotes(current => ({...current, [variables.anchorId ?? "document"]: ""}))
       setCommentDrafts((current) => ({
         ...current,
         [variables.anchorId ?? "document"]: "",
@@ -1009,6 +1016,8 @@ export function RecordingReports({
     renderMediaWithReport(item)
   const renderComments = (anchorId: string | null) => {
     const commentKey = anchorId ?? "document"
+    const prefix = quotes[commentKey] ? `> ${quotes[commentKey]}\n\n` : ""
+    const hasComment = !!commentDrafts[commentKey]?.trim() && prefix.length + commentDrafts[commentKey].length <= 2000
     const thread =
       reportComments.data?.comments.filter(
         (comment) => comment.anchor_id === anchorId
@@ -1025,7 +1034,12 @@ export function RecordingReports({
                 </time>
                 <span>{comment.resolved ? "Resolved" : "Open"}</span>
               </div>
-              <p>{comment.text}</p>
+              {comment.text.startsWith("> ") && comment.text.includes("\n\n") ? (
+                <>
+                  <q className="report-quote">{comment.text.slice(2, comment.text.indexOf("\n\n"))}</q>
+                  <p>{comment.text.slice(comment.text.indexOf("\n\n") + 2)}</p>
+                </>
+              ) : <p>{comment.text}</p>}
               {canEdit && !savedCurrent?.archived && !viewingHistory && (
                 <Button
                   type="button"
@@ -1052,19 +1066,20 @@ export function RecordingReports({
               onSubmit={(event) => {
                 event.preventDefault()
                 const text = commentDrafts[commentKey]?.trim()
-                if (text)
+                if (text && hasComment)
                   addComment.mutate({
                     anchorId,
-                    text,
+                    text: prefix + text,
                     revision: savedCurrent.revision,
                   })
               }}
             >
               <label>
                 Add a comment
+                {prefix && <q className="report-quote">{quotes[commentKey]}</q>}
                 <textarea
                   aria-label={`Comment on ${anchorId ? "report item" : "report"}${anchorId ? ` ${anchorId}` : ""}`}
-                  maxLength={2000}
+                  maxLength={2000 - prefix.length}
                   rows={2}
                   value={commentDrafts[commentKey] ?? ""}
                   onChange={(event) =>
@@ -1079,7 +1094,7 @@ export function RecordingReports({
               <Button
                 type="submit"
                 size="sm"
-                disabled={!commentDrafts[commentKey]?.trim() || addComment.isPending}
+                disabled={!hasComment || addComment.isPending}
               >
                 {addComment.isPending ? "Saving comment…" : "Comment"}
               </Button>
@@ -1090,32 +1105,62 @@ export function RecordingReports({
       </div>
     )
   }
+  const openThread = (id: string | null, quote?: string) => {
+    if (quote && id && !commentDrafts[id]?.trim()) {
+      setQuotes(current => ({
+        ...current, [id]: quote.length > 500 ? quote.slice(0, 499) + "…" : quote,
+      }))
+    }
+    setCommentAnchor(id)
+    setReportPanelMode("comments")
+    requestAnimationFrame(() => {
+      const thread = document.getElementById(`report-thread-${id ?? "document"}`)
+      const field = thread?.querySelector("textarea") ?? thread?.querySelector("h3")
+      const compact = window.matchMedia("(max-width: 760px)").matches
+      if (compact) {
+        const preview = thread?.closest(".report-workspace-layout")?.querySelector(".report-original")
+        const passage = Array.from(preview?.querySelectorAll<HTMLElement>("[data-item-id]") ?? []).find(el => el.dataset.itemId === id)
+        if (preview && passage) preview.scrollTop += passage.getBoundingClientRect().top - preview.getBoundingClientRect().top - 16
+        preview?.scrollIntoView({block:"start"})
+        thread?.closest(".report-side-panel")?.scrollTo(0, 0)
+      } else {
+        thread?.scrollIntoView({block:"nearest"})
+      }
+      field?.focus({preventScroll:true})
+    })
+  }
   const renderDocumentText = (item: ReportContent["items"][number], sectionId?: string) => {
-    if ((reportPanelMode !== "comments" && reportPanelMode !== "manual") || viewingHistory) return item.text
+    if (viewingHistory) return item.text
     const editing = reportPanelMode === "manual"
+    const commenting = reportPanelMode === "comments"
+    const note = openComments.find(c => c.anchor_id === item.id)
+    const quote = quotes[item.id] || note?.text.match(/^> (.+?)\n\n/s)?.[1]
+    const start = quote ? item.text.indexOf(quote) : -1
+    const content = commenting && (note || commentAnchor === item.id)
+      ? quote && start >= 0
+        ? <>{item.text.slice(0,start)}<mark>{quote}</mark>{item.text.slice(start+quote.length)}</>
+        : <mark>{item.text}</mark>
+      : item.text
+    if (!editing && !commenting) return <span data-item-id={item.id}>{content}</span>
     return (
       <button type="button" className="report-annotation" data-item-id={item.id}
-        aria-label={`${editing ? "Edit" : "Discuss"} passage: ${item.text}`} aria-pressed={editing ? editTarget?.kind === "passage" && editTarget.id === item.id : commentAnchor === item.id}
+        aria-label={`${editing ? "Edit" : "Comment on"} passage: ${item.text}`} aria-pressed={editing ? editTarget?.kind === "passage" && editTarget.id === item.id : commentAnchor === item.id}
         onClick={() => {
+          if (!window.getSelection()?.isCollapsed) return
           if (editing) {
             setEditTarget({kind:"passage", id:item.id, sectionId})
             requestAnimationFrame(() => document.getElementById(`report-edit-${item.id}`)?.focus())
             return
           }
-          setCommentAnchor(item.id)
-          requestAnimationFrame(() => {
-            const thread = document.getElementById(`report-thread-${item.id}`)
-            const target = thread?.querySelector<HTMLElement>("textarea") ?? thread?.querySelector<HTMLElement>("h3")
-            target?.focus()
-          })
-        }}>{item.text}</button>
+          openThread(item.id)
+        }}>{content}</button>
     )
   }
   const renderCommentThreads = () => {
     const comments = reportComments.data?.comments ?? []
     const anchors = [...new Set([commentAnchor, null, ...comments.map(comment => comment.anchor_id)])]
     return (
-      <div className="report-comment-overview">
+      <CommentMargin>
         {anchors.map((anchorId) => {
           const item = savedCurrent?.report.items.find(candidate => candidate.id === anchorId)
           const section = savedCurrent?.report.blocks?.find(block => item && block.item_ids.includes(item.id))
@@ -1123,23 +1168,22 @@ export function RecordingReports({
             ? [section?.title, passageLabels[item.kind] ?? "Passage"].filter(Boolean).join(" · ")
             : "Earlier report item"
           const activeThread = anchorId === commentAnchor
-          const first = comments.find(comment => comment.anchor_id === anchorId)
+          const first = comments.find(comment => comment.anchor_id === anchorId && !comment.resolved) ?? comments.find(comment => comment.anchor_id === anchorId)
           return activeThread ? (
-            <section key={anchorId ?? "document"} id={`report-thread-${anchorId ?? "document"}`}>
+            <section data-thread={anchorId ?? ""} key={anchorId ?? "document"} id={`report-thread-${anchorId ?? "document"}`}>
               <h3 tabIndex={-1}>{label}</h3>
-              {item && <blockquote className="report-comment-anchor">{item.text}</blockquote>}
               {renderComments(anchorId)}
             </section>
           ) : (
-            <button key={anchorId ?? "document"} type="button" className="report-thread-link"
-              onClick={() => setCommentAnchor(anchorId)}>
+            <button data-thread={anchorId ?? ""} key={anchorId ?? "document"} type="button" className="report-thread-link"
+              onClick={() => openThread(anchorId)}>
               <MessageSquare size={14} aria-hidden="true"/>
-              <span>{label}{first && <small>{first.text}</small>}</span>
+              <span>{label}{first && <small>{first.text.replace(/^> .+?\n\n/, "")}</small>}</span>
             </button>
           )
         })}
         {reportComments.isLoading && <p>Loading comments…</p>}
-      </div>
+      </CommentMargin>
     )
   }
   const beginEdit = (current: VersionedDetail) => {
@@ -1404,23 +1448,11 @@ export function RecordingReports({
                 {currentContentVersion ? ` · Version ${viewingHistory ? historicalVersion : currentContentVersion}` : ""}
               </span>
               <div className="report-title-row">
-                {!viewingHistory && <Button type="button" size="sm" variant="outline" onClick={() => setReportPanelMode("comments")}>
-                  <MessageSquare aria-hidden="true" /> Discussion{openComments.length ? ` (${openComments.length})` : ""}
+                {!viewingHistory && <Button className="report-review-trigger" type="button" size="sm" variant="outline"
+                  aria-expanded={!!reportPanelMode}
+                  onClick={() => openThread(null)}>
+                  <MessageSquare aria-hidden="true" /> {canEdit && !saved.archived ? "Comments & corrections" : "Comments"}{openComments.length ? ` (${openComments.length})` : ""}
                 </Button>}
-                {canEdit && !saved.archived && !viewingHistory && (
-                  <Button
-                    size="sm"
-                    disabled={!!active || saveContent.isPending}
-                    onClick={() => {
-                      if (savedCurrent) {
-                        if (!editReport) beginEdit(savedCurrent)
-                        setReportPanelMode("manual")
-                      }
-                    }}
-                  >
-                    Edit report
-                  </Button>
-                )}
               </div>
               {saved.stale && (
                 <p className="report-notice">
@@ -1443,7 +1475,7 @@ export function RecordingReports({
               </div>
             )}
             <div
-              className={`report-workspace-layout ${reportPanelMode || proposalDetail.data?.state === "pending" ? "with-side-panel" : ""}`}
+              className={`report-workspace-layout ${reportPanelMode === "comments" ? "with-comments" : ""} ${reportPanelMode || proposalDetail.data?.state === "pending" ? "with-side-panel" : ""}`}
             >
               <div
                 className="report-original"
@@ -1453,6 +1485,9 @@ export function RecordingReports({
               >
                 {(reportPanelMode || proposalDetail.data?.state === "pending") && (
                   <p className="report-current-label">Current report</p>
+                )}
+                {canEdit && !saved.archived && !viewingHistory && (!reportPanelMode || reportPanelMode === "comments") && proposalDetail.data?.state !== "pending" && (
+                  <SelectionComment onComment={openThread} />
                 )}
                 <h1>{saved.title}</h1>
                 <ReportBlocks
@@ -1510,8 +1545,8 @@ export function RecordingReports({
                 )}
               </div>
               {reportPanelMode === "comments" && !viewingHistory && (!canEdit || saved.archived) && (
-                <aside className="report-side-panel" aria-label="Discussion">
-                  <header><h2>Discussion</h2><Button size="sm" variant="outline" onClick={() => setReportPanelMode(null)}>Close panel</Button></header>
+                <aside className="report-side-panel" aria-label="Comments">
+                  <header><h2>Comments</h2><Button size="sm" variant="outline" onClick={() => setReportPanelMode(null)}>Close panel</Button></header>
                   {renderCommentThreads()}
                 </aside>
               )}
