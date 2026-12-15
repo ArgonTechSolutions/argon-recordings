@@ -260,7 +260,7 @@ a {
 .top-actions {
   display: flex;
   align-items: center;
-  gap: 23px;
+  gap: 8px;
   flex-shrink: 0;
 }
 .local-indicator {
@@ -1475,8 +1475,8 @@ h1 {
     font-size: 10px;
   }
   .top-actions [data-slot="button"] {
-    font-size: 8px;
-    padding: 0 11px;
+    font-size: 11px;
+    padding: 0 9px;
     height: 32px;
   }
   .content-shell {
@@ -1618,6 +1618,17 @@ h1 {
   }
   .upload-dialog-footer > span {
     font-size: 9px;
+  }
+}
+
+@media (max-width: 430px) {
+  .top-actions [data-slot="button"] span {
+    display: none;
+  }
+  .top-actions [data-slot="button"] {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2339,3 +2350,31 @@ h1 {
 
 .report-create-settings[open] > label { margin-block:12px; }
 .report-create-settings summary, .report-more-tools summary { cursor:pointer; }
+
+.report-original { position:relative; }
+.report-selection-edge { position:absolute; right:3px; transform:translateY(-50%); z-index:2; }
+.report-selection-edge button { border-radius:50%; box-shadow:0 2px 8px #0002; }
+.report-original [data-item-id] { user-select:text; }
+.with-comments .report-annotation { text-decoration:none; }
+.with-comments .report-annotation[aria-pressed="true"] { background:none; color:inherit; }
+.report-original mark { background:color-mix(in srgb, #f4b834 29%, transparent); color:inherit; }
+.report-comment-overview { display:flex; flex-direction:column; gap:10px; }
+.report-comment-overview > [data-thread] { min-width:0; padding:12px; border:1px solid var(--border); border-radius:8px; background:var(--card); overflow-wrap:anywhere; }
+.report-comment-overview > section { border-color:var(--ring); }
+.report-comment-overview .report-comment-thread { margin-top:6px; }
+.report-comment-overview .report-comment-form:only-child { padding-top:0; border:none; }
+.with-comments .report-side-panel > header { display:flex; align-items:center; justify-content:space-between; gap:4px; margin-bottom:8px; }
+.with-comments .report-side-panel > header h2 { font-size:14px; }
+@media(min-width:761px) {
+  .with-comments .report-side-panel { position:static; max-height:none; overflow:visible; border:none; padding:0; background:none; }
+  .with-comments .report-panel-tabs { gap:4px; margin-bottom:8px; }
+}
+@media(max-width:760px) {
+  .report-selection-edge { right:0; transform:translateY(-110%); }
+  .with-comments .report-comment-overview > [data-thread] { margin-top:0; }
+}
+.report-quote { display:block; max-height:5em; overflow:auto; font-size:12px; color:var(--muted-foreground); overflow-wrap:anywhere; }
+@media(max-width:430px) {
+  .report-title-row .report-review-trigger { letter-spacing:normal; text-transform:none; padding-inline:10px; }
+  .report-panel-tabs button { font-size:12px; text-transform:none; letter-spacing:normal; padding-inline:6px; }
+}

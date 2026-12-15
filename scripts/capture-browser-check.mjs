@@ -135,9 +135,12 @@ try {
     }
   })
   await page.goto(`${base}/?project=${secondProject.id}`)
-  await page.getByRole("button", { name: "Upload recording", exact: true }).first().waitFor()
-  await page.getByRole("button", { name: "Upload recording", exact: true }).first().click()
+  await page.getByRole("button", { name: "Upload file", exact: true }).waitFor()
+  await page.getByRole("button", { name: "Record live", exact: true }).waitFor()
+  await page.getByRole("button", { name: "Upload file", exact: true }).click()
   const dialog = page.getByRole("dialog")
+  assert.equal(await page.getByRole("dialog").count(), 1)
+  assert.equal(await dialog.getByRole("combobox", { name: "Recording source" }).count(), 0)
   const checkDialogFit = async (width) => {
     await page.setViewportSize({ width, height: 820 })
     const layout = await dialog.evaluate((element) => {
@@ -168,7 +171,18 @@ try {
     })
   }
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.getByRole("combobox", { name: "Recording source" }).click()
+  await page.keyboard.press("Escape")
+  await page.getByRole("dialog").waitFor({ state: "hidden" })
+  await page.getByRole("button", { name: "Record live", exact: true }).click()
+  assert.equal(await page.getByRole("dialog").count(), 1)
+  assert.equal(await dialog.getByRole("button", { name: "Start recording" }).count(), 1)
+  assert.equal(await dialog.locator('input[type="file"]').count(), 0)
+  assert.equal(await dialog.getByRole("button", {name:"Save recording"}).count(), 0)
+  await checkDialogFit(320)
+  await page.screenshot({path:path.join(evidence,"microphone-320.png")})
+  await page.setViewportSize({width:1280,height:900})
+  assert.equal(await dialog.getByRole("combobox", { name: "Live recording type" }).count(), 1)
+  await dialog.getByRole("combobox", { name: "Live recording type" }).click()
   await page.getByRole("option", { name: "Invite to Google Meet" }).click()
   await page.getByLabel("Google Meet link").fill("https://meet.google.com/abc-defg-hij")
   await page.getByLabel("Recording title").fill("Meet pilot browser check")
@@ -178,21 +192,23 @@ try {
   assert.equal(imported.filename,"meeting.mp3")
   const probe=JSON.parse(execFileSync("ffprobe",["-v","error","-show_streams","-of","json",path.join(data,"sources",imported.id)]))
   assert.deepEqual(probe.streams.map(s=>s.codec_name),["mp3"])
-  await checkDialogFit(320)
-  await page.screenshot({path: path.join(evidence,"meet-participant-320.png"),fullPage:true})
   await dialog.getByRole("button", {name: "Open recording"}).click()
   await page.getByRole("heading", {name: "Meet pilot browser check", exact:true}).waitFor()
-  await page.getByRole("button", {name: "Upload recording", exact:true}).first().click()
-  await page.getByRole("combobox", {name: "Recording source"}).click()
+  await page.getByRole("button", {name: "Record live",exact:true}).click()
+  await dialog.getByRole("combobox", {name: "Live recording type"}).click()
   await page.getByRole("option", {name: "Invite to Google Meet"}).click()
   await page.getByRole("button", {name: "Record a Meet tab"}).click()
   assert.equal(await page.getByLabel("Include my microphone").isChecked(),true)
+  await checkDialogFit(320)
+  await page.screenshot({path: path.join(evidence,"live-capture-dialog-320.png"),fullPage:true})
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.getByRole("combobox", { name: "Recording source" }).click()
-  await page.getByRole("option", { name: "Record microphone" }).click()
+  await dialog.getByRole("combobox", {name: "Live recording type"}).click()
+  await page.getByRole("option", {name: "Microphone",exact:true}).click()
   await page.evaluate(() => {
+    window.capturePermissionRequests = 0
     navigator.mediaDevices.getUserMedia = () =>
       new Promise((resolve) => {
+        window.capturePermissionRequests++
         window.resolveCapturePermission = resolve
       })
   })
@@ -200,6 +216,7 @@ try {
   await page.waitForFunction(
     () => typeof window.resolveCapturePermission === "function"
   )
+  assert.equal(await page.evaluate(() => window.capturePermissionRequests), 1)
   await page.keyboard.press("Escape")
   await page.waitForTimeout(100)
   const latePermission = await page.evaluate(async () => {
@@ -217,14 +234,12 @@ try {
     return states
   })
   assert.ok(latePermission.every((state) => state === "ended"), latePermission.join(","))
-  await page.getByRole("button", { name: "Upload recording", exact: true }).first().click()
-  await page.getByRole("combobox", { name: "Recording source" }).click()
-  await page.getByRole("option", { name: "Record microphone" }).click()
+  await page.getByRole("button", { name: "Record live", exact: true }).click()
   await dialog.getByRole("button", { name: "Start recording" }).click()
   await page.getByText("Microphone is recording", { exact: true }).waitFor()
   await page.waitForTimeout(1300)
   await dialog.getByRole("button", { name: "Stop recording" }).click()
-  await page.getByText("Recording ready to upload.", { exact: true }).waitFor()
+  await page.getByText("Recording ready to review.", { exact: true }).waitFor()
   const audioPreview = page.locator("audio.recording-preview")
   await audioPreview.waitFor()
   const audio = await audioPreview.evaluate((element) => ({
@@ -233,7 +248,7 @@ try {
   }))
   assert.ok(audio.ready >= 1 && audio.duration > 0, JSON.stringify(audio))
   await page.getByLabel("Recording title").fill("Captured microphone test")
-  await dialog.getByRole("button", { name: "Upload recording" }).click()
+  await dialog.getByRole("button", { name: "Save recording" }).click()
   await page.getByRole("heading", { name: "Captured microphone test" }).waitFor()
   const listUrl = base + "/api/projects/" + secondProject.id + "/recordings"
   const recordings = await (await page.request.get(listUrl)).json()
@@ -241,14 +256,14 @@ try {
   assert.ok(capturedAudio)
   assert.ok(fs.statSync(path.join(data, "sources", capturedAudio.id)).size > 0)
 
-  await page.getByRole("button", { name: "Upload recording", exact: true }).first().click()
-  await page.getByRole("combobox", { name: "Recording source" }).click()
-  await page.getByRole("option", { name: "Record camera only" }).click()
+  await page.getByRole("button", { name: "Record live", exact: true }).click()
+  await dialog.getByRole("combobox", { name: "Live recording type" }).click()
+  await page.getByRole("option", { name: "Camera only" }).click()
   await dialog.getByRole("button", { name: "Start recording" }).click()
   await dialog.getByRole("button", { name: "Stop recording" }).waitFor()
   await page.waitForTimeout(1300)
   await dialog.getByRole("button", { name: "Stop recording" }).click()
-  await page.getByText("Recording ready to upload.", { exact: true }).waitFor()
+  await page.getByText("Recording ready to review.", { exact: true }).waitFor()
   await page.locator("video.recording-preview").waitFor()
   await page.getByText(
     "This video has no audio track. It will be saved without a transcript."
@@ -262,15 +277,15 @@ try {
   assert.ok(capturedVideo)
   assert.ok(fs.statSync(path.join(data, "sources", capturedVideo.id)).size > 0)
 
-  await page.getByRole("button", { name: "Upload recording", exact: true }).first().click()
-  await page.getByRole("combobox", { name: "Recording source" }).click()
-  await page.getByRole("option", { name: "Record screen" }).click()
+  await page.getByRole("button", { name: "Record live", exact: true }).click()
+  await dialog.getByRole("combobox", { name: "Live recording type" }).click()
+  await page.getByRole("option", { name: "Screen" }).click()
   await page.getByLabel("Include my microphone").uncheck()
   await dialog.getByRole("button", { name: "Start recording" }).click()
   await page.getByRole("button", { name: "Stop recording" }).waitFor()
   await page.waitForTimeout(1300)
   await dialog.getByRole("button", { name: "Stop recording" }).click()
-  await page.getByText("Recording ready to upload.", { exact: true }).waitFor()
+  await page.getByText("Recording ready to review.", { exact: true }).waitFor()
   await page.locator("video.recording-preview").waitFor()
   await page.getByLabel("Recording title").fill("Captured silent screen test")
   await dialog.getByRole("button", { name: "Save recording" }).click()
@@ -279,9 +294,9 @@ try {
   const capturedScreen = screenList.find((item) => item.title === "Captured silent screen test")
   assert.ok(capturedScreen)
   assert.ok(fs.statSync(path.join(data, "sources", capturedScreen.id)).size > 0)
-  await page.getByRole("button", { name: "Upload recording", exact: true }).first().click()
-  await page.getByRole("combobox", { name: "Recording source" }).click()
-  await page.getByRole("option", { name: "Record screen" }).click()
+  await page.getByRole("button", { name: "Record live", exact: true }).click()
+  await dialog.getByRole("combobox", { name: "Live recording type" }).click()
+  await page.getByRole("option", { name: "Screen" }).click()
   await page.getByLabel("Include my microphone").uncheck()
   await page.evaluate(() => {
     window.forceMediaLimitEvent = true
@@ -301,12 +316,15 @@ try {
   const partialRecording = afterLimit.find((item) => item.title === "Capture limit partial take")
   assert.ok(partialRecording)
   assert.ok(fs.statSync(path.join(data, "sources", partialRecording.id)).size <= 2 * 1024 * 1024)
-  for (const mode of ["Record camera and microphone", "Record screen"]) {
+  for (const mode of ["Camera and microphone", "Screen"]) {
     const title = mode + " with audio"
-    await page.getByRole("button", { name: "Upload recording", exact: true }).first().click()
-    await page.getByRole("combobox", { name: "Recording source" }).click()
-    await page.getByRole("option", { name: mode, exact: true }).click()
-    if (mode === "Record screen") {
+    await page.getByRole("button", { name: "Record live", exact: true }).click()
+    await dialog.getByRole("combobox", { name: "Live recording type" }).click()
+    await page.getByRole("option", {
+      name: mode,
+      exact: true,
+    }).click()
+    if (mode === "Screen") {
       await page.getByLabel("Include my microphone").check()
       await page.evaluate(() => { window.testMixedInputs = [] })
     }
@@ -316,7 +334,7 @@ try {
     await dialog.getByRole("button", { name: "Stop recording" }).click()
     await page.locator("video.recording-preview").waitFor()
     await page.getByLabel("Recording title").fill(title)
-    await dialog.getByRole("button", { name: "Upload recording" }).click()
+    await dialog.getByRole("button", { name: "Save recording" }).click()
     await page.getByRole("heading", { name: title, exact: true }).waitFor()
     const recordings = await (await page.request.get(listUrl)).json()
     const source = path.join(data, "sources", recordings.find((r) => r.title === title).id)
@@ -324,13 +342,23 @@ try {
       "-v", "error", "-show_entries", "stream=codec_type", "-of", "json", source,
     ], { encoding: "utf8", timeout: 15000 })).streams
     assert.deepEqual(streams.map((s) => s.codec_type).sort(), ["audio", "video"])
-    if (mode === "Record screen") {
+    if (mode === "Screen") {
       assert.deepEqual(await page.evaluate(() => window.testMixedInputs), ["screen", "microphone"])
       await page.evaluate(() => window.stopTestSystemAudio())
     }
   }
+  const emptyProjectPage = await context.newPage()
+  await emptyProjectPage.route("**/api/projects", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  )
+  await emptyProjectPage.goto(base)
+  await emptyProjectPage.getByRole("button", { name: "Upload file", exact: true }).waitFor()
+  assert.equal(await emptyProjectPage.getByRole("button", { name: "Upload file", exact: true }).isDisabled(), true)
+  assert.equal(await emptyProjectPage.getByRole("button", { name: "Record live", exact: true }).isDisabled(), true)
+  assert.equal(await emptyProjectPage.getByRole("dialog").count(), 0)
+  await emptyProjectPage.close()
   assert.deepEqual(errors, [])
-  console.log("Passed meeting invitation to MP3 import, tab capture entry, microphone, camera, screen, late-permission cleanup and responsive dialog checks.")
+  console.log("Passed separate upload and live-capture dialogs, Meet participant and tab-capture entry, microphone, camera, screen, late-permission cleanup, empty-project state and responsive dialog checks.")
 } finally {
   if (browser) await browser.close()
   if (server.exitCode === null) {
