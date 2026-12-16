@@ -1,0 +1,100 @@
+.audio-test-panel {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in oklch, var(--muted) 28%, transparent);
+}
+
+.audio-test-heading,
+.audio-test-actions,
+.audio-test-signal {
+  display: flex;
+  align-items: center;
+}
+
+.audio-test-heading {
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.audio-test-heading > div:first-child,
+.audio-test-signal {
+  min-width: 0;
+}
+
+.audio-test-heading > div:first-child {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.audio-test-heading strong,
+.audio-test-signal > span {
+  color: var(--foreground);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.audio-test-heading small,
+.audio-test-signal small {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.audio-test-actions {
+  flex: 0 0 auto;
+  gap: 0.4rem;
+}
+
+.audio-test-signals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.5rem;
+}
+
+.audio-test-signal {
+  gap: 0.6rem;
+  min-height: 2.25rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: calc(var(--radius) - 2px);
+  background: color-mix(in oklch, var(--background) 70%, transparent);
+}
+
+.audio-test-signal > span {
+  flex: 0 0 auto;
+}
+
+.audio-test-signal meter {
+  flex: 1 1 4rem;
+  width: 4rem;
+  height: 0.65rem;
+}
+
+.audio-test-signal small {
+  flex: 0 1 auto;
+  text-align: right;
+}
+
+@media (max-width: 520px) {
+  .audio-test-panel {
+    padding: 0.7rem;
+  }
+
+  .audio-test-heading {
+    align-items: flex-start;
+  }
+
+  .audio-test-heading small {
+    max-width: 13rem;
+  }
+
+  .audio-test-signal {
+    flex-wrap: wrap;
+  }
+
+  .audio-test-signal small {
+    flex-basis: 100%;
+    text-align: left;
+  }
+}

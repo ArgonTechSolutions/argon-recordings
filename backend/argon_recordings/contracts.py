@@ -22,13 +22,57 @@ class RecordingRename(Strict):
     title: str = Field(min_length=1, max_length=150, pattern=r'\S')
 
 
+class RecordingMove(Strict):
+    project_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+
+
+class DeviceWord(Strict):
+    start: float = Field(ge=0)
+    end: float = Field(ge=0)
+    word: str = Field(max_length=200)
+    probability: float | None = Field(default=None, ge=0, le=1)
+
+    @model_validator(mode='after')
+    def ordered(self):
+        if self.end < self.start:
+            raise ValueError('Invalid device word interval')
+        return self
+
+
+class DeviceSegment(Strict):
+    start: float = Field(ge=0)
+    end: float = Field(ge=0)
+    text: str = Field(min_length=1, max_length=8192)
+    words: list[DeviceWord] = Field(default_factory=list, max_length=1000)
+
+    @model_validator(mode='after')
+    def ordered(self):
+        if self.end < self.start or any(w.start < a.start for a, w in zip(self.words, self.words[1:])) or any(w.start < self.start - .1 or w.end > self.end + .1 for w in self.words):
+            raise ValueError('Invalid device segment or word interval')
+        return self
+
+
 class RecordingCreate(Strict):
     title: str = Field(min_length=1, max_length=150, pattern=r'\S')
     filename: str = Field(min_length=1, max_length=255)
     language: Literal['es', 'en', 'auto'] = 'auto'
     priority: Literal['normal', 'urgent'] = 'normal'
-    transcription_provider: Literal['local', 'openai'] = 'local'
+    transcription_provider: Literal['local', 'openai', 'device'] = 'local'
     diarize: bool = False
+    device_segments: list[DeviceSegment] = Field(default_factory=list, max_length=40000)
+
+    @model_validator(mode='after')
+    def device_transcript(self):
+        if self.transcription_provider == 'device':
+            if self.diarize:
+                raise ValueError('Device transcription does not support diarization')
+            if any(b.start < a.start for a, b in zip(self.device_segments, self.device_segments[1:])):
+                raise ValueError('Device segments must be time ordered')
+            if sum(len(s.text) + sum(len(w.word) for w in s.words) for s in self.device_segments) > 8 * 1024 * 1024:
+                raise ValueError('Device transcript exceeds the supported size')
+        elif self.device_segments:
+            raise ValueError('Device segments require the device transcription provider')
+        return self
 
 
 class TranscriptionProgress(Strict):
@@ -81,7 +125,7 @@ class Recording(Strict):
     title: str
     filename: str
     language: str
-    transcription_provider: Literal['local', 'openai'] = 'local'
+    transcription_provider: Literal['local', 'openai', 'device'] = 'local'
     diarize: bool = False
     has_video: bool | None = None
     has_audio: bool | None = None
@@ -104,7 +148,7 @@ class Word(Strict):
     start: float = Field(ge=0)
     end: float = Field(ge=0)
     word: str = Field(max_length=200)
-    probability: float = Field(ge=0, le=1)
+    probability: float | None = Field(default=None, ge=0, le=1)
 
 
 class Segment(Strict):

@@ -1,3 +1,4 @@
+import { TranscriptionDebug } from "./transcription-debug"
 import {
   createContext,
   useContext,
@@ -311,6 +312,7 @@ export function AccountControls() {
             <DialogTitle>Account</DialogTitle>
           </DialogHeader>
           <p>{session.user.email}</p>
+          {open && !!session.user.admin && <TranscriptionDebug adminId={session.user.id} />}
           {open && <MonthlyUsage />}
           <form
             className="account-form"

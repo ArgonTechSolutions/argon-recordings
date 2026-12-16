@@ -182,6 +182,54 @@ def test_actual_pull_protocol_publishes_video_without_audio_or_transcript(client
     assert client.get(f'/api/recordings/{rid}/transcript').json()['segments']==[]
 
 
+def test_device_transcript_is_saved_and_preparation_skips_server_transcription(client):
+    pid = project(client)
+    payload = {
+        'title': 'On-device transcript', 'filename': 'local.webm', 'language': 'es',
+        'transcription_provider': 'device', 'diarize': False,
+        'device_segments': [{
+            'start': 0, 'end': 1, 'text': 'Texto generado localmente.',
+            'words': [{'start': 0, 'end': .3, 'word': 'Texto'}],
+        }],
+    }
+    created = client.post(f'/api/projects/{pid}/recordings', json=payload)
+    assert created.status_code == 201, created.text
+    rid = created.json()['id']
+    transcript = client.get(f'/api/recordings/{rid}/transcript')
+    assert transcript.status_code == 200
+    assert transcript.json()['segments'][0]['words'][0]['word'] == 'Texto'
+    assert client.get('/api/search', params={'project_id': pid, 'q': 'localmente'}).json() == []
+    assert client.put(f'/api/recordings/{rid}/source', content=b'webm fixture').status_code == 200
+    claimed = client.post('/api/worker/tasks/claim', json={'live_preview': False}, headers=AUTH)
+    assert claimed.status_code == 200
+    job = claimed.json()
+    assert job['recording']['transcription_provider'] == 'device'
+    headers = dict(AUTH, **{'X-Lease-Id': job['lease_id']})
+    assert client.put(f'/api/worker/jobs/{job["job_id"]}/artifacts/audio.wav', content=wav(), headers=headers).status_code == 200
+    prepared = client.post(f'/api/worker/jobs/{job["job_id"]}/prepare', headers=headers, json={
+        'duration': 1, 'artifacts': [{'name': 'audio.wav', 'kind': 'audio', 'time': None}],
+        'chunks': [], 'has_video': False, 'has_audio': True,
+    })
+    assert prepared.status_code == 200, prepared.text
+    assert client.get(f'/api/recordings/{rid}').json()['status'] == 'ready'
+    assert len(client.get(f'/api/recordings/{rid}/transcript').json()['segments']) == 1
+    assert client.get('/api/search', params={'project_id': pid, 'q': 'localmente'}).json()[0]['recording_id'] == rid
+    assert client.post(f'/api/projects/{pid}/recordings', json={**payload, 'diarize': True}).status_code == 422
+    assert client.post(f'/api/projects/{pid}/recordings', json={**payload, 'device_segments': [
+        {'start': 2, 'end': 3, 'text': 'Later.'}, {'start': 1, 'end': 2, 'text': 'Earlier.'},
+    ]}).status_code == 422
+    assert client.post(f'/api/projects/{pid}/recordings', content=(
+        '{"title":"On-device transcript","filename":"local.webm",'
+        '"language":"es","transcription_provider":"device","diarize":false,'
+        '"device_segments":[{"start":0,"end":Infinity,"text":"Non-finite."}]}'
+    ), headers={'Content-Type':'application/json'}).status_code == 422
+    assert client.post(f'/api/projects/{pid}/recordings', json={**payload, 'device_segments': [
+        {'start': 0, 'end': 1, 'text': 'Out of order words.', 'words': [
+            {'start': .5, 'end': .7, 'word': 'second'}, {'start': .1, 'end': .3, 'word': 'first'},
+        ]},
+    ]}).status_code == 422
+
+
 def test_retry_preserves_source_and_fences_old_worker(client):
     rid = upload(client, project(client))
     old = claim(client)

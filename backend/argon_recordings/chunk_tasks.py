@@ -17,6 +17,7 @@ import httpx
 
 from .contracts import ArtifactInput, Completion, Failure, Heartbeat, Segment, Strict
 from .store import identity, lease_row
+from .live_preview import ClaimOptions, install as install_live_preview
 from .chunk_audio import reconcile, validate_words
 
 
@@ -335,6 +336,7 @@ def recover_openai_transcriptions(app):
 
 def install(app, store, worker_auth, receive, embeddings):
     logger = logging.getLogger(__name__)
+    claim_preview = install_live_preview(app, store, worker_auth)
 
     def core_seconds(recording):
         seconds = getattr(store(), 'chunk_seconds', 180)
@@ -389,7 +391,7 @@ def install(app, store, worker_auth, receive, embeddings):
         db.execute('UPDATE jobs SET stage=? WHERE id=?', (stage,row['job_id']))
 
     @app.post('/api/worker/tasks/claim', dependencies=[Depends(worker_auth)])
-    def claim(request: Request):
+    def claim(request: Request, options: ClaimOptions | None = None):
         worker = getattr(request.state, 'worker_id', None)
         with store().db() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -409,6 +411,8 @@ def install(app, store, worker_auth, receive, embeddings):
         job = store().claim(worker)
         if job:
             return {**job, 'kind': 'prepare', 'chunk_seconds': core_seconds(job['recording']), 'overlap_seconds': getattr(store(), 'overlap_seconds', 2)}
+        if options and options.live_preview:
+            return claim_preview(worker)
         return None
 
     @app.put('/api/worker/jobs/{jid}/chunks/{index}', dependencies=[Depends(worker_auth)])
@@ -480,7 +484,9 @@ def install(app, store, worker_auth, receive, embeddings):
             except (wave.Error, EOFError, ValueError) as exc:
                 raise HTTPException(422, 'Invalid retained audio format or duration') from exc
         cores = [c for c in body.chunks if not c.boundary]
-        if has_audio and (not cores or abs(cores[0].core_start) > .001 or abs(cores[-1].core_end-body.duration) > .001 or any(abs(a.core_end-b.core_start)>.001 for a,b in zip(cores,cores[1:]))):
+        if has_audio and transcription_provider == 'device' and body.chunks:
+            raise HTTPException(422, 'Device transcripts do not accept server transcription chunks')
+        if has_audio and transcription_provider != 'device' and (not cores or abs(cores[0].core_start) > .001 or abs(cores[-1].core_end-body.duration) > .001 or any(abs(a.core_end-b.core_start)>.001 for a,b in zip(cores,cores[1:]))):
             raise HTTPException(422, 'Chunk cores must cover the complete recording')
         if not has_audio and body.chunks:
             raise HTTPException(422, 'Video-only preparation cannot contain audio chunks')
@@ -495,7 +501,7 @@ def install(app, store, worker_auth, receive, embeddings):
         if transcription_provider == 'openai':
             if boundary or any(abs(c.start-c.core_start)>.001 or abs(c.end-c.core_end)>.001 for c in cores):
                 raise HTTPException(422, 'OpenAI chunk audio must contain only its owned core interval')
-        elif transcription_provider != 'openai' and (len(boundary) != len(cuts) or any(abs(c.core_start-max(0,cut-overlap))>.001 or abs(c.core_end-min(body.duration,cut+overlap))>.001 for c,cut in zip(boundary,cuts))):
+        elif transcription_provider not in {'openai', 'device'} and (len(boundary) != len(cuts) or any(abs(c.core_start-max(0,cut-overlap))>.001 or abs(c.core_end-min(body.duration,cut+overlap))>.001 for c,cut in zip(boundary,cuts))):
             raise HTTPException(422, 'Every cut requires a context retry')
         for index, chunk in enumerate(body.chunks):
             if not 0 <= chunk.start <= chunk.core_start < chunk.core_end <= chunk.end <= body.duration or chunk.end-chunk.start > 1900:
@@ -562,7 +568,7 @@ def install(app, store, worker_auth, receive, embeddings):
             if has_audio and transcription_provider == 'openai':
                 db.execute('INSERT OR IGNORE INTO api_transcription_runs(job_id,state,created) VALUES(? ,\'queued\',?)',
                            (jid,time.time()))
-            if not has_audio:
+            if not has_audio or transcription_provider == 'device':
                 app.state.finish_prepared(db,jid)
         if has_audio and transcription_provider == 'openai':
             background_tasks.add_task(run_openai_transcription, app, jid)
@@ -602,17 +608,25 @@ def install(app, store, worker_auth, receive, embeddings):
 
     def finish_prepared(db, jid):
         recording = db.execute('SELECT * FROM recordings WHERE id=(SELECT recording_id FROM jobs WHERE id=?)', (jid,)).fetchone()
-        if recording['has_audio'] == 0:
+        if recording['has_audio'] == 0 or recording['transcription_provider'] == 'device':
             preparation = db.execute('SELECT * FROM preparations WHERE job_id=?', (jid,)).fetchone()
             job = db.execute('SELECT * FROM jobs WHERE id=?', (jid,)).fetchone()
             artifacts = json.loads(preparation['artifacts'])
+            if recording['transcription_provider'] == 'device':
+                latest = db.execute('SELECT max(end) FROM segments WHERE recording_id=?', (job['recording_id'],)).fetchone()[0]
+                if latest is not None and latest > preparation['duration'] + .1:
+                    raise HTTPException(422, 'Device transcript exceeds recording duration')
+                for segment in db.execute('SELECT id,text FROM segments WHERE recording_id=?', (job['recording_id'],)):
+                    db.execute('INSERT INTO segment_search(text,segment_id,recording_id) VALUES(?,?,?)',
+                               (segment['text'], segment['id'], job['recording_id']))
             directory = store().root/'results'/jid/preparation['lease_id']
             for artifact in artifacts:
                 db.execute('INSERT INTO artifacts VALUES(?,?,?,?,?)',
                            (job['recording_id'],artifact['name'],artifact['time'],artifact['kind'],str(directory/artifact['name'])))
             digest = hashlib.sha256(json.dumps({'duration':preparation['duration'],'artifacts':artifacts},sort_keys=True).encode()).hexdigest()
             db.execute("UPDATE jobs SET state='completed',progress=1,stage='Ready',result_sha=? WHERE id=?", (digest,jid))
-            db.execute("UPDATE recordings SET status='ready',error=NULL WHERE id=?", (job['recording_id'],))
+            db.execute("UPDATE recordings SET status='ready',error=NULL,duration=?,has_video=?,has_audio=? WHERE id=?",
+                       (preparation['duration'], preparation['has_video'], int(recording['has_audio'] == 1), job['recording_id']))
             return job['recording_id']
         counts = db.execute("SELECT count(*),sum(state='completed') FROM chunks WHERE job_id=?", (jid,)).fetchone()
         if not counts[0] or counts[0] != counts[1]:

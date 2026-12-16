@@ -1,11 +1,14 @@
+import { useAccountSession } from "@/components/accounts"
+import { transcribeOnDevice } from "@/lib/device-transcript"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
+  Square,
   ArrowRight,
   AudioLines,
   FileVideo,
   Mic,
-  Pause,
+  Circle,
   Upload,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -18,6 +21,10 @@ import {
 import { Input } from "@/components/ui/input"
 import { ValueSelect } from "@/components/value-select"
 import { MeetingCapture } from "@/components/meeting-capture"
+import { CapturePage } from "@/components/capture-page"
+import { LiveTranscript } from "@/components/live-transcript"
+import "@/components/live-capture.css"
+import "@/components/audio-test.css"
 import {
   preview,
   request,
@@ -30,6 +37,22 @@ const size = (bytes: number) =>
   bytes < 1024 ** 2
     ? `${Math.round(bytes / 1024)} KB`
     : `${(bytes / 1024 ** 2).toFixed(1)} MB`
+
+const signalMessage = (
+  source: "microphone" | "shared",
+  signal: "missing" | "idle" | "listening" | "signal" | "silent" | "muted"
+) => {
+  if (signal === "signal") return "Sound detected"
+  if (signal === "listening") return "Waiting for sound…"
+  if (signal === "muted") return "Microphone muted"
+  if (signal === "missing")
+    return "No shared audio. Stop the test and share a tab with audio enabled."
+  if (signal === "silent")
+    return source === "shared"
+      ? "No shared sound for 5s. Check the tab if others are speaking."
+      : "No mic signal. Check the selected input or speak closer."
+  return ""
+}
 
 export function UploadDialog({
   open,
@@ -51,17 +74,38 @@ export function UploadDialog({
   onComplete: (recording: Recording) => void
 }) {
   const cache = useQueryClient()
+  const user = useAccountSession()?.user
+  const debugId = user?.admin ? user.id : undefined
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState("")
   const [language, setLanguage] = useState("auto")
   const [urgent, setUrgent] = useState(false)
-  const [captureMode, setCaptureMode] = useState(source === "file" ? "file" : "microphone")
+  const [captureMode, setCaptureMode] = useState(
+    source === "file" ? "file" : ""
+  )
+  const [deviceStatus, setDeviceStatus] = useState("")
   const [transcriptionProvider, setTranscriptionProvider] = useState("local")
   const [diarize, setDiarize] = useState(false)
+  const [shareAudio, setShareAudio] = useState(true)
   const [addMicrophone, setAddMicrophone] = useState(true)
   const [recording, setRecording] = useState(false)
   const [captureHasAudio, setCaptureHasAudio] = useState<boolean | null>(null)
   const [capturePending, setCapturePending] = useState(false)
+  const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([])
+  const [audioDeviceId, setAudioDeviceId] = useState("__default__")
+  const [microphoneMuted, setMicrophoneMuted] = useState(false)
+  const [microphoneAvailable, setMicrophoneAvailable] = useState(false)
+  const [audioTestActive, setAudioTestActive] = useState(false)
+  const [microphoneSignal, setMicrophoneSignal] = useState<
+    "idle" | "listening" | "signal" | "silent" | "muted"
+  >("idle")
+  const [sharedSignal, setSharedSignal] = useState<
+    "missing" | "idle" | "listening" | "signal" | "silent"
+  >("idle")
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
+  const [transcriptStream, setTranscriptStream] = useState<MediaStream | null>(
+    null
+  )
   const [captureError, setCaptureError] = useState<string | null>(null)
   const [captureMessage, setCaptureMessage] = useState<string | null>(null)
   const [uploadDraftActive, setUploadDraftActive] = useState(false)
@@ -72,6 +116,13 @@ export function UploadDialog({
   const mediaStream = useRef<MediaStream | null>(null)
   const microphoneStream = useRef<MediaStream | null>(null)
   const recordingStream = useRef<MediaStream | null>(null)
+  const sharedLevel = useRef<HTMLMeterElement>(null)
+  const microphoneLevel = useRef<HTMLMeterElement>(null)
+  const levelTimer = useRef<number | undefined>(undefined)
+  const microphoneLevelTimer = useRef<number | undefined>(undefined)
+  const recordingTimer = useRef<number | undefined>(undefined)
+  const recordingStartedAt = useRef<number | null>(null)
+  const leavingCapture = useRef(false)
   const captureAudioContext = useRef<AudioContext | null>(null)
   const captureStartPending = useRef(false)
   const captureRequestToken = useRef(0)
@@ -96,21 +147,137 @@ export function UploadDialog({
     setUploadDraftActive(false)
   }, [])
 
-  const releaseCapture = () => {
+  const refreshAudioInputs = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices()
+      setAudioInputs(
+        devices.filter(
+          (device) => device.kind === "audioinput" && device.deviceId
+        )
+      )
+    } catch {
+      setAudioInputs([])
+    }
+  }, [])
+
+  const clearAudioMonitors = useCallback(() => {
+    window.clearInterval(levelTimer.current)
+    window.clearInterval(microphoneLevelTimer.current)
+    levelTimer.current = undefined
+    microphoneLevelTimer.current = undefined
+    if (sharedLevel.current) sharedLevel.current.value = 0
+    if (microphoneLevel.current) microphoneLevel.current.value = 0
+  }, [])
+
+  const monitorAudio = async (
+    stream: MediaStream,
+    kind: "microphone" | "shared"
+  ) => {
+    const track = stream
+      .getAudioTracks()
+      .find((item) => item.readyState === "live")
+    const setSignal =
+      kind === "microphone" ? setMicrophoneSignal : setSharedSignal
+    const meter = kind === "microphone" ? microphoneLevel : sharedLevel
+    if (!track) {
+      setSignal("silent")
+      return
+    }
+    const context = captureAudioContext.current ?? new AudioContext()
+    captureAudioContext.current = context
+    await context.resume()
+    if (context !== captureAudioContext.current) return
+    const analyser = context.createAnalyser()
+    analyser.fftSize = 2048
+    context.createMediaStreamSource(stream).connect(analyser)
+    const samples = new Float32Array(analyser.fftSize)
+    const startedAt = Date.now()
+    let lastSignalAt = 0
+    setSignal("listening")
+    const timer = window.setInterval(() => {
+      analyser.getFloatTimeDomainData(samples)
+      let sum = 0
+      for (const sample of samples) sum += sample * sample
+      const rms = Math.sqrt(sum / samples.length)
+      if (meter.current) meter.current.value = Math.min(1, rms * 16)
+      const now = Date.now()
+      if (kind === "microphone" && (!track.enabled || track.muted)) {
+        setMicrophoneSignal("muted")
+        if (meter.current) meter.current.value = 0
+        return
+      }
+      if (kind === "shared" && track.muted) {
+        setSignal("silent")
+        if (meter.current) meter.current.value = 0
+        return
+      }
+      if (rms >= 0.006) {
+        lastSignalAt = now
+        setSignal("signal")
+      } else if (now - (lastSignalAt || startedAt) >= 5000) {
+        setSignal("silent")
+      }
+    }, 150)
+    if (kind === "microphone") microphoneLevelTimer.current = timer
+    else levelTimer.current = timer
+  }
+
+  const revealMicrophones = async () => {
+    if (capturePending) return
+    const token = ++captureRequestToken.current
+    setCapturePending(true)
+    setCaptureError(null)
+    try {
+      const input = microphoneStream.current
+        ?.getAudioTracks()
+        .some((track) => track.readyState === "live")
+        ? microphoneStream.current
+        : await navigator.mediaDevices.getUserMedia({
+            audio:
+              audioDeviceId !== "__default__"
+                ? { deviceId: { exact: audioDeviceId } }
+                : true,
+          })
+      if (token !== captureRequestToken.current || !open) {
+        input.getTracks().forEach((track) => track.stop())
+        return
+      }
+      await refreshAudioInputs()
+      if (input !== microphoneStream.current) {
+        input.getTracks().forEach((track) => track.stop())
+      }
+    } catch {
+      setCaptureError("Allow microphone access to list your devices.")
+    } finally {
+      setCapturePending(false)
+    }
+  }
+
+  const releaseCapture = useCallback(() => {
     recordingStream.current
       ?.getTracks()
       .filter((track) => !mediaStream.current?.getTracks().includes(track))
       .forEach((track) => track.stop())
     mediaStream.current?.getTracks().forEach((track) => track.stop())
     microphoneStream.current?.getTracks().forEach((track) => track.stop())
+    clearAudioMonitors()
+    window.clearInterval(recordingTimer.current)
     if (captureAudioContext.current) void captureAudioContext.current.close()
     mediaStream.current = null
     microphoneStream.current = null
     recordingStream.current = null
     captureAudioContext.current = null
+    recordingStartedAt.current = null
+    setTranscriptStream(null)
+    setMicrophoneMuted(false)
+    setMicrophoneAvailable(false)
+    setAudioTestActive(false)
+    setMicrophoneSignal("idle")
+    setSharedSignal("idle")
     if (capturePreview.current) capturePreview.current.srcObject = null
     setRecording(false)
-  }
+  }, [clearAudioMonitors])
 
   const stopCapture = () => {
     if (mediaRecorder.current?.state === "recording") {
@@ -127,14 +294,26 @@ export function UploadDialog({
     }
   }, [recording, captureMode])
 
+  useEffect(() => {
+    if (source !== "live" || !open || !navigator.mediaDevices?.enumerateDevices)
+      return
+    const refresh = () => void refreshAudioInputs()
+    refresh()
+    navigator.mediaDevices.addEventListener?.("devicechange", refresh)
+    return () =>
+      navigator.mediaDevices.removeEventListener?.("devicechange", refresh)
+  }, [source, open, refreshAudioInputs])
+
   useEffect(
     () => () => {
+      captureRequestToken.current++
+      abort.current?.abort()
       if (mediaRecorder.current?.state === "recording")
         mediaRecorder.current.stop()
       releaseCapture()
       if (previewUrl.current) URL.revokeObjectURL(previewUrl.current)
     },
-    []
+    [releaseCapture]
   )
   const mutation = useMutation({
     mutationFn: async () => {
@@ -147,17 +326,35 @@ export function UploadDialog({
       setPercent(0)
       if (!draft.current || draft.current.projectId !== project.id) {
         const uploadProjectId = project.id
+        const signal = abort.current.signal
+        let deviceSegments
+        if (transcriptionProvider === "device") {
+          setDeviceStatus("Reading audio on this device…")
+          try {
+            deviceSegments = await transcribeOnDevice(
+              file,
+              language,
+              signal,
+              setDeviceStatus,
+              debugId
+            )
+            signal.throwIfAborted()
+          } finally {
+            setDeviceStatus("")
+          }
+        }
         const r = await request<Recording>(
           `/api/projects/${uploadProjectId}/recordings`,
           {
             method: "POST",
-            signal: abort.current.signal,
+            signal,
             body: JSON.stringify({
               title,
               filename: file.name,
               language,
               priority: urgent ? "urgent" : "normal",
               transcription_provider: transcriptionProvider,
+              device_segments: deviceSegments,
               diarize,
             }),
           }
@@ -188,7 +385,8 @@ export function UploadDialog({
       clearUploadDraft()
       setSelectedFile(null)
       setTitle("")
-      setCaptureMode(source === "file" ? "file" : "microphone")
+      setShareAudio(true)
+      setCaptureMode(source === "file" ? "file" : "")
       setCaptureHasAudio(null)
       setTranscriptionProvider("local")
       setDiarize(false)
@@ -198,6 +396,74 @@ export function UploadDialog({
     },
   })
   const resetMutation = mutation.reset
+  const mutationPending = mutation.isPending
+
+  useEffect(() => {
+    if (source !== "live" || !open) return
+    const warnBeforeLeaving = (event: BeforeUnloadEvent) => {
+      if (
+        !recording &&
+        !capturePending &&
+        !file &&
+        !uploadDraftActive &&
+        !mutationPending
+      )
+        return
+      event.preventDefault()
+      event.returnValue = ""
+    }
+    window.addEventListener("beforeunload", warnBeforeLeaving)
+    return () => window.removeEventListener("beforeunload", warnBeforeLeaving)
+  }, [
+    source,
+    open,
+    recording,
+    capturePending,
+    file,
+    uploadDraftActive,
+    mutationPending,
+  ])
+
+  const toggleMicrophone = () => {
+    const microphone = microphoneStream.current
+    const tracks =
+      microphone
+        ?.getAudioTracks()
+        .filter((track) => track.readyState === "live") ?? []
+    if (!tracks.length) return
+    const enable = !tracks[0].enabled
+    tracks.forEach((track) => {
+      track.enabled = enable
+    })
+    setMicrophoneMuted(!enable)
+    setMicrophoneSignal(enable ? "listening" : "muted")
+  }
+
+  const requestLeave = () => {
+    const hasUnsavedWork =
+      recording ||
+      capturePending ||
+      Boolean(file) ||
+      uploadDraftActive ||
+      mutation.isPending
+    if (
+      hasUnsavedWork &&
+      !window.confirm(
+        "Leave this recording page? The current recording or unsaved take will be discarded."
+      )
+    )
+      return
+    if (mutation.isPending) abort.current?.abort()
+    captureRequestToken.current++
+    if (recording) {
+      leavingCapture.current = true
+      discardCapture.current = true
+      stopCapture()
+    } else {
+      releaseCapture()
+    }
+    onOpenChange(false)
+  }
 
   useEffect(() => {
     if (projectIdRef.current === project.id) return
@@ -207,7 +473,7 @@ export function UploadDialog({
     clearUploadDraft()
     setSelectedFile(null)
     setTitle("")
-    setCaptureMode(source === "file" ? "file" : "microphone")
+    setCaptureMode(source === "file" ? "file" : "")
     setCaptureHasAudio(null)
     setCaptureError(
       "The project changed. Start a new recording in the selected project."
@@ -221,7 +487,14 @@ export function UploadDialog({
       if (!mediaRecorder.current) discardCapture.current = false
     }
     resetMutation()
-  }, [project.id, source, resetMutation, clearUploadDraft, setSelectedFile])
+  }, [
+    project.id,
+    source,
+    resetMutation,
+    clearUploadDraft,
+    setSelectedFile,
+    releaseCapture,
+  ])
   const selectFile = (chosen: File | null) => {
     captureRequestToken.current++
     if (recording) stopCapture()
@@ -232,6 +505,126 @@ export function UploadDialog({
     setCaptureMessage(null)
     clearUploadDraft()
     mutation.reset()
+  }
+
+  const stopAudioTest = () => {
+    if (recording) return
+    captureRequestToken.current++
+    releaseCapture()
+    setCapturePending(false)
+    setCaptureMessage(null)
+  }
+
+  const displayOptions = {
+    video: true,
+    audio: shareAudio,
+    systemAudio: shareAudio ? "include" : "exclude",
+    windowAudio: shareAudio ? "window" : "exclude",
+    selfBrowserSurface: "exclude",
+  }
+
+  const testAudio = async () => {
+    if (capturePending || recording) return
+    if (!window.isSecureContext) {
+      setCaptureError("Audio tests require HTTPS or localhost.")
+      return
+    }
+    const needsMicrophone =
+      captureMode === "microphone" ||
+      captureMode === "camera" ||
+      (captureMode === "screen" && addMicrophone)
+    const needsSharedAudio = captureMode === "screen" && shareAudio
+    if (!needsMicrophone && !needsSharedAudio) return
+    if (needsMicrophone && !navigator.mediaDevices?.getUserMedia) {
+      setCaptureError("Audio input is not supported in this browser.")
+      return
+    }
+    clearAudioMonitors()
+    if (captureAudioContext.current) {
+      void captureAudioContext.current.close().catch(() => undefined)
+      captureAudioContext.current = null
+    }
+    setAudioTestActive(false)
+    setMicrophoneSignal("idle")
+    setSharedSignal("idle")
+    setCaptureError(null)
+    setCaptureMessage(null)
+    setCapturePending(true)
+    const requestToken = ++captureRequestToken.current
+    const requestIsCurrent = () =>
+      requestToken === captureRequestToken.current && open
+    const microphoneConstraint: MediaTrackConstraints =
+      audioDeviceId !== "__default__"
+        ? { deviceId: { exact: audioDeviceId } }
+        : {}
+    try {
+      if (needsSharedAudio) {
+        if (!navigator.mediaDevices.getDisplayMedia) {
+          setCaptureError(
+            "Screen audio testing is not supported in this browser."
+          )
+          return
+        }
+        const preparedScreen = mediaStream.current
+          ?.getVideoTracks()
+          .some((track) => track.readyState === "live")
+          ? mediaStream.current
+          : null
+        const screen =
+          preparedScreen ??
+          (await navigator.mediaDevices.getDisplayMedia(displayOptions))
+        mediaStream.current = screen
+        if (!requestIsCurrent()) {
+          releaseCapture()
+          return
+        }
+        const shared = screen.getAudioTracks()[0]
+        if (shared?.readyState === "live" && shared.enabled) {
+          await monitorAudio(new MediaStream([shared]), "shared")
+          if (!requestIsCurrent()) return
+        } else {
+          setSharedSignal("missing")
+        }
+      }
+      if (needsMicrophone) {
+        const microphone = microphoneStream.current
+          ?.getAudioTracks()
+          .some((track) => track.readyState === "live")
+          ? microphoneStream.current
+          : await navigator.mediaDevices.getUserMedia({
+              audio: microphoneConstraint,
+            })
+        microphoneStream.current = microphone
+        if (!requestIsCurrent()) {
+          releaseCapture()
+          return
+        }
+        await monitorAudio(microphone, "microphone")
+      } else {
+        setMicrophoneSignal("idle")
+      }
+      if (!needsSharedAudio) {
+        setSharedSignal("idle")
+      }
+      if (!requestIsCurrent()) {
+        releaseCapture()
+        return
+      }
+      setAudioTestActive(true)
+      void refreshAudioInputs()
+    } catch (error) {
+      releaseCapture()
+      if (requestIsCurrent())
+        setCaptureError(
+          error instanceof DOMException && error.name === "NotAllowedError"
+            ? "Permission was denied. Allow the selected audio source and try again."
+            : error instanceof Error
+              ? error.message
+              : "Could not test audio. Check your browser permissions and try again."
+        )
+    } finally {
+      setCapturePending(false)
+    }
   }
 
   const startCapture = async () => {
@@ -262,6 +655,19 @@ export function UploadDialog({
     const requestToken = ++captureRequestToken.current
     const requestIsCurrent = () =>
       requestToken === captureRequestToken.current && open
+    const microphoneConstraint: MediaTrackConstraints =
+      audioDeviceId !== "__default__"
+        ? { deviceId: { exact: audioDeviceId } }
+        : {}
+
+    clearAudioMonitors()
+    if (captureAudioContext.current) {
+      void captureAudioContext.current.close().catch(() => undefined)
+      captureAudioContext.current = null
+    }
+    setAudioTestActive(false)
+    setMicrophoneSignal("idle")
+    setSharedSignal("idle")
 
     try {
       let stream: MediaStream
@@ -270,28 +676,55 @@ export function UploadDialog({
           setCaptureError("Screen capture is not supported in this browser.")
           return
         }
-        stream = await navigator.mediaDevices.getDisplayMedia({
+        const prepared = mediaStream.current
+          ?.getVideoTracks()
+          .some((track) => track.readyState === "live")
+          ? mediaStream.current
+          : null
+        stream =
+          prepared ??
+          (await navigator.mediaDevices.getDisplayMedia(displayOptions))
+        mediaStream.current = stream
+        if (!requestIsCurrent()) {
+          releaseCapture()
+          return
+        }
+        const shared = stream.getAudioTracks()[0]
+        if (
+          shareAudio &&
+          (!shared || shared.readyState !== "live" || !shared.enabled)
+        ) {
+          releaseCapture()
+          setCaptureError(
+            "Recording did not start. No shared audio was provided. Choose the meeting tab and turn on audio in the sharing prompt. If that option is missing, try Chrome or Edge, or turn off shared audio."
+          )
+          return
+        }
+        if (!shareAudio) {
+          setCaptureMessage(
+            addMicrophone
+              ? "Only your microphone will be recorded."
+              : "Screen only. This recording will have no sound."
+          )
+        }
+      } else if (captureMode === "camera") {
+        stream = await navigator.mediaDevices.getUserMedia({
           video: true,
-          audio: true,
+          audio: false,
         })
         mediaStream.current = stream
         if (!requestIsCurrent()) {
           releaseCapture()
           return
         }
-        if (stream.getAudioTracks().length === 0) {
-          setCaptureMessage(
-            addMicrophone
-              ? "This browser or shared screen did not provide system audio. Microphone audio will be recorded instead."
-              : "No audio will be recorded. This video can be saved, but it will not produce a transcript."
-          )
-        }
-      } else if (captureMode === "camera") {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: true,
-          audio: true,
-        })
-        mediaStream.current = stream
+        const preparedMicrophone = microphoneStream.current
+          ?.getAudioTracks()
+          .some((track) => track.readyState === "live")
+          ? microphoneStream.current
+          : await navigator.mediaDevices.getUserMedia({
+              audio: microphoneConstraint,
+            })
+        microphoneStream.current = preparedMicrophone
         if (!requestIsCurrent()) {
           releaseCapture()
           return
@@ -307,7 +740,15 @@ export function UploadDialog({
           return
         }
       } else {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+        const preparedMicrophone = microphoneStream.current
+          ?.getAudioTracks()
+          .some((track) => track.readyState === "live")
+          ? microphoneStream.current
+          : await navigator.mediaDevices.getUserMedia({
+              audio: microphoneConstraint,
+            })
+        stream = preparedMicrophone
+        microphoneStream.current = stream
         mediaStream.current = stream
         if (!requestIsCurrent()) {
           releaseCapture()
@@ -316,9 +757,13 @@ export function UploadDialog({
       }
 
       if (captureMode === "screen" && addMicrophone) {
-        const microphone = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-        })
+        const microphone = microphoneStream.current
+          ?.getAudioTracks()
+          .some((track) => track.readyState === "live")
+          ? microphoneStream.current
+          : await navigator.mediaDevices.getUserMedia({
+              audio: microphoneConstraint,
+            })
         microphoneStream.current = microphone
         if (!requestIsCurrent()) {
           releaseCapture()
@@ -328,45 +773,108 @@ export function UploadDialog({
       if (
         captureMode !== "screen" &&
         captureMode !== "camera-only" &&
-        stream.getAudioTracks().length === 0
+        (captureMode === "camera"
+          ? !microphoneStream.current
+              ?.getAudioTracks()
+              .some((track) => track.readyState === "live")
+          : stream.getAudioTracks().length === 0)
       ) {
-        stream.getTracks().forEach((track) => track.stop())
+        releaseCapture()
         setCaptureError(
           "No microphone audio track is available. Check the browser permission and try again."
         )
         return
       }
 
+      if (
+        captureMode === "screen" &&
+        !stream.getVideoTracks().some((track) => track.readyState === "live")
+      ) {
+        releaseCapture()
+        setCaptureError(
+          "Screen sharing ended before recording started. Choose the screen again."
+        )
+        return
+      }
+      if (
+        (captureMode === "screen" || captureMode === "camera") &&
+        addMicrophone &&
+        !microphoneStream.current
+          ?.getAudioTracks()
+          .some((track) => track.readyState === "live")
+      ) {
+        releaseCapture()
+        setCaptureError(
+          "Microphone unavailable. Check permissions or turn off the microphone."
+        )
+        return
+      }
       let recorderStream = stream
-      if (captureMode === "screen" && microphoneStream.current) {
-        const screenAudioTracks = stream.getAudioTracks()
-        const microphoneAudioTracks = microphoneStream.current.getAudioTracks()
-        if (screenAudioTracks.length > 0 && microphoneAudioTracks.length > 0) {
-          const context = new AudioContext()
+      if (captureMode === "screen") {
+        const shared = stream.getAudioTracks()[0]
+        const microphone = microphoneStream.current
+        if (shareAudio) {
+          const context = captureAudioContext.current ?? new AudioContext()
           captureAudioContext.current = context
           await context.resume()
           if (!requestIsCurrent()) {
             releaseCapture()
             return
           }
-          const mixedAudio = context.createMediaStreamDestination()
-          context.createMediaStreamSource(stream).connect(mixedAudio)
-          context
-            .createMediaStreamSource(microphoneStream.current)
-            .connect(mixedAudio)
-          recorderStream = new MediaStream([
-            ...stream.getVideoTracks(),
-            ...mixedAudio.stream.getAudioTracks(),
-          ])
+          if (shared.readyState !== "live" || context.state !== "running") {
+            releaseCapture()
+            setCaptureError(
+              "Shared audio is unavailable. Please share the meeting tab again."
+            )
+            return
+          }
+          const source = context.createMediaStreamSource(stream)
+          if (microphone) {
+            const mix = context.createMediaStreamDestination()
+            source.connect(mix)
+            context.createMediaStreamSource(microphone).connect(mix)
+            recorderStream = new MediaStream([
+              ...stream.getVideoTracks(),
+              ...mix.stream.getAudioTracks(),
+            ])
+          }
         } else {
           recorderStream = new MediaStream([
             ...stream.getVideoTracks(),
-            ...(screenAudioTracks.length > 0
-              ? screenAudioTracks
-              : microphoneAudioTracks),
+            ...(microphone?.getAudioTracks() ?? []),
           ])
         }
+      } else if (captureMode === "camera") {
+        recorderStream = new MediaStream([
+          ...stream.getVideoTracks(),
+          ...(microphoneStream.current?.getAudioTracks() ?? []),
+        ])
       }
+      const microphoneMeterStream = microphoneStream.current
+      const microphoneTrack = microphoneMeterStream?.getAudioTracks()[0]
+      if (microphoneMeterStream && microphoneTrack) {
+        setMicrophoneAvailable(true)
+        microphoneTrack.addEventListener(
+          "ended",
+          () => {
+            if (!requestIsCurrent()) return
+            setMicrophoneAvailable(false)
+            setCaptureError(
+              "Microphone disconnected. Check your device before recording again."
+            )
+          },
+          { once: true }
+        )
+        await monitorAudio(microphoneMeterStream, "microphone")
+        if (!requestIsCurrent()) {
+          releaseCapture()
+          return
+        }
+      }
+      if (captureMode === "screen" && shareAudio)
+        await monitorAudio(stream, "shared")
+      if (!requestIsCurrent()) return
+      setAudioTestActive(false)
 
       const preferredMime = (
         captureMode === "microphone"
@@ -394,7 +902,12 @@ export function UploadDialog({
       }
       setSelectedFile(null)
       setTitle("")
+      setMicrophoneMuted(false)
       setRecording(true)
+      setTranscriptStream(
+        recorderStream.getAudioTracks().length ? recorderStream : null
+      )
+      void refreshAudioInputs()
       recorder.ondataavailable = (event) => {
         if (event.data.size === 0) return
         const nextBytes = captureBytes.current + event.data.size
@@ -416,12 +929,25 @@ export function UploadDialog({
         releaseCapture()
       }
       recorder.onstop = () => {
+        if (recordingStartedAt.current !== null)
+          setElapsedSeconds(
+            Math.floor((Date.now() - recordingStartedAt.current) / 1000)
+          )
+        const defaultTitle = new Date().toLocaleString(undefined, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        })
         const mimeType = recorder.mimeType || "audio/webm"
         const extension = mimeType.includes("mp4") ? "mp4" : "webm"
         const blob = new Blob(captureParts.current, { type: mimeType })
         captureParts.current = []
         captureBytes.current = 0
         releaseCapture()
+        if (leavingCapture.current) {
+          leavingCapture.current = false
+          discardCapture.current = false
+          return
+        }
         if (discardCapture.current) {
           discardCapture.current = false
           captureParts.current = []
@@ -440,7 +966,7 @@ export function UploadDialog({
               { type: mimeType }
             )
             setSelectedFile(capturedFile)
-            setTitle(capturedFile.name.replace(/\.[^.]+$/, ""))
+            setTitle("Recording · " + defaultTitle)
             setCaptureMessage(
               `The partial take is ready to review and upload (${size(blob.size)}).`
             )
@@ -467,8 +993,8 @@ export function UploadDialog({
           }
         )
         setSelectedFile(capturedFile)
-        setTitle(capturedFile.name.replace(/\.[^.]+$/, ""))
-        setCaptureMessage("Recording ready to review.")
+        setTitle("Recording · " + defaultTitle)
+        setCaptureMessage(null)
         clearUploadDraft()
         mutation.reset()
       }
@@ -481,7 +1007,28 @@ export function UploadDialog({
           { once: true }
         )
       })
+      if (captureMode === "screen" && shareAudio) {
+        stream.getAudioTracks()[0].addEventListener(
+          "ended",
+          () => {
+            if (recorder.state !== "recording") return
+            setCaptureError(
+              "Shared audio ended. Recording stopped to preserve the captured portion."
+            )
+            recorder.stop()
+          },
+          { once: true }
+        )
+      }
       recorder.start(250)
+      recordingStartedAt.current = Date.now()
+      setElapsedSeconds(0)
+      recordingTimer.current = window.setInterval(() => {
+        if (recordingStartedAt.current !== null)
+          setElapsedSeconds(
+            Math.floor((Date.now() - recordingStartedAt.current) / 1000)
+          )
+      }, 1000)
     } catch (error) {
       releaseCapture()
       if (requestIsCurrent())
@@ -497,61 +1044,134 @@ export function UploadDialog({
       setCapturePending(false)
     }
   }
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!mutation.isPending) {
-          if (!value) captureRequestToken.current++
-          if (!value && recording) stopCapture()
-          onOpenChange(value)
-        }
+  const setup = source === "live" && !file && !recording
+  const audioEnabled =
+    captureMode !== "camera-only" &&
+    (captureMode !== "screen" || shareAudio || addMicrophone)
+  const chooseSource = (value: string) => {
+    captureRequestToken.current++
+    releaseCapture()
+    setShareAudio(true)
+    setAddMicrophone(true)
+    setCaptureMode(value)
+    setTranscriptionProvider("local")
+    setDiarize(false)
+    setElapsedSeconds(0)
+    selectFile(null)
+  }
+  const formContent = (
+    <form
+      className={source === "live" ? "live-capture-form" : "dialog-form"}
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (captureMode !== "meet" && file && !mutation.isPending)
+          mutation.mutate()
       }}
     >
-      <DialogContent aria-describedby={undefined} className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{source === "file" ? "Upload a recording" : "Record live"}</DialogTitle>
-        </DialogHeader>
-        <form
-          className="dialog-form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (captureMode !== "meet") mutation.mutate()
+      {setup && (captureMode === "camera" || captureMode === "camera-only") && (
+        <label className="priority-option">
+          <input
+            type="checkbox"
+            checked={captureMode === "camera"}
+            disabled={capturePending}
+            onChange={(e) => {
+              stopAudioTest()
+              setCaptureMode(e.target.checked ? "camera" : "camera-only")
+            }}
+          />
+          Include my microphone
+        </label>
+      )}
+      {captureMode === "screen" && setup && (
+        <label className="priority-option capture-microphone-option">
+          <input
+            type="checkbox"
+            checked={shareAudio}
+            disabled={capturePending}
+            onChange={(event) => {
+              stopAudioTest()
+              setShareAudio(event.target.checked)
+              setCaptureError(null)
+            }}
+          />
+          <span>
+            Include shared audio
+            <small>
+              {shareAudio
+                ? "Choose the meeting tab and enable audio in the sharing prompt."
+                : "Other participants will not be recorded."}
+            </small>
+          </span>
+        </label>
+      )}
+      {captureMode === "screen" && setup && (
+        <label className="priority-option capture-microphone-option">
+          <input
+            type="checkbox"
+            disabled={capturePending}
+            checked={addMicrophone}
+            onChange={(event) => {
+              stopAudioTest()
+              setAddMicrophone(event.target.checked)
+            }}
+          />
+          <span>Include my microphone</span>
+        </label>
+      )}
+      {setup &&
+        captureMode !== "camera-only" &&
+        captureMode !== "meet" &&
+        (captureMode !== "screen" || addMicrophone) && (
+          <div className="upload-input-mode">
+            <label>Microphone</label>
+            {audioInputs.length > 0 ? (
+              <>
+                <ValueSelect
+                  label="Microphone input"
+                  value={audioDeviceId}
+                  disabled={recording || capturePending || mutation.isPending}
+                  onChange={(value) => {
+                    stopAudioTest()
+                    setAudioDeviceId(value)
+                  }}
+                  className="w-full"
+                  items={[
+                    { value: "__default__", label: "Default microphone" },
+                    ...audioInputs.map((device, index) => ({
+                      value: device.deviceId,
+                      label: device.label || `Microphone ${index + 1}`,
+                    })),
+                  ]}
+                />
+              </>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={capturePending}
+                onClick={() => void revealMicrophones()}
+              >
+                <Mic size={15} /> Enable microphone selection
+              </Button>
+            )}
+          </div>
+        )}
+      {captureMode === "meet" ? (
+        <MeetingCapture
+          key={project.id}
+          project={project}
+          apiAvailable={transcriptionApiAvailable}
+          diarizationAvailable={diarizationAvailable}
+          openRecording={onComplete}
+          recordTab={() => {
+            stopAudioTest()
+            setCaptureMode("screen")
+            setAddMicrophone(true)
+            setShareAudio(true)
           }}
-        >
-          {source === "live" && (
-            <label className="upload-input-mode">
-              Live recording
-              <ValueSelect
-                label="Live recording type"
-                value={captureMode}
-                disabled={mutation.isPending || recording}
-                onChange={(value) => {
-                  captureRequestToken.current++
-                  setCaptureMode(value)
-                  setCaptureError(null)
-                  setCaptureMessage(null)
-                  setSelectedFile(null)
-                  setCaptureHasAudio(null)
-                  setTitle("")
-                  clearUploadDraft()
-                }}
-                className="w-full"
-                items={[
-                  { value: "microphone", label: "Microphone" },
-                  { value: "camera", label: "Camera and microphone" },
-                  { value: "camera-only", label: "Camera only" },
-                  { value: "screen", label: "Screen" },
-                  { value: "meet", label: "Invite to Google Meet" },
-                ]}
-              />
-            </label>
-          )}
-          {captureMode === "meet" ? (
-            <MeetingCapture key={project.id} project={project} apiAvailable={transcriptionApiAvailable}
-              diarizationAvailable={diarizationAvailable} openRecording={onComplete}
-              recordTab={() => {setCaptureMode("screen"); setAddMicrophone(true)}} />
-          ) : (<>
+        />
+      ) : (
+        <>
           {captureMode === "file" ? (
             <label
               className={`file-drop ${file ? "has-file" : ""}`}
@@ -589,7 +1209,27 @@ export function UploadDialog({
               </span>
             </label>
           ) : (
-            <div className="capture-panel">
+            <div
+              className={recording ? "capture-panel" : "capture-preparation"}
+            >
+              {!setup && (
+                <div className="live-capture-status">
+                  <span
+                    className={
+                      recording
+                        ? "live-capture-indicator is-recording"
+                        : "live-capture-indicator"
+                    }
+                  />
+                  <strong>
+                    {recording ? "Recording" : file && size(file.size)}
+                  </strong>
+                  <time aria-label="Recording duration">
+                    {String(Math.floor(elapsedSeconds / 60)).padStart(2, "0")}:
+                    {String(elapsedSeconds % 60).padStart(2, "0")}
+                  </time>
+                </div>
+              )}
               {recording && captureMode !== "microphone" && (
                 <video
                   ref={capturePreview}
@@ -599,56 +1239,143 @@ export function UploadDialog({
                   playsInline
                 />
               )}
-              {recording && captureMode === "microphone" && (
-                <div className="capture-audio-status">
-                  <Mic size={17} /> Microphone is recording
-                </div>
-              )}
-              {captureMode === "screen" && !recording && (
-                <label className="priority-option capture-microphone-option">
-                  <input
-                    type="checkbox"
-                    checked={addMicrophone}
-                    onChange={(event) => setAddMicrophone(event.target.checked)}
+              {captureMode === "screen" && recording && shareAudio && (
+                <label className="shared-audio-level">
+                  Shared audio
+                  <meter
+                    ref={sharedLevel}
+                    min={0}
+                    max={1}
+                    value={0}
+                    aria-label="Shared audio level"
                   />
-                  <span>
-                    Include my microphone
-                    <small>
-                      System audio depends on the browser and screen you share.
-                    </small>
-                  </span>
+                  <small>{signalMessage("shared", sharedSignal)}</small>
                 </label>
               )}
-              {!recording && !file && (
-                <span>
-                  {captureMode === "camera-only"
-                    ? "The camera will record without audio."
-                    : capturePending
-                      ? "Waiting for device permission…"
-                      : "Choose your device when prompted by the browser."}
-                </span>
+              {recording && microphoneAvailable && (
+                <div className="live-microphone-controls">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={toggleMicrophone}
+                    aria-label={
+                      microphoneMuted ? "Unmute microphone" : "Mute microphone"
+                    }
+                  >
+                    <Mic size={14} />{" "}
+                    {microphoneMuted ? "Unmute microphone" : "Mute microphone"}
+                  </Button>
+                  <label className="live-microphone-level">
+                    Microphone level
+                    <meter
+                      ref={microphoneLevel}
+                      min={0}
+                      max={1}
+                      value={0}
+                      aria-label="Microphone level"
+                    />
+                    <small>
+                      {signalMessage("microphone", microphoneSignal)}
+                    </small>
+                  </label>
+                </div>
               )}
-              {file && (
-                <>
-                  <strong>{file.name}</strong>
-                  <span>{size(file.size)}</span>
-                </>
+              {capturePending && (
+                <p role="status">Waiting for device permission…</p>
               )}
-              {recording ? (
-                <Button type="button" variant="default" onClick={stopCapture}>
-                  <Pause size={14} /> Stop recording
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  variant={file ? "outline" : "default"}
-                  disabled={mutation.isPending || capturePending}
-                  onClick={() => void startCapture()}
-                >
-                  <Mic size={14} /> {file ? "Record again" : "Start recording"}
+              {recording && (
+                <Button type="button" onClick={stopCapture}>
+                  <Square fill="currentColor" size={14} /> Stop recording
                 </Button>
               )}
             </div>
+          )}
+          {setup && audioEnabled && (
+            <section className="audio-test-panel" aria-label="Audio test">
+              <div className="audio-test-heading">
+                <div>
+                  <strong>Check your audio</strong>
+                </div>
+                <div className="audio-test-actions">
+                  {audioTestActive ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={capturePending}
+                      onClick={stopAudioTest}
+                    >
+                      Stop test
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={capturePending || !audioEnabled}
+                      onClick={() => void testAudio()}
+                    >
+                      <AudioLines size={14} /> Test audio
+                    </Button>
+                  )}
+                </div>
+              </div>
+              {audioTestActive && (
+                <div className="audio-test-signals" aria-live="polite">
+                  {(captureMode !== "screen" || addMicrophone) && (
+                    <label className="audio-test-signal">
+                      <span>Microphone</span>
+                      <meter
+                        ref={microphoneLevel}
+                        min={0}
+                        max={1}
+                        value={0}
+                        aria-label="Microphone test level"
+                      />
+                      <small>
+                        {signalMessage("microphone", microphoneSignal)}
+                      </small>
+                    </label>
+                  )}
+                  {captureMode === "screen" && shareAudio && (
+                    <label className="audio-test-signal">
+                      <span>Shared audio</span>
+                      <meter
+                        ref={sharedLevel}
+                        min={0}
+                        max={1}
+                        value={0}
+                        aria-label="Shared audio test level"
+                      />
+                      <small>{signalMessage("shared", sharedSignal)}</small>
+                    </label>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+          {source === "live" && audioEnabled && (
+            <LiveTranscript
+              key={project.id}
+              projectId={project.id}
+              debugId={debugId}
+              stream={transcriptStream}
+              apiAvailable={transcriptionApiAvailable}
+              setup={setup}
+              pending={capturePending}
+            />
+          )}
+          {setup && (
+            <Button
+              type="button"
+              disabled={capturePending}
+              className="start-recording"
+              onClick={() => void startCapture()}
+            >
+              <Circle size={14} fill="currentColor" />{" "}
+              {capturePending ? "Connecting…" : "Start recording"}
+            </Button>
           )}
           {filePreviewUrl &&
             file &&
@@ -681,142 +1408,231 @@ export function UploadDialog({
               {captureError}
             </p>
           )}
-          {(source === "file" || file) && <>
-          <label htmlFor="recording-title">Recording title</label>
-          <Input
-            id="recording-title"
-            placeholder="Give this conversation a name"
-            required
-            maxLength={150}
-            value={title}
-            disabled={mutation.isPending || uploadDraftActive}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-          <div className="upload-options">
-            <label>
-              Spoken language
-              <ValueSelect
-                label="Spoken language"
-                value={language}
+          {(source === "file" || file) && (
+            <>
+              <label htmlFor="recording-title">Recording title</label>
+              <Input
+                id="recording-title"
+                placeholder="Give this conversation a name"
+                required
+                maxLength={150}
+                value={title}
                 disabled={mutation.isPending || uploadDraftActive}
-                onChange={setLanguage}
-                className="w-full"
-                items={[
-                  { value: "auto", label: "Detect automatically" },
-                  { value: "es", label: "Spanish" },
-                  { value: "en", label: "English" },
-                ]}
+                onChange={(e) => setTitle(e.target.value)}
               />
-            </label>
-            {captureHasAudio !== false && (
-              <>
-                <label>
-                  Transcription engine
-                  <ValueSelect
-                    label="Transcription engine"
-                    value={transcriptionProvider}
-                    disabled={mutation.isPending || uploadDraftActive}
-                    onChange={(value) => {
-                      setTranscriptionProvider(value)
-                      if (value === "local" && !diarizationAvailable)
-                        setDiarize(false)
-                    }}
-                    className="w-full"
-                    items={[
-                      { value: "local", label: "Self-hosted" },
+              {captureHasAudio !== false && (
+                <fieldset
+                  className="caption-options final-engine"
+                  disabled={mutation.isPending || uploadDraftActive}
+                >
+                  <legend>Final transcription</legend>
+                  <div>
+                    {[
+                      ["device", "Local"],
+                      ["local", "Self-hosted"],
                       ...(transcriptionApiAvailable
-                        ? [{ value: "openai", label: "OpenAI API" }]
+                        ? [["openai", "OpenAI"]]
                         : []),
-                    ]}
-                  />
-                  {transcriptionApiAvailable === false && (
-                    <small>An administrator can enable the OpenAI API for this workspace.</small>
-                  )}
-                  {transcriptionProvider === "openai" && (
-                    <small>
-                      Audio is sent to OpenAI and billed to this workspace.
-                    </small>
-                  )}
-                </label>
-                <label className="priority-option">
-                  <input
-                    type="checkbox"
-                    checked={diarize}
-                    disabled={
-                      mutation.isPending ||
-                      uploadDraftActive ||
-                      (transcriptionProvider === "local" &&
-                        !diarizationAvailable)
-                    }
-                    onChange={(event) => setDiarize(event.target.checked)}
+                    ].map(([value, label]) => (
+                      <label key={value}>
+                        <input
+                          type="radio"
+                          name="final-engine"
+                          value={value}
+                          checked={transcriptionProvider === value}
+                          onChange={() => {
+                            setTranscriptionProvider(value)
+                            if (
+                              value === "device" ||
+                              (value === "local" && !diarizationAvailable)
+                            )
+                              setDiarize(false)
+                          }}
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                  <p>
+                    {transcriptionProvider === "device"
+                      ? "Cohere Nano Q4 runs here (~300 MB on first use). Saving uploads the recording and transcript to this project. No speaker detection."
+                      : transcriptionProvider === "openai"
+                        ? "OpenAI processes the recording and bills this workspace."
+                        : "Whisper Turbo processes the recording on your server."}
+                  </p>
+                </fieldset>
+              )}
+              <details className="capture-options">
+                <summary>More options</summary>
+                <div className="upload-options">
+                  <label>
+                    Spoken language
+                    <ValueSelect
+                      label="Spoken language"
+                      value={language}
+                      disabled={mutation.isPending || uploadDraftActive}
+                      onChange={setLanguage}
+                      className="w-full"
+                      items={[
+                        { value: "auto", label: "Detect automatically" },
+                        { value: "es", label: "Spanish" },
+                        { value: "en", label: "English" },
+                      ]}
+                    />
+                  </label>
+                  {captureHasAudio !== false &&
+                    transcriptionProvider !== "device" && (
+                      <>
+                        <label className="priority-option">
+                          <input
+                            type="checkbox"
+                            checked={diarize}
+                            disabled={
+                              mutation.isPending ||
+                              uploadDraftActive ||
+                              (transcriptionProvider === "local" &&
+                                !diarizationAvailable)
+                            }
+                            onChange={(event) =>
+                              setDiarize(event.target.checked)
+                            }
+                          />
+                          <span>
+                            Identify speakers
+                            <small>
+                              {transcriptionProvider === "local" &&
+                              !diarizationAvailable
+                                ? "Waiting for a diarization worker."
+                                : "Separate the transcript by speaker."}
+                            </small>
+                          </span>
+                        </label>
+                      </>
+                    )}
+                  <label className="priority-option">
+                    <input
+                      type="checkbox"
+                      checked={urgent}
+                      disabled={mutation.isPending || uploadDraftActive}
+                      onChange={(e) => setUrgent(e.target.checked)}
+                    />
+                    <span>
+                      Prioritize this recording
+                      <small>Moves ahead of recent normal jobs.</small>
+                    </span>
+                  </label>
+                </div>
+              </details>
+              {mutation.isPending && (
+                <div className="upload-progress">
+                  <progress
+                    max={100}
+                    value={deviceStatus ? undefined : percent}
                   />
                   <span>
-                    Identify speakers
-                    <small>
-                      {transcriptionProvider === "local" &&
-                      !diarizationAvailable
-                        ? "Waiting for a diarization worker."
-                        : "Separate the transcript by speaker."}
-                    </small>
+                    {deviceStatus ||
+                      (percent < 100
+                        ? `Uploading ${percent}%`
+                        : "Finishing upload…")}
                   </span>
-                </label>
-              </>
-            )}
-            <label className="priority-option">
-              <input
-                type="checkbox"
-                checked={urgent}
-                disabled={mutation.isPending || uploadDraftActive}
-                onChange={(e) => setUrgent(e.target.checked)}
-              />
-              <span>
-                Prioritize this recording
-                <small>Moves ahead of recent normal jobs.</small>
-              </span>
-            </label>
-          </div>
-          {mutation.isPending && (
-            <div className="upload-progress">
-              <progress max={100} value={percent} />
-              <span>
-                {percent < 100 ? `Uploading ${percent}%` : "Finishing upload…"}
-              </span>
-            </div>
+                </div>
+              )}
+              {mutation.error && (
+                <p role="alert" className="form-error">
+                  {mutation.error.message}
+                </p>
+              )}
+              {mutation.error && uploadDraftActive && (
+                <p className="capture-message">
+                  Retrying keeps these settings. Choose a new source to change
+                  them.
+                </p>
+              )}
+              <div className="upload-dialog-footer">
+                {source === "live" && !mutation.isPending && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      if (
+                        window.confirm("Discard this take and return to setup?")
+                      )
+                        chooseSource(captureMode)
+                    }}
+                  >
+                    Record again
+                  </Button>
+                )}
+                {mutation.isPending ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => abort.current?.abort()}
+                  >
+                    {deviceStatus ? "Cancel transcription" : "Cancel upload"}
+                  </Button>
+                ) : (
+                  <Button
+                    type="submit"
+                    disabled={
+                      !file || !title.trim() || !maxUploadBytes || preview
+                    }
+                  >
+                    {captureHasAudio === false || source === "live"
+                      ? "Save recording"
+                      : "Upload recording"}{" "}
+                    <ArrowRight size={14} />
+                  </Button>
+                )}
+              </div>
+            </>
           )}
-          {mutation.error && (
-            <p role="alert" className="form-error">
-              {mutation.error.message}
-            </p>
-          )}
-          {mutation.error && uploadDraftActive && (
-            <p className="capture-message">
-              Retrying keeps these settings. Choose a new source to change them.
-            </p>
-          )}
-          <div className="upload-dialog-footer">
-            {mutation.isPending ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => abort.current?.abort()}
-              >
-                Cancel upload
-              </Button>
-            ) : (
-              <Button
-                type="submit"
-                disabled={!file || !title.trim() || !maxUploadBytes || preview}
-              >
-                {captureHasAudio === false || source === "live"
-                  ? "Save recording"
-                  : "Upload recording"}{" "}
-                <ArrowRight size={14} />
-              </Button>
-            )}
-          </div>
-          </>}
-          </>)}
-        </form>
+        </>
+      )}
+    </form>
+  )
+
+  if (source === "live") {
+    if (!open) return null
+    return (
+      <CapturePage
+        project={project.name}
+        mode={captureMode}
+        recording={recording}
+        review={!!file}
+        pending={capturePending}
+        onLeave={requestLeave}
+        onChoose={chooseSource}
+      >
+        {formContent}
+      </CapturePage>
+    )
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(value) => {
+        if (!mutation.isPending) {
+          if (!value) {
+            captureRequestToken.current++
+            setShareAudio(true)
+          }
+          if (!value && recording) stopCapture()
+          onOpenChange(value)
+        }
+      }}
+    >
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+      >
+        <DialogHeader>
+          <DialogTitle className="pr-7 max-sm:text-sm">
+            {source === "file" ? "Upload a recording" : "Record live"}
+          </DialogTitle>
+        </DialogHeader>
+        {formContent}
       </DialogContent>
     </Dialog>
   )

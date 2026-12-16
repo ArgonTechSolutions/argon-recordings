@@ -3,7 +3,7 @@ import {
   ProjectMembers,
   useAccountSession,
 } from "@/components/accounts"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowDownToLine,
@@ -31,6 +31,7 @@ import {
   X,
 } from "lucide-react"
 import { useProjectEvents } from "@/lib/use-project-events"
+import { navigationPassages } from "@/lib/transcript-navigation"
 import { TranscriptionProgress } from "@/components/transcription-progress"
 import { VisualMarks } from "@/components/visual-marks"
 import { VisualEvidence } from "@/components/visual-evidence"
@@ -55,6 +56,7 @@ import {
   type SearchHit,
   type Transcript,
 } from "@/lib/api"
+import { MoveRecording } from "@/components/move-recording"
 import { UploadDialog } from "@/components/upload-recording"
 import { Corrections } from "@/components/corrections"
 import { ValueSelect } from "@/components/value-select"
@@ -100,7 +102,9 @@ function App() {
   )
   const [mobileMenu, setMobileMenu] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
-  const [liveCaptureOpen, setLiveCaptureOpen] = useState(false)
+  const [liveCaptureOpen, setLiveCaptureOpen] = useState(
+    () => !preview && new URLSearchParams(location.search).get("capture") === "live"
+  )
   useEffect(() => {
     if (!mobileMenu) return
     const close = (event: KeyboardEvent) => {
@@ -241,6 +245,10 @@ function App() {
   )
   const duration = current?.duration ?? 0
   const segments = transcript.data?.segments ?? []
+  const passages = useMemo(
+    () => navigationPassages(transcript.data?.segments ?? [], current?.transcription_provider === "openai"),
+    [transcript.data, current?.transcription_provider]
+  )
   const speakerPassages = new Map(
     speakers.data?.passages.map((p) => [p.segment_id, p])
   )
@@ -256,8 +264,8 @@ function App() {
   }
   const visibleSegments =
     preview || speakerFilter === "all"
-      ? segments
-      : segments.filter((s) => {
+      ? passages
+      : passages.filter((s) => {
           const passage = speakerPassages.get(s.id)
           return (
             passage &&
@@ -266,7 +274,7 @@ function App() {
               : passage.speaker_ids.includes(speakerFilter))
           )
         })
-  const activeSegment = segments.findIndex(
+  const activeSegment = passages.find(
     (s) => time >= s.start && time < s.end
   )
   const chooseRecording = (id: string, at = 0) => {
@@ -306,6 +314,28 @@ function App() {
   }
   const totalReady =
     recordings.data?.filter((r) => r.status === "ready").length ?? 0
+
+  if (liveCaptureOpen && projects.isLoading)
+    return <main className="loading-state">Opening recorder…</main>
+  if (liveCaptureOpen && activeProject && canEdit) {
+    const leave = (saved?: Recording) => {
+      const params = new URLSearchParams({ project: activeProject.id })
+      if (saved) {
+        params.set("recording", saved.id)
+        chooseRecording(saved.id)
+      } else setPage("library")
+      history.replaceState(null, "", "?" + params)
+      setLiveCaptureOpen(false)
+    }
+    return <UploadDialog
+      open source="live" project={activeProject}
+      onOpenChange={value => { if (!value) leave() }}
+      onComplete={leave}
+      maxUploadBytes={health.data?.max_upload_bytes}
+      transcriptionApiAvailable={health.data?.transcription_api_available}
+      diarizationAvailable={health.data?.diarization_available}
+    />
+  }
 
   return (
     <div className="app-shell">
@@ -429,7 +459,7 @@ function App() {
               size="sm"
               variant="outline"
               className="live-capture-action"
-              onClick={() => setLiveCaptureOpen(true)}
+              onClick={() => location.assign("?" + new URLSearchParams({ project: activeProject!.id, capture: "live" }))}
               disabled={!activeProject || preview || !canEdit}
               aria-label="Record live"
             >
@@ -739,6 +769,15 @@ function App() {
                         <Pencil size={14} /> Rename
                       </Button>
                     )}
+                    {!preview && activeProject.role === "owner" && !isBusy(current) && (
+                      <MoveRecording key={current.id} recording={current} projects={projects.data ?? []}
+                        onMoved={moved => {
+                          setProjectId(moved.project_id)
+                          chooseRecording(moved.id)
+                          history.replaceState(null, "", "?" + new URLSearchParams({project:moved.project_id, recording:moved.id}))
+                          setNotice("Recording moved to " + projects.data?.find(p => p.id === moved.project_id)?.name)
+                        }} />
+                    )}
                     <Button
                       size="sm"
                       variant="outline"
@@ -921,7 +960,7 @@ function App() {
                           <div>
                             <AudioLines size={17} />
                             <h2>Transcript</h2>
-                            <span>{segments.length} passages</span>
+                            <span>{passages.length} {passages.length === 1 ? "passage" : "passages"}</span>
                           </div>
                           <Badge variant="outline">
                             {current.language === "auto"
@@ -964,12 +1003,12 @@ function App() {
                           ) : segments.length ? (
                             visibleSegments.map((s) => (
                               <button
-                                key={s.id}
-                                className={`passage ${segments[activeSegment]?.id === s.id ? "is-current" : ""}`}
+                                key={`${s.id}-${s.start}`}
+                                className={`passage ${activeSegment === s ? "is-current" : ""}`}
                                 onClick={() => seek(s.start)}
                               >
-                                <span className="passage-time">
-                                  {stamp(s.start)}
+                                <span className="passage-time" title={s.estimated ? "Estimated time within this passage" : undefined}>
+                                  {s.estimated && <span aria-label="Estimated time">≈</span>}{stamp(s.start)}
                                 </span>
                                 <span>
                                   {!preview && speakers.data?.model && (
@@ -979,7 +1018,7 @@ function App() {
                                   )}
                                   {s.text}
                                 </span>
-                                {segments[activeSegment]?.id === s.id && (
+                                {activeSegment === s && (
                                   <span className="passage-marker" />
                                 )}
                               </button>
@@ -1394,21 +1433,6 @@ function App() {
           onComplete={(r) => {
             chooseRecording(r.id)
             setUploadOpen(false)
-          }}
-        />
-      )}
-      {activeProject && (
-        <UploadDialog
-          open={liveCaptureOpen}
-          onOpenChange={setLiveCaptureOpen}
-          source="live"
-          project={activeProject}
-          maxUploadBytes={health.data?.max_upload_bytes}
-          transcriptionApiAvailable={health.data?.transcription_api_available}
-          diarizationAvailable={health.data?.diarization_available}
-          onComplete={(r) => {
-            chooseRecording(r.id)
-            setLiveCaptureOpen(false)
           }}
         />
       )}

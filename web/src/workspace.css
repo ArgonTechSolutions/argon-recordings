@@ -416,7 +416,7 @@ h1 {
 .card-preview > img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 .tone-1 {
   background: color-mix(in oklch, var(--primary) 10%, var(--background));
@@ -663,6 +663,7 @@ h1 {
   padding: 12px 19px;
 }
 .visual-stage {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   background: var(--muted);
   height: 261px;
   margin: 18px 18px 0;
@@ -671,6 +672,8 @@ h1 {
   overflow: hidden;
 }
 .visual-stage > img {
+  min-height: 0;
+  min-width: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -730,7 +733,7 @@ h1 {
 .frame-strip img {
   height: 39px;
   width: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 .frame-strip button > span {
   display: block;
@@ -2378,3 +2381,6 @@ h1 {
   .report-title-row .report-review-trigger { letter-spacing:normal; text-transform:none; padding-inline:10px; }
   .report-panel-tabs button { font-size:12px; text-transform:none; letter-spacing:normal; padding-inline:6px; }
 }
+.shared-audio-level { display:grid; width:100%; gap:4px; color:var(--foreground); }
+.shared-audio-level meter { width:100%; }
+.shared-audio-level small { color:var(--muted-foreground); }

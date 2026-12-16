@@ -1,5 +1,6 @@
 """One-task pull worker. Model weights are supplied explicitly; never downloaded here."""
 import argparse
+import base64
 import hashlib
 import json
 import logging
@@ -52,6 +53,13 @@ class Turbo:
             from faster_whisper import WhisperModel
             self.model = WhisperModel(str(self.directory), device='cpu', compute_type='int8',
                                       cpu_threads=2, num_workers=1, local_files_only=True)
+
+    def preview(self, audio):
+        # Draft captions do not require word alignment or a beam search.
+        self._load_model()
+        segments, _ = self.model.transcribe(str(audio), beam_size=1, temperature=0,
+                                            word_timestamps=False, vad_filter=True)
+        return ' '.join(segment.text.strip() for segment in segments)[:4000]
 
     def transcribe(self, audio, language, progress, hint=None):
         self._load_model()
@@ -205,7 +213,7 @@ class TranscriptionTracker:
 
 
 def run_once(client, transcriber, work_root=None):
-    claim = client.post('/api/worker/tasks/claim')
+    claim = client.post('/api/worker/tasks/claim', json={'live_preview': True})
     claim.raise_for_status()
     job = claim.json()
     if not job:
@@ -219,6 +227,23 @@ def run_once(client, transcriber, work_root=None):
             return True
         from .diarization_worker import run as run_diarization
         return run_diarization(client, transcriber, work_root)
+    if job.get('kind') == 'live_preview':
+        try:
+            pcm = base64.b64decode(job['pcm'], validate=True)
+            if not 3200 <= len(pcm) <= 320000 or len(pcm) % 2:
+                raise ValueError('Invalid live audio')
+            with tempfile.TemporaryDirectory(dir=work_root) as folder:
+                audio = Path(folder) / 'preview.wav'
+                with wave.open(str(audio), 'wb') as out:
+                    out.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+                    out.writeframes(pcm)
+                result = {'text': transcriber.preview(audio)}
+        except Exception:
+            result = {'text':'', 'failed':True}
+        response = client.post('/api/worker/live-transcript/' + job['id'], json=result)
+        if response.status_code != 409:
+            response.raise_for_status()
+        return True
     if job.get('kind') == 'chunk':
         return run_chunk(client, transcriber, job, work_root)
     jid, lease = job['job_id'], job['lease_id']
@@ -259,7 +284,9 @@ def run_once(client, transcriber, work_root=None):
             if has_audio:
                 from .chunk_audio import plan
                 _, planned = plan(audio, job.get('chunk_seconds', 180), job.get('overlap_seconds', 2))
-                if job['recording'].get('transcription_provider') == 'openai':
+                if job['recording'].get('transcription_provider') == 'device':
+                    planned = []
+                elif job['recording'].get('transcription_provider') == 'openai':
                     planned = [dict(start=item['core_start'],end=item['core_end'],
                                     core_start=item['core_start'],core_end=item['core_end'],boundary=False)
                                for item in planned if not item['boundary']]
