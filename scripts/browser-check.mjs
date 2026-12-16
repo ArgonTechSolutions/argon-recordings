@@ -268,6 +268,7 @@ try {
   await page.locator('input[type=file]').setInputFiles({ name: 'oversized.wav', mimeType: 'audio/wav', buffer: Buffer.alloc(1024 * 1024 + 1) })
   await page.getByRole('dialog').getByRole('button', { name: 'Upload recording', exact: true }).click()
   await page.getByRole('alert').filter({ hasText: 'Choose a file up to 1.0 MB' }).waitFor()
+  await page.getByRole('dialog').getByText('More options', {exact:true}).click()
   await page.getByRole('combobox', { name: 'Spoken language', exact: true }).click()
   await page.getByRole('option', { name: 'Spanish', exact: true }).click()
   await page.locator('input[type=file]').setInputFiles({ name: 'synthetic-upload.wav', mimeType: 'audio/wav', buffer: Buffer.from('synthetic upload protocol payload') })

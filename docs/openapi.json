@@ -509,6 +509,55 @@
         }
       }
     },
+    "/api/recordings/{rid}/move": {
+      "post": {
+        "summary": "Move Recording",
+        "operationId": "move_recording_api_recordings__rid__move_post",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingMove"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recording"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "summary": "Health",
@@ -1956,6 +2005,199 @@
         }
       }
     },
+    "/api/projects/{pid}/realtime/{token}": {
+      "post": {
+        "summary": "Realtime",
+        "operationId": "realtime_api_projects__pid__realtime__token__post",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Token"
+            }
+          },
+          {
+            "name": "sequence",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Sequence"
+            }
+          },
+          {
+            "name": "finish",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Finish"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Caption"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              },
+              "description": "Mono PCM16LE, 24000 Hz. One second per request except final packet."
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/live-transcript": {
+      "post": {
+        "summary": "Preview",
+        "operationId": "preview_api_projects__pid__live_transcript_post",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveText"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              },
+              "description": "Mono PCM16LE, 16000 Hz, up to 10 seconds"
+            }
+          }
+        }
+      }
+    },
+    "/api/worker/live-transcript/{key}": {
+      "post": {
+        "summary": "Complete",
+        "operationId": "complete_api_worker_live_transcript__key__post",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveResult"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/worker/tasks/claim": {
       "post": {
         "summary": "Claim",
@@ -1978,6 +2220,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ClaimOptions"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Options"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -9077,6 +9336,25 @@
         ],
         "title": "CalendarSwitch"
       },
+      "Caption": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "final": {
+            "type": "boolean",
+            "title": "Final"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text",
+          "final"
+        ],
+        "title": "Caption"
+      },
       "CaptureList": {
         "properties": {
           "enabled": {
@@ -9311,6 +9589,18 @@
           "interval"
         ],
         "title": "Citation"
+      },
+      "ClaimOptions": {
+        "properties": {
+          "live_preview": {
+            "type": "boolean",
+            "title": "Live Preview",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ClaimOptions"
       },
       "ClaimRequest": {
         "properties": {
@@ -9753,6 +10043,82 @@
           "expected_revision"
         ],
         "title": "DeleteReport"
+      },
+      "DeviceSegment": {
+        "properties": {
+          "start": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Start"
+          },
+          "end": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "End"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "words": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceWord"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Words"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "text"
+        ],
+        "title": "DeviceSegment"
+      },
+      "DeviceWord": {
+        "properties": {
+          "start": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Start"
+          },
+          "end": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "End"
+          },
+          "word": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Word"
+          },
+          "probability": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probability"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "word"
+        ],
+        "title": "DeviceWord"
       },
       "DiarizationCompletion": {
         "properties": {
@@ -10946,6 +11312,41 @@
         ],
         "title": "Job"
       },
+      "LiveResult": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Text"
+          },
+          "failed": {
+            "type": "boolean",
+            "title": "Failed",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "LiveResult"
+      },
+      "LiveText": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "LiveText"
+      },
       "LogEntry": {
         "properties": {
           "id": {
@@ -11821,7 +12222,8 @@
             "type": "string",
             "enum": [
               "local",
-              "openai"
+              "openai",
+              "device"
             ],
             "title": "Transcription Provider",
             "default": "local"
@@ -12018,7 +12420,8 @@
             "type": "string",
             "enum": [
               "local",
-              "openai"
+              "openai",
+              "device"
             ],
             "title": "Transcription Provider",
             "default": "local"
@@ -12027,6 +12430,14 @@
             "type": "boolean",
             "title": "Diarize",
             "default": false
+          },
+          "device_segments": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceSegment"
+            },
+            "type": "array",
+            "maxItems": 40000,
+            "title": "Device Segments"
           }
         },
         "additionalProperties": false,
@@ -12036,6 +12447,21 @@
           "filename"
         ],
         "title": "RecordingCreate"
+      },
+      "RecordingMove": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Project Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "project_id"
+        ],
+        "title": "RecordingMove"
       },
       "RecordingRename": {
         "properties": {
@@ -14056,9 +14482,16 @@
             "title": "Word"
           },
           "probability": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Probability"
           }
         },
@@ -14067,8 +14500,7 @@
         "required": [
           "start",
           "end",
-          "word",
-          "probability"
+          "word"
         ],
         "title": "Word"
       },

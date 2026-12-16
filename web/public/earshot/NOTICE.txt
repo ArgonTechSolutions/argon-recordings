@@ -1,0 +1,7 @@
+Earshot by Robert Wittams, https://github.com/rjwittams/earshot
+Revision 4d15745c247f77ca42d6bc1ea5881d629b831dfd, Apache-2.0 (LICENSE.txt).
+Argon uses the ASR subset of src and the tokenizer and filter assets.
+Local changes bundle ONNX Runtime, pin the Q4 manifest, verify downloaded
+model files, and report byte progress using the manifest.
+Cohere Transcribe 2 Nano by Cohere Labs, Apache-2.0.
+Q4 conversion https://huggingface.co/rjwittams/cohere-transcribe-2-nano-onnx-q4

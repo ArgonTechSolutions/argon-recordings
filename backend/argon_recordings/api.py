@@ -22,6 +22,7 @@ from .contracts import (ClaimRequest, Completion, Failure, Heartbeat, Project, P
                         Recording, RecordingCreate, RecordingRename, SearchHit, Transcript, Strict)
 from .embeddings import Embeddings
 from .corrections import install as install_corrections
+from .recording_transfer import install as install_recording_transfer
 from .store import Store, identity, lease_row
 from .source_upload import write_source
 
@@ -90,6 +91,7 @@ def create_app(settings=None):
         try:
             yield
         finally:
+            await app.state.close_realtime()
             await app.state.meeting_captures.close()
             await app.state.generation.stop()
             app.state.store.on_commit = None
@@ -278,6 +280,8 @@ def create_app(settings=None):
         row['artifacts'] = [dict(a, url=f'/api/recordings/{row["id"]}/media/{a["name"]}') for a in artifacts]
         return row
 
+    install_recording_transfer(app, store, view)
+
     def require_lease(db, jid, lease):
         row = lease_row(db, jid, lease)
         if row is None:
@@ -352,6 +356,13 @@ def create_app(settings=None):
             db.execute('INSERT INTO recordings(id,project_id,title,filename,language,status,created,transcription_provider,diarize,transcription_requester) VALUES(?,?,?,?,?,?,?,?,?,?)',
                        (rid, pid, body.title.strip(), body.filename, body.language, 'awaiting_upload', time.time(),
                         body.transcription_provider, int(body.diarize), requester['id'] if requester else None))
+            for segment in body.device_segments:
+                sid = identity()
+                words = [{'start': word.start, 'end': word.end, 'word': word.word,
+                          **({'probability': word.probability} if word.probability is not None else {})}
+                         for word in segment.words]
+                db.execute('INSERT INTO segments VALUES(?,?,?,?,?,?)',
+                           (sid, rid, segment.start, segment.end, segment.text, json.dumps(words)))
             # Priority is captured before upload; the job becomes claimable only after source commit.
             db.execute('INSERT INTO jobs(id,recording_id,state,priority,created) VALUES(?,?,?,?,?)',
                        (identity(), rid, 'awaiting_upload', int(body.priority == 'urgent'), time.time()))
@@ -586,6 +597,8 @@ def create_app(settings=None):
         return {'status': 'failed'}
 
     from .chunk_tasks import install as install_chunks
+    from .realtime import install as install_realtime
+    install_realtime(app, store)
     install_chunks(app, store, worker_auth, receive, settings.embeddings)
 
     install_accounts(app, lambda: app.state.accounts)

@@ -66,3 +66,9 @@
   .admin-screen header .admin-menu-trigger { width: 36px; height: 36px; padding: 0; flex-shrink: 0; }
   .admin-mobile-brand { display: flex; width: 36px; height: 36px; align-items: center; justify-content: center; flex-shrink: 0; background: var(--primary); color: var(--primary-foreground); }
 }
+.transcription-debug { font-size: 12px; display: grid; gap: 8px; }
+.transcription-debug label { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; }
+.transcription-debug input { accent-color: var(--primary); }
+.transcription-debug ol { max-height: 28dvh; overflow-y: auto; font-variant-numeric: tabular-nums; }
+.transcription-debug li { padding: 8px 0; border-top: 1px solid var(--border); }
+.transcription-debug p, .transcription-debug time { color: var(--muted-foreground); }

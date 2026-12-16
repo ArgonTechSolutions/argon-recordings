@@ -174,6 +174,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recordings/{rid}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move Recording */
+        post: operations["move_recording_api_recordings__rid__move_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -580,6 +597,57 @@ export interface paths {
         put?: never;
         /** Fail */
         post: operations["fail_api_worker_jobs__jid__fail_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/realtime/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Realtime */
+        post: operations["realtime_api_projects__pid__realtime__token__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/live-transcript": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview */
+        post: operations["preview_api_projects__pid__live_transcript_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/worker/live-transcript/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Complete */
+        post: operations["complete_api_worker_live_transcript__key__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2803,6 +2871,13 @@ export interface components {
             /** Enabled */
             enabled: boolean;
         };
+        /** Caption */
+        Caption: {
+            /** Text */
+            text: string;
+            /** Final */
+            final: boolean;
+        };
         /** CaptureList */
         CaptureList: {
             /** Enabled */
@@ -2875,6 +2950,14 @@ export interface components {
             /** Evidence Id */
             evidence_id: string;
             interval: components["schemas"]["Interval"];
+        };
+        /** ClaimOptions */
+        ClaimOptions: {
+            /**
+             * Live Preview
+             * @default false
+             */
+            live_preview: boolean;
         };
         /** ClaimRequest */
         ClaimRequest: {
@@ -3016,6 +3099,28 @@ export interface components {
             confirm: "delete-permanently";
             /** Expected Revision */
             expected_revision: number;
+        };
+        /** DeviceSegment */
+        DeviceSegment: {
+            /** Start */
+            start: number;
+            /** End */
+            end: number;
+            /** Text */
+            text: string;
+            /** Words */
+            words?: components["schemas"]["DeviceWord"][];
+        };
+        /** DeviceWord */
+        DeviceWord: {
+            /** Start */
+            start: number;
+            /** End */
+            end: number;
+            /** Word */
+            word: string;
+            /** Probability */
+            probability?: number | null;
         };
         /** DiarizationCompletion */
         DiarizationCompletion: {
@@ -3458,6 +3563,21 @@ export interface components {
             /** Updated At */
             updated_at?: number | null;
         };
+        /** LiveResult */
+        LiveResult: {
+            /** Text */
+            text: string;
+            /**
+             * Failed
+             * @default false
+             */
+            failed: boolean;
+        };
+        /** LiveText */
+        LiveText: {
+            /** Text */
+            text: string;
+        };
         /** LogEntry */
         LogEntry: {
             /** Id */
@@ -3786,7 +3906,7 @@ export interface components {
              * @default local
              * @enum {string}
              */
-            transcription_provider: "local" | "openai";
+            transcription_provider: "local" | "openai" | "device";
             /**
              * Diarize
              * @default false
@@ -3847,12 +3967,19 @@ export interface components {
              * @default local
              * @enum {string}
              */
-            transcription_provider: "local" | "openai";
+            transcription_provider: "local" | "openai" | "device";
             /**
              * Diarize
              * @default false
              */
             diarize: boolean;
+            /** Device Segments */
+            device_segments?: components["schemas"]["DeviceSegment"][];
+        };
+        /** RecordingMove */
+        RecordingMove: {
+            /** Project Id */
+            project_id: string;
         };
         /** RecordingRename */
         RecordingRename: {
@@ -4593,7 +4720,7 @@ export interface components {
             /** Word */
             word: string;
             /** Probability */
-            probability: number;
+            probability?: number | null;
         };
         /** WordSpeaker */
         WordSpeaker: {
@@ -4953,6 +5080,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    move_recording_api_recordings__rid__move_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordingMove"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recording"];
                 };
             };
             /** @description Validation Error */
@@ -5893,6 +6055,119 @@ export interface operations {
             };
         };
     };
+    realtime_api_projects__pid__realtime__token__post: {
+        parameters: {
+            query: {
+                sequence: number;
+                finish?: boolean;
+            };
+            header?: never;
+            path: {
+                pid: string;
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                /** @description Mono PCM16LE, 24000 Hz. One second per request except final packet. */
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Caption"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_api_projects__pid__live_transcript_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /** @description Mono PCM16LE, 16000 Hz, up to 10 seconds */
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveText"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    complete_api_worker_live_transcript__key__post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveResult"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     claim_api_worker_tasks_claim_post: {
         parameters: {
             query?: never;
@@ -5902,7 +6177,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ClaimOptions"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

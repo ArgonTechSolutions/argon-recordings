@@ -1,0 +1,377 @@
+.live-capture-page {
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  background: var(--background);
+  color: var(--foreground);
+  padding: 0 clamp(16px, 4vw, 52px) 32px;
+}
+.live-capture-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: 1320px;
+  margin: auto;
+  min-height: 72px;
+  border-bottom: 1px solid var(--border);
+}
+.live-capture-header > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.capture-workspace {
+  max-width: 640px;
+  margin: clamp(32px, 7vh, 80px) auto;
+}
+.capture-steps {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 32px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.capture-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.capture-steps li:not(:last-child) {
+  flex: 1;
+}
+.capture-steps li:not(:last-child)::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+  margin: 0 12px 0 4px;
+}
+.capture-steps span {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  font-size: 11px;
+}
+.capture-steps [aria-current] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.capture-steps [aria-current] span {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: transparent;
+}
+.capture-steps [data-done="true"] span {
+  color: var(--primary);
+  border-color: currentColor;
+}
+.capture-workspace h1 {
+  font-family: Georgia, serif;
+  font-size: clamp(25px, 4vw, 36px);
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  outline: none;
+}
+.capture-sources,
+.live-capture-form,
+.capture-preparation {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.capture-sources,
+.live-capture-form {
+  margin-top: 24px;
+}
+.capture-sources {
+  gap: 10px;
+}
+.capture-sources button {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 20px;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  padding: 21px;
+  background: var(--card);
+  border: 1px solid var(--border);
+}
+.capture-sources button:hover,
+.capture-sources button:focus-visible {
+  background: var(--accent);
+  border-color: var(--primary);
+}
+.capture-sources button svg:first-child {
+  color: var(--primary);
+}
+.capture-sources strong {
+  font-size: 16px;
+  font-weight: 550;
+}
+.capture-sources small,
+.caption-options p,
+.caption-options small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  margin-top: 5px;
+  line-height: 1.5;
+}
+.live-capture-form > label,
+.caption-options legend {
+  font-weight: 500;
+  font-size: 13px;
+}
+.live-capture-form .priority-option {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 13px;
+}
+.live-capture-form .priority-option small {
+  font-size: 12px;
+}
+.capture-preparation:empty {
+  display: none;
+}
+.caption-options {
+  min-width: 0;
+  padding-block: 18px;
+  border-block: 1px solid var(--border);
+}
+.caption-options legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 12px;
+}
+.caption-options > div {
+  clear: both;
+  display: flex;
+  gap: 8px;
+}
+.caption-options label {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex: 1;
+  gap: 7px;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  padding: 12px 8px;
+  font-size: 13px;
+}
+.caption-options label:nth-child(4) {
+  flex: 1.6;
+}
+.caption-options input {
+  accent-color: var(--primary);
+}
+.caption-options label:has(:checked) {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+}
+.caption-options label:has(:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+.caption-options p {
+  margin-top: 12px;
+}
+.live-capture-form > button,
+.live-capture-form .capture-panel > button {
+  min-height: 44px;
+}
+.live-capture-form .capture-panel {
+  align-items: stretch;
+  gap: 18px;
+  padding: 20px;
+  border-style: solid;
+  text-align: left;
+  background: var(--card);
+}
+.live-capture-status,
+.live-microphone-controls,
+.live-microphone-level {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--foreground);
+  font-size: 13px;
+}
+.live-capture-status time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 22px;
+}
+.capture-panel .live-capture-status time {
+  font-size: clamp(30px, 5vw, 46px);
+}
+.live-capture-indicator.is-recording {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #e44545;
+}
+.live-microphone-level {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  flex: 1;
+}
+.live-microphone-level small {
+  color: var(--muted-foreground);
+}
+.live-capture-form meter {
+  width: 100%;
+  min-width: 36px;
+}
+.live-capture-form .shared-audio-level {
+  display: grid;
+  gap: 5px;
+}
+.live-capture-form .capture-preview {
+  max-height: 34dvh;
+  object-fit: contain;
+}
+.live-transcript-panel {
+  position: relative;
+  padding: 16px;
+  border-left: 2px solid var(--primary);
+  background: var(--muted);
+}
+.live-transcript-panel h2 {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.live-transcript-panel p {
+  font-size: 15px;
+  line-height: 1.6;
+  margin-top: 10px;
+}
+.live-transcript-scroll {
+  max-height: clamp(8rem, 28dvh, 24rem);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
+}
+.live-transcript-latest {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--background);
+  color: var(--primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 12px;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.live-transcript-panel p[role="alert"] {
+  color: var(--destructive);
+}
+.live-capture-form:has(.recording-preview) .live-transcript-panel {
+  order: 1;
+}
+.capture-options summary {
+  cursor: pointer;
+  font-size: 13px;
+  padding: 12px 0;
+}
+.live-capture-form .upload-dialog-footer {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+@media (max-width: 560px) {
+  .live-capture-header {
+    min-height: 56px;
+  }
+  .capture-workspace {
+    margin: 24px auto;
+  }
+  .capture-steps {
+    margin-bottom: 24px;
+    font-size: 11px;
+  }
+  .capture-steps li {
+    flex-direction: column;
+    flex: 1;
+  }
+  .capture-steps li:not(:last-child)::after {
+    display: none;
+  }
+  .capture-sources button {
+    gap: 12px;
+    padding: 15px 12px;
+  }
+  .live-capture-form .capture-panel {
+    padding: 14px;
+  }
+  .live-microphone-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .caption-options > div {
+    gap: 4px;
+  }
+  .caption-options label {
+    font-size: 12px;
+    padding: 10px 4px;
+    gap: 4px;
+  }
+  .live-capture-form .upload-dialog-footer button {
+    flex: 1;
+  }
+}
+.caption-options .preview-model {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.preview-model select {
+  color: var(--foreground);
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+  padding: 6px;
+}
+.preview-model button {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.final-engine label:last-child {
+  flex: 1;
+}
+.live-capture-form > button.start-recording {
+  min-height: 54px;
+  font-size: 15px;
+  margin-top: 6px;
+}
+@media (max-width: 560px) {
+  .live-capture-form > button.start-recording {
+    min-height: 64px;
+    font-size: 16px;
+    gap: 12px;
+    margin-top: 10px;
+  }
+  .live-capture-form > button.start-recording svg {
+    width: 18px;
+    height: 18px;
+  }
+  .caption-options:not(.final-engine) > div:has(label:nth-child(4)) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}

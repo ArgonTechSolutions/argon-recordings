@@ -39,6 +39,10 @@ export function useProjectEvents(projectId: string | undefined) {
           if (!closed && received === generation) {
             const previous = cache.getQueryData<Recording[]>(key) ?? []
             cache.setQueryData(key, rows)
+            if (previous.length !== rows.length || previous.some(old => !rows.some(row => row.id === old.id))) {
+              void cache.invalidateQueries({ queryKey: ["search"] })
+              void cache.invalidateQueries({ queryKey: ["projects"] })
+            }
             for (const row of rows) {
               const old = previous.find((r) => r.id === row.id)
               if (

@@ -9,6 +9,8 @@ class AudioAdmissionError(ValueError):
     """A fixed, user-visible reason why the coordinator did not send audio."""
 
 
+LIVE_MODEL = 'gpt-live-transcribe'
+LIVE_USD_PER_MINUTE = 0.017
 FILE_MODEL = 'gpt-transcribe'
 DIARIZED_MODEL = 'gpt-4o-transcribe-diarize'
 USD_PER_MINUTE = 0.0045
@@ -28,11 +30,21 @@ def reserve_audio_call(db, generation, chunk_id, rid, model, seconds):
         amount = windows * (16_000 * DIARIZED_INPUT + 2_000 * DIARIZED_OUTPUT)
     else:
         raise ValueError('Unsupported audio pricing model')
+    requester = db.execute('SELECT transcription_requester FROM recordings WHERE id=?', (rid,)).fetchone()[0]
+    return _reserve(db, generation, chunk_id, rid, requester, model, seconds, amount)
+
+
+def reserve_live(db, generation, session, requester, seconds):
+    # A live session has no saved recording. Use its unique ID for accounting only.
+    return _reserve(db, generation, identity(), session, requester, LIVE_MODEL, seconds,
+                    math.ceil(seconds) * LIVE_USD_PER_MINUTE / 60)
+
+
+def _reserve(db, generation, chunk_id, rid, requester, model, seconds, amount):
     config = controls(db, generation.budget)
     if not config.enabled or not generation.key:
         raise AudioAdmissionError('OpenAI transcription is disabled or has no API key configured.')
     period = generation.period()
-    requester = db.execute('SELECT transcription_requester FROM recordings WHERE id=?', (rid,)).fetchone()[0]
     if generation.user_limit_exceeded(db, requester, amount, period):
         raise AudioAdmissionError('Your monthly AI cap has insufficient balance for this transcription.')
     if config.monthly_hard_usd is not None and generation.month_cost(db, period) + amount > config.monthly_hard_usd:
