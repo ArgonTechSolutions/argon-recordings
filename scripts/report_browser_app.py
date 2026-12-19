@@ -31,7 +31,7 @@ async def synthetic_response(request):
     if first.get('request')=='TEST_PROVIDER_FAILURE' and first['request'] not in _failed_requests:
         _failed_requests.add(first['request'])
         return httpx.Response(500,json={'error':'synthetic upstream rejection'})
-    if first['kind']=='report' and 'screen' not in outputs:
+    if first['kind']=='report' and 'screen' not in outputs and any(t['name']=='inspect_image' for t in payload['tools']):
         output=[{'type':'function_call','call_id':'screen','name':'inspect_image','arguments':'{"image_id":"frame:frame-0000.jpg"}'}]
     else:
         segments=first['evidence']
@@ -58,7 +58,7 @@ async def synthetic_response(request):
                 'items':[{'id':'main','kind':'action' if first['kind']=='actions' else 'summary','basis':'explicit',
                     'text':'Review the mobile workflow. Source: '+segments[0]['text'],
                     'citation_ids':[c['id'] for c in citations],'owner':None,'due':None,'visual_observation':False}]}
-            if first['kind']=='report':
+            if first['kind']=='report' and 'screen' in outputs:
                 report['items'] += [
                     {'id':'delivery','kind':'action','basis':'explicit','text':'Deliver the mobile design',
                      'citation_ids':['source'],'owner':None,'due':{'text':'2026-11-05','quote':segments[0]['text'],'citation_ids':['source']}},

@@ -17,6 +17,11 @@ CREATE TABLE IF NOT EXISTS ai_call_costs(
  model TEXT NOT NULL,cost REAL NOT NULL,status TEXT NOT NULL,reason TEXT,created REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS ai_call_job ON ai_call_costs(job_id);
 CREATE INDEX IF NOT EXISTS ai_call_month ON ai_call_costs(period);
+CREATE TABLE IF NOT EXISTS archived_report_costs(
+ kind TEXT NOT NULL, id TEXT NOT NULL, job_id TEXT NOT NULL, requester TEXT, period TEXT NOT NULL,
+ model TEXT, cost REAL NOT NULL, status TEXT NOT NULL, reason TEXT, created REAL NOT NULL,
+ PRIMARY KEY(kind,id));
+CREATE INDEX IF NOT EXISTS archived_report_month ON archived_report_costs(period,requester);
 CREATE TABLE IF NOT EXISTS audio_call_costs(
  id TEXT PRIMARY KEY,chunk_id TEXT NOT NULL,recording_id TEXT NOT NULL,requester TEXT,
  period TEXT NOT NULL,model TEXT NOT NULL,seconds REAL NOT NULL,cost REAL NOT NULL,status TEXT NOT NULL);

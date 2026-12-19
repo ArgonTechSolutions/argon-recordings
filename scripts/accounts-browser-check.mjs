@@ -176,6 +176,8 @@ try {
   await guestPage.getByRole('heading',{name:'Private team project',exact:true}).waitFor()
   assert.ok(await guestPage.getByRole('button',{name:'Upload file',exact:true}).isDisabled())
   assert.ok(await guestPage.getByRole('button',{name:'Record live',exact:true}).isDisabled())
+  await guestPage.locator('.recording-card').filter({hasText:'Viewer speaker fixture'}).waitFor()
+  assert.equal(await guestPage.getByRole('button',{name:/Recording actions for/}).count(),0)
   await guestPage.locator('.recording-card').filter({hasText:'Viewer speaker fixture'}).click()
   const viewerSpeakers=guestPage.getByRole('region',{name:'Speakers',exact:true})
   await viewerSpeakers.waitFor()

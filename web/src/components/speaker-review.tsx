@@ -173,7 +173,6 @@ export function SpeakerReview({
   return (
     <section className="speaker-review" aria-label={t("Speakers")}>
       <div className="speaker-actions">
-        <h3>{t("Speakers")}</h3>
         <ValueSelect
           label={t("Filter speaker")}
           value={filter}
@@ -190,7 +189,7 @@ export function SpeakerReview({
           {t("Speaker labels restart in each audio clip. The same person can appear under several labels.")}
         </p>
       )}
-      {job && (
+      {job && job.state !== "completed" && (
         <p role="status">
           {job.state === "running"
             ? t("Analyzing speakers…")

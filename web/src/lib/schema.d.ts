@@ -272,7 +272,8 @@ export interface paths {
         get: operations["recording_api_recordings__rid__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete Recording */
+        delete: operations["delete_recording_api_recordings__rid__delete"];
         options?: never;
         head?: never;
         /** Rename Recording */
@@ -5507,6 +5508,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Recording"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_recording_api_recordings__rid__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

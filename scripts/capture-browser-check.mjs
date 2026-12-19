@@ -79,7 +79,30 @@ try {
       window.lastCaptureStream = stream
       return stream
     }
-    navigator.mediaDevices.getUserMedia = window.realGetUserMedia
+    const makeTone = async () => {
+      const audio = new AudioContext()
+      const tone = audio.createOscillator()
+      const output = audio.createMediaStreamDestination()
+      tone.connect(output)
+      tone.start()
+      await audio.resume()
+      window.stopTestSystemAudio = () => {
+        tone.stop()
+        return audio.close()
+      }
+      return output.stream
+    }
+    const enumerate = navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices)
+    navigator.mediaDevices.enumerateDevices = async () => [
+      ...await enumerate(),
+      { kind: "audioinput", deviceId: "loopback", label: "Test Stereo Mix" },
+    ]
+    navigator.mediaDevices.getUserMedia = async (options) => {
+      if (options.audio?.deviceId?.exact !== "loopback") return window.realGetUserMedia(options)
+      window.loopbackOptions = options.audio
+      window.loopbackStream = await makeTone()
+      return window.loopbackStream
+    }
     const startRecording = MediaRecorder.prototype.start
     MediaRecorder.prototype.start = function (...args) {
       startRecording.apply(this, args)
@@ -113,18 +136,8 @@ try {
       const stream = canvas.captureStream(10)
       window.lastDisplayStream = stream
       if (window.testSharedAudio) {
-        const audio = new AudioContext()
-        const tone = audio.createOscillator()
-        const output = audio.createMediaStreamDestination()
-        tone.connect(output)
-        tone.start()
-        await audio.resume()
-        stream.addTrack(output.stream.getAudioTracks()[0])
+        stream.addTrack((await makeTone()).getAudioTracks()[0])
         window.testDisplayStream = stream
-        window.stopTestSystemAudio = () => {
-          tone.stop()
-          return audio.close()
-        }
       }
       stream.getVideoTracks()[0]?.addEventListener(
         "ended",
@@ -506,18 +519,41 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   const partialRecording = afterLimit.find((item) => item.title === "Capture limit partial take")
   assert.ok(partialRecording)
   assert.ok(fs.statSync(path.join(data, "sources", partialRecording.id)).size <= 2 * 1024 * 1024)
-  for (const mode of ["Camera and microphone", "Screen"]) {
+  for (const mode of ["Camera and microphone", "Screen", "Loopback"]) {
     const title = mode + " with audio"
     await openLive()
-    await choose(mode === "Screen" ? "Screen" : "Camera")
-    if (mode === "Screen") {
+    await choose(mode !== "Camera and microphone" ? "Screen" : "Camera")
+    if (mode !== "Camera and microphone") {
       await page.getByLabel("Include my microphone").check()
-      await page.evaluate(() => { window.testSharedAudio = true })
+      if (mode === "Loopback") {
+        await choose("Test audio")
+        await dialog.getByRole("alert").filter({hasText:"No shared audio"}).waitFor()
+        // A browser language change should keep the recovery controls open.
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, "languages", { value: ["es-PE"], configurable: true })
+          window.dispatchEvent(new Event("languagechange"))
+        })
+        await dialog.getByRole("alert").filter({hasText:"No se comparte audio"}).waitFor()
+        const computer = dialog.getByRole("combobox",{name:"Entrada de audio del equipo"})
+        await computer.waitFor()
+        await checkDialogFit(320)
+        await page.screenshot({path:path.join(evidence,"computer-audio-es-320.png"),fullPage:true})
+        await computer.click()
+        await page.getByRole("option",{name:"Test Stereo Mix"}).click()
+        await page.evaluate(() => {
+          delete navigator.languages
+          window.dispatchEvent(new Event("languagechange"))
+        })
+        await dialog.getByRole("combobox",{name:"Computer audio input"}).getByText("Test Stereo Mix").waitFor()
+        await page.setViewportSize({width:1280,height:900})
+      } else {
+        await page.evaluate(() => { window.testSharedAudio = true })
+      }
     }
     await choose("Test audio")
     await page.getByLabel("Microphone test level").waitFor()
     await dialog.getByText("Sound detected",{exact:true}).first().waitFor()
-    if (mode === "Screen") {
+    if (mode !== "Camera and microphone") {
       await page.getByLabel("Shared audio test level").waitFor()
       await dialog.getByText("Sound detected",{exact:true}).nth(1).waitFor()
       await checkDialogFit(320)
@@ -527,7 +563,7 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
     await dialog.getByRole("button", { name: "Start recording" }).click()
     await dialog.getByRole("button", { name: "Stop recording" }).waitFor()
     await dialog.getByText("Sound detected",{exact:true}).first().waitFor()
-    if (mode === "Screen") {
+    if (mode !== "Camera and microphone") {
       await dialog.getByText("Sound detected",{exact:true}).nth(1).waitFor()
       await page.waitForFunction(() => document.querySelector(".shared-audio-level meter")?.value > 0.1)
     }
@@ -543,8 +579,13 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
       "-v", "error", "-show_entries", "stream=codec_type", "-of", "json", source,
     ], { encoding: "utf8", timeout: 15000 })).streams
     assert.deepEqual(streams.map((s) => s.codec_type).sort(), ["audio", "video"])
-    if (mode === "Screen") {
-      assert.equal(await page.evaluate(() => window.displayCalls),1)
+    if (mode !== "Camera and microphone") {
+      assert.equal(await page.evaluate(() => window.displayCalls),mode === "Loopback" ? 2 : 1)
+      if (mode === "Loopback") {
+        assert.equal(await page.evaluate(() => window.displayOptions.audio),false)
+        assert.equal(await page.evaluate(() => window.loopbackOptions.echoCancellation),false)
+        assert.equal(await page.evaluate(() => window.loopbackStream.getAudioTracks()[0].readyState),"ended")
+      }
       assert.equal(await page.evaluate(() => window.micCalls),1)
       // The shared tab produces a 440 Hz tone. Check the saved mix, not only the track list.
       const pcm = execFileSync("ffmpeg", ["-v","error","-i",source,"-vn","-ar","8000","-ac","1","-f","f32le","pipe:1"])
@@ -622,7 +663,8 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   const origin = (await (await fetch(base+"/api/projects")).json()).find(p=>p.name==="Integration workspace")
   const [demo] = await (await fetch(base+"/api/projects/"+origin.id+"/recordings")).json()
   await page.goto(base+"/?project="+origin.id+"&recording="+demo.id)
-  await page.getByRole("button",{name:"Move to project"}).click()
+  await page.getByRole("button",{name:/Recording actions for/}).click()
+  await page.getByRole("menuitem",{name:"Move to project"}).click()
   await page.getByRole("combobox",{name:"Destination project"}).click()
   await page.getByRole("option",{name:secondProject.name}).click()
   await page.getByRole("button",{name:"Move recording",exact:true}).click()
