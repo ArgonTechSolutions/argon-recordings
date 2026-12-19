@@ -9,7 +9,7 @@ import re
 import time
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.exceptions import RequestValidationError
 
 from fastapi.staticfiles import StaticFiles
@@ -22,6 +22,7 @@ from .contracts import (ClaimRequest, Completion, Failure, Heartbeat, Project, P
                         Recording, RecordingCreate, RecordingRename, SearchHit, Transcript, Strict)
 from .embeddings import Embeddings
 from .corrections import install as install_corrections
+from .recording_deletion import cleanup_media, remove_recording
 from .recording_transfer import install as install_recording_transfer
 from .store import Store, identity, lease_row
 from .source_upload import write_source
@@ -67,6 +68,7 @@ def create_app(settings=None):
     @asynccontextmanager
     async def lifespan(app):
         app.state.store = Store(settings.data)
+        cleanup_media(app.state.store)
         app.state.store.worker_limit = settings.worker_limit
         app.state.store.chunk_seconds = settings.chunk_seconds
         app.state.store.overlap_seconds = settings.overlap_seconds
@@ -371,6 +373,11 @@ def create_app(settings=None):
     @app.get('/api/recordings/{rid}', response_model=Recording)
     def recording(rid: str):
         return view(recording_or_404(rid))
+
+    @app.delete('/api/recordings/{rid}', status_code=204)
+    def delete_recording(rid: str, request: Request):
+        remove_recording(store(), app.state.accounts, getattr(request.state, 'account', None), rid)
+        return Response(status_code=204)
 
     @app.patch('/api/recordings/{rid}', response_model=Recording)
     def rename_recording(rid: str, body: RecordingRename):

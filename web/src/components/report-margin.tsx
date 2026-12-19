@@ -60,7 +60,8 @@ export function CommentMargin({ children }: { children: ReactNode }) {
       const offsets = cards.map(card => {
         const anchor = passages.find(el => el.dataset.itemId === card.dataset.thread)
         const target = anchor?.querySelector("mark") ?? anchor
-        return {card, top: target?.getBoundingClientRect().top ?? (card.dataset.thread ? Infinity : 0)}
+        // The document thread belongs at the top of the margin, independent of page scroll.
+        return {card, top: target?.getBoundingClientRect().top ?? (card.dataset.thread ? Infinity : -Infinity)}
       })
       offsets.sort((a, b) => a.top - b.top)
       offsets.forEach(({card, top}, order) => {

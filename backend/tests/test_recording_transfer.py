@@ -228,3 +228,92 @@ def test_move_rejects_active_correction(owner_app):
         f"/api/recordings/{rid}/move", json={"project_id": destination}
     )
     assert response.status_code == 409
+
+
+def test_delete_preserves_billing_and_unrelated_recordings(owner_app):
+    app, owner, _ = owner_app
+    source = create_project(owner, "Deletion fixture")
+    rid = create_finished_recording(app, owner, source)
+    other = create_finished_recording(app, owner, source)
+    store = app.state.store
+    generation = app.state.generation
+    with store.db() as db:
+        jid = db.execute("SELECT id FROM jobs WHERE recording_id=?", (rid,)).fetchone()[0]
+        db.execute("INSERT INTO segments VALUES('s',?,0,1,'deletefixture','[]')", (rid,))
+        db.execute("INSERT INTO segment_search VALUES('deletefixture','s',?)", (rid,))
+        db.execute("INSERT INTO reports VALUES('r',?,'Report','manual','{}','{}','draft',1,1,NULL)", (rid,))
+        db.execute("""INSERT INTO report_generation
+            (id,recording_id,requester,request,reference,state,stage,created,updated,period,reserved,cost)
+            VALUES('generation',?,'author','{}','{}','completed','Done',1,1,'2026-11',0,0.75)""", (rid,))
+        db.execute("""INSERT INTO ai_call_costs VALUES
+            ('a','generation','2026-11','test',0.25,'completed',NULL,1),
+            ('b','generation','2026-12','test',0.125,'uncertain',NULL,2)""")
+        db.execute("INSERT INTO audio_call_costs VALUES('c','chunk',?,'author','2026-11','test',20,0.1,'completed')", (rid,))
+        db.execute("INSERT INTO artifacts VALUES(?,'audio.wav',NULL,'audio','not-a-file')", (rid,))
+        db.execute("INSERT INTO job_progress VALUES(?,'{}',1)", (jid,))
+        def totals(db):
+            return [generation.month_cost(db, period, requester=user)
+                    for period in ('2026-11', '2026-12') for user in (None, 'author', 'other')]
+        before = totals(db)
+    target = store.root / 'sources' / rid
+    sibling = store.root / 'sources' / other
+    target.write_bytes(b'synthetic')
+    sibling.write_bytes(b'keep')
+    media = store.root / 'results' / jid / 'lease'
+    media.mkdir(parents=True)
+    (media / 'audio.wav').write_bytes(b'synthetic')
+    response = owner.delete(f'/api/recordings/{rid}')
+    assert response.status_code == 204, response.text
+    assert not target.exists() and not media.exists()
+    assert sibling.read_bytes() == b'keep'
+    assert owner.get(f'/api/recordings/{rid}').status_code == 404
+    assert owner.delete(f'/api/recordings/{rid}').status_code == 404
+    assert owner.get(f'/api/recordings/{other}').status_code == 200
+    with store.db() as db:
+        assert totals(db) == pytest.approx(before)
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        for table in ('reports','segment_search','segments','artifacts','report_generation'):
+            assert not db.execute(f'SELECT 1 FROM {table} WHERE recording_id=?',(rid,)).fetchone()
+
+
+def test_delete_requires_owner_and_rejects_active_work(owner_app):
+    app, owner, _ = owner_app
+    pid = create_project(owner, 'Owner')
+    rid = create_finished_recording(app, owner, pid)
+    path = f'/api/recordings/{rid}'
+    for role in ('viewer', 'editor'):
+        with app.state.store.db() as db:
+            db.execute('UPDATE memberships SET role=? WHERE project_id=?', (role,pid))
+        assert owner.delete(path).status_code == 403
+    with app.state.store.db() as db:
+        db.execute("UPDATE memberships SET role='owner' WHERE project_id=?", (pid,))
+        db.execute("UPDATE jobs SET state='running' WHERE recording_id=?", (rid,))
+    assert owner.delete(path).status_code == 409
+    assert owner.get(path).status_code == 200
+    draft = owner.post(f'/api/projects/{pid}/recordings',json={'title':'Incomplete','filename':'file.wav'}).json()
+    assert owner.delete('/api/recordings/' + draft['id']).status_code == 204
+
+
+def test_deleted_media_cleanup_retries_on_restart(tmp_path, monkeypatch):
+    settings = Settings(tmp_path, reserve=0)
+    with TestClient(create_app(settings)) as client:
+        project = create_project(client, 'Restart test')
+        rid = client.post(f'/api/projects/{project}/recordings',
+                          json={'title': 'Interrupted', 'filename': 'x.wav'}).json()['id']
+        source = tmp_path / 'sources' / rid
+        source.write_bytes(b'synthetic')
+        original = type(source).unlink
+
+        def busy(path, *args, **kwargs):
+            if path == source:
+                raise PermissionError("busy")
+            return original(path, *args, **kwargs)
+
+        with monkeypatch.context() as context:
+            context.setattr(type(source), "unlink", busy)
+            assert client.delete(f'/api/recordings/{rid}').status_code == 204
+        assert source.exists()
+        assert client.get(f'/api/recordings/{rid}').status_code == 404
+    with TestClient(create_app(settings)) as restarted:
+        assert restarted.get(f'/api/recordings/{rid}').status_code == 404
+        assert not source.exists()
