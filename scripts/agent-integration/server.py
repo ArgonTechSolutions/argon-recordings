@@ -76,7 +76,10 @@ def create_server():
         from argon_recordings.mcp_tools import build_server
     origin, loopback = _origin()
     bearer = _token(loopback)
-    return build_server(lambda: (origin, {"Authorization": f"Bearer {bearer}"}, None))
+    locale = (os.getenv("ARGON_MCP_LANGUAGE") or os.getenv("LC_ALL") or
+              os.getenv("LC_MESSAGES") or os.getenv("LANG") or "en")
+    language = "es" if re.split(r"[-_.@]", locale.lower())[0] == "es" else "en"
+    return build_server(lambda: (origin, {"Authorization": f"Bearer {bearer}"}, None), language)
 
 
 def main() -> None:

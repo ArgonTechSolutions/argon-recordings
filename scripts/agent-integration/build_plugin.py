@@ -8,6 +8,8 @@ ROOT = Path(__file__).resolve().parent
 FILES = (
     "plugin/plugin.json", "plugin/mcp.json", "server.py", "requirements.txt",
     "plugin/skills/recording-summary/SKILL.md",
+    "plugin/skills/recording-summary/SKILL.es.md",
+    "plugin/skills/recording-summary/references/output-contract.es.md",
     "plugin/skills/recording-summary/agents/openai.yaml",
     "plugin/skills/recording-summary/references/output-contract.md",
     "plugin/skills/recording-summary/scripts/summary_contract.py",

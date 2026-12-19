@@ -528,8 +528,24 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
       if (mode === "Loopback") {
         await choose("Test audio")
         await dialog.getByRole("alert").filter({hasText:"No shared audio"}).waitFor()
-        await dialog.getByRole("combobox",{name:"Computer audio input"}).click()
+        // A browser language change should keep the recovery controls open.
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, "languages", { value: ["es-PE"], configurable: true })
+          window.dispatchEvent(new Event("languagechange"))
+        })
+        await dialog.getByRole("alert").filter({hasText:"No se comparte audio"}).waitFor()
+        const computer = dialog.getByRole("combobox",{name:"Entrada de audio del equipo"})
+        await computer.waitFor()
+        await checkDialogFit(320)
+        await page.screenshot({path:path.join(evidence,"computer-audio-es-320.png"),fullPage:true})
+        await computer.click()
         await page.getByRole("option",{name:"Test Stereo Mix"}).click()
+        await page.evaluate(() => {
+          delete navigator.languages
+          window.dispatchEvent(new Event("languagechange"))
+        })
+        await dialog.getByRole("combobox",{name:"Computer audio input"}).getByText("Test Stereo Mix").waitFor()
+        await page.setViewportSize({width:1280,height:900})
       } else {
         await page.evaluate(() => { window.testSharedAudio = true })
       }

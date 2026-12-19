@@ -1,3 +1,4 @@
+import { useTranslation } from "@/lib/i18n"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowDownToLine,
@@ -39,13 +40,14 @@ export function RecordingActions({
   download?: () => void
   busy: boolean
 }) {
+  const t = useTranslation()
   if (!rename && !download && !remove) return null
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         className="recording-actions"
-        aria-label={`Recording actions for ${recording.title}`}
-        title="Recording actions"
+        aria-label={t("Recording actions for {title}", { title: recording.title })}
+        title={t("Recording actions")}
       >
         <Ellipsis size={20} />
       </DropdownMenuTrigger>
@@ -53,19 +55,19 @@ export function RecordingActions({
         {download && (
           <DropdownMenuItem onClick={download}>
             <ArrowDownToLine />
-            Download transcript
+            {t("Download transcript")}
           </DropdownMenuItem>
         )}
         {rename && (
           <DropdownMenuItem onClick={rename}>
             <Pencil />
-            Rename
+            {t("Rename")}
           </DropdownMenuItem>
         )}
         {move && (
           <DropdownMenuItem disabled={busy} onClick={move}>
             <FolderInput />
-            Move to project
+            {t("Move to project")}
           </DropdownMenuItem>
         )}
         {remove && (
@@ -77,11 +79,11 @@ export function RecordingActions({
               onClick={remove}
             >
               <Trash2 />
-              Delete recording
+              {t("Delete recording")}
             </DropdownMenuItem>
             {busy && (
               <p className="px-3 py-2 text-xs text-muted-foreground">
-                Available after processing.
+                {t("Available after processing.")}
               </p>
             )}
           </>
@@ -100,6 +102,7 @@ export function DeleteRecording({
   close: () => void
   onDeleted: () => void
 }) {
+  const t = useTranslation()
   const cache = useQueryClient()
   const deletion = useMutation({
     mutationFn: () =>
@@ -130,11 +133,9 @@ export function DeleteRecording({
         className="max-h-[90dvh] overflow-y-auto"
       >
         <DialogHeader>
-          <DialogTitle>Delete recording?</DialogTitle>
+          <DialogTitle>{t("Delete recording?")}</DialogTitle>
           <DialogDescription className="wrap-anywhere">
-            This permanently deletes <strong>{recording.title}</strong>, its
-            original file, transcript, reports and annotations for everyone in
-            this project. This cannot be undone.
+            {t("This permanently deletes")}{" "}<strong>{recording.title}</strong>{t(", its original file, transcript, reports and annotations for everyone in this project. This cannot be undone.")}
           </DialogDescription>
         </DialogHeader>
         {deletion.isError && <p role="alert">{deletion.error.message}</p>}
@@ -144,14 +145,14 @@ export function DeleteRecording({
             disabled={deletion.isPending}
             onClick={close}
           >
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button
             variant="destructive"
             disabled={deletion.isPending}
             onClick={() => deletion.mutate()}
           >
-            {deletion.isPending ? "Deleting…" : "Delete recording"}
+            {deletion.isPending ? t("Deleting…") : t("Delete recording")}
           </Button>
         </DialogFooter>
       </DialogContent>

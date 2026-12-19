@@ -1,3 +1,4 @@
+import { translate } from "@/lib/i18n"
 type Engine =
   | "Whisper Tiny"
   | "Turbo"
@@ -40,15 +41,15 @@ export function describeSample(s: Sample) {
   return [
     s.engine,
     s.audioMs > 0
-      ? seconds(s.audioMs) + " audio in " + seconds(s.elapsedMs)
+      ? seconds(s.audioMs) + translate(" audio in ") + seconds(s.elapsedMs)
       : null,
     s.audioMs > 0
-      ? (s.audioMs / Math.max(1, s.elapsedMs)).toFixed(2) + "× realtime"
+      ? (s.audioMs / Math.max(1, s.elapsedMs)).toFixed(2) + translate("× realtime")
       : null,
-    s.loadMs != null ? "Load " + seconds(s.loadMs) : null,
-    s.queued != null ? "Queued " + s.queued : null,
-    s.waitMs != null ? "Wait " + seconds(s.waitMs) : null,
-    s.skipped != null ? "Skipped " + s.skipped : null,
+    s.loadMs != null ? translate("Load ") + seconds(s.loadMs) : null,
+    s.queued != null ? translate("Queued ") + s.queued : null,
+    s.waitMs != null ? translate("Wait ") + seconds(s.waitMs) : null,
+    s.skipped != null ? translate("Skipped ") + s.skipped : null,
   ]
     .filter(Boolean)
     .join(" · ")

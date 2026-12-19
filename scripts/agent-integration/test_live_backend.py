@@ -53,6 +53,7 @@ async def sdk_client(origin,token,remote):
                 yield client
     else:
         env={'PATH':os.environ.get('PATH',''),'ARGON_RECORDINGS_API_ORIGIN':origin,
+             'ARGON_MCP_LANGUAGE':'es-PE','LANG':'en_US.UTF-8',
              'ARGON_AGENT_TOKEN':token,'ARGON_AGENT_ALLOW_ENV_TOKEN':'1'}
         params=StdioServerParameters(command=sys.executable,args=[str(Path(__file__).with_name('server.py'))],env=env)
         async with Client(params) as client:
@@ -134,6 +135,9 @@ async def exercise(origin,token,pid,rid,image,browser,headers,grant_id,remote):
     async with sdk_client(origin,token,remote) as client:
         assert len((await client.list_tools()).tools)==14
         skill=(await client.call_tool('get_summary_guide',{})).structured_content
+        assert ('# Recording summary' if remote else '# Resumen de grabaciones') in skill['instructions']
+        other=(await client.call_tool('get_summary_guide',{'language':'es' if remote else 'en'})).structured_content
+        assert ('# Resumen de grabaciones' if remote else '# Recording summary') in other['instructions']
         assert 'draft_schema' not in skill
         assert 'summary_contract.py' not in skill['instructions']+skill['output_contract']
         draft_guide=(await client.call_tool('get_summary_guide',{'include_draft_schema':True})).structured_content

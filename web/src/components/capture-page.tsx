@@ -1,3 +1,4 @@
+import { useTranslation } from "@/lib/i18n"
 import { useEffect, useRef, type ReactNode } from "react"
 import {
   ArrowLeft,
@@ -35,8 +36,8 @@ const sources = [
     description: "Invite a participant or record a Meet tab.",
     icon: Users,
   },
-]
-const steps = ["Source", "Setup", "Record", "Review"]
+] as const
+const steps = ["Source", "Setup", "Record", "Review"] as const
 
 export function CapturePage({
   project,
@@ -57,6 +58,7 @@ export function CapturePage({
   onChoose: (id: string) => void
   children: ReactNode
 }) {
+  const t = useTranslation()
   const active = sources.find(
     (s) => s.id === (mode === "camera-only" ? "camera" : mode)
   )
@@ -70,13 +72,13 @@ export function CapturePage({
     <main className="live-capture-page" data-testid="live-capture-page">
       <header className="live-capture-header">
         <Button type="button" size="sm" variant="ghost" onClick={onLeave}>
-          <ArrowLeft size={15} /> Back to library
+          <ArrowLeft size={15} /> {t("Back to library")}
         </Button>
         <span>{project}</span>
       </header>
-      <section className="capture-workspace" aria-label="Live recording">
+      <section className="capture-workspace" aria-label={t("Live recording")}>
         {mode !== "meet" && (
-          <ol className="capture-steps" aria-label="Recording progress">
+          <ol className="capture-steps" aria-label={t("Recording progress")}>
             {steps.map((label, index) => (
               <li
                 key={label}
@@ -84,21 +86,21 @@ export function CapturePage({
                 data-done={index < step}
               >
                 <span>{index < step ? <Check size={13} /> : index + 1}</span>
-                {label}
+                {t(label)}
               </li>
             ))}
           </ol>
         )}
         <h1 tabIndex={-1} ref={heading}>
           {!active
-            ? "What would you like to record?"
+            ? t("What would you like to record?")
             : review
-              ? "Review your recording"
+              ? t("Review your recording")
               : recording
-                ? "Recording in progress"
+                ? t("Recording in progress")
                 : mode === "meet"
                   ? "Google Meet"
-                  : active.title + " setup"}
+                  : t("{source} setup", { source: t.locale === "es" ? t(active.title).toLowerCase() : t(active.title) })}
         </h1>
         {!active ? (
           <div className="capture-sources">
@@ -106,13 +108,13 @@ export function CapturePage({
               <button
                 type="button"
                 key={id}
-                aria-label={title}
+                aria-label={t(title)}
                 onClick={() => onChoose(id)}
               >
                 <Icon size={22} strokeWidth={1.6} />
                 <span>
-                  <strong>{title}</strong>
-                  <small>{description}</small>
+                  <strong>{t(title)}</strong>
+                  <small>{t(description)}</small>
                 </span>
                 <ChevronRight size={17} />
               </button>
@@ -128,7 +130,7 @@ export function CapturePage({
                 disabled={pending}
                 onClick={() => onChoose("")}
               >
-                <ArrowLeft size={13} /> Change source
+                <ArrowLeft size={13} /> {t("Change source")}
               </Button>
             )}
             {children}

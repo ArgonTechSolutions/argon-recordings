@@ -1,3 +1,4 @@
+import { useTranslation } from "@/lib/i18n"
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
@@ -21,6 +22,7 @@ export function MoveRecording({
   close: () => void
   onMoved: (recording: Recording) => void
 }) {
+  const t = useTranslation()
   const cache = useQueryClient()
   const [destination, setDestination] = useState("")
   const choices = projects.filter(
@@ -54,20 +56,20 @@ export function MoveRecording({
     >
       <DialogContent aria-describedby={undefined}>
         <DialogHeader>
-          <DialogTitle>Move recording</DialogTitle>
+          <DialogTitle>{t("Move recording")}</DialogTitle>
         </DialogHeader>
         <div className="rename-form">
           <strong className="wrap-anywhere">{recording.title}</strong>
           {choices.length ? (
             <>
               <label>
-                Destination project
+                {t("Destination project")}
                 <ValueSelect
-                  label="Destination project"
+                  label={t("Destination project")}
                   className="w-full"
                   value={destination}
                   items={[
-                    { value: "", label: "Choose a project" },
+                    { value: "", label: t("Choose a project") },
                     ...choices.map((p) => ({ value: p.id, label: p.name })),
                   ]}
                   disabled={move.isPending}
@@ -78,22 +80,19 @@ export function MoveRecording({
                 />
               </label>
               <p>
-                The recording, transcript and reports will use the destination
-                project's access permissions. Members of the original project
-                may lose access.
+                {t("The recording, transcript and reports will use the destination project's access permissions. Members of the original project may lose access.")}
               </p>
               <Button
                 disabled={!target || move.isPending}
                 onClick={() => move.mutate()}
               >
-                {move.isPending ? "Moving…" : "Move recording"}
+                {move.isPending ? t("Moving…") : t("Move recording")}
               </Button>
               {move.isError && <p role="alert">{move.error.message}</p>}
             </>
           ) : (
             <p>
-              Create another project or ask for editing access to the
-              destination project.
+              {t("Create another project or ask for editing access to the destination project.")}
             </p>
           )}
         </div>

@@ -1,3 +1,4 @@
+import { translate } from "@/lib/i18n"
 // Browser binary/JSON transport only; all credential verification is server-side.
 import { request } from "./api"
 
@@ -15,11 +16,11 @@ type Descriptor = { id: string; type: PublicKeyCredentialType }
 export async function performPasskey(
   register: boolean,
   code = "",
-  name = "Passkey"
+  name = translate("Passkey")
 ) {
   if (!window.isSecureContext || !window.PublicKeyCredential)
     throw new Error(
-      "Passkeys require HTTPS or a localhost SSH tunnel and a supported browser."
+      translate("Passkeys require HTTPS or a localhost SSH tunnel and a supported browser.")
     )
   const kind = register ? "register" : "authenticate"
   const options = await request<Record<string, unknown>>(
@@ -59,7 +60,7 @@ export async function performPasskey(
       } as PublicKeyCredentialRequestOptions,
     })) as PublicKeyCredential | null
   }
-  if (!credential) throw new Error("Passkey request was cancelled. Try again.")
+  if (!credential) throw new Error(translate("Passkey request was cancelled. Try again."))
   const response = credential.response
   const json = {
     id: credential.id,

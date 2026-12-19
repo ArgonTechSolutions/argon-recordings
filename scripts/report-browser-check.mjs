@@ -26,6 +26,32 @@ try {
  await page.goto(base); await page.locator('.recording-card').first().click()
  await page.getByRole('tab',{name:'Reports',exact:true}).click()
  await page.getByRole('heading',{name:'Create a report'}).waitFor()
+ // The interface may change while an editor has an unsaved request.
+ await page.setViewportSize({width:1440,height:900})
+ await page.getByLabel('Questions, figures or comments').fill('Keep this text · 12')
+ const originalLanguage=await page.locator('.report-create-settings summary .muted').innerText()
+ const selectLanguage=async option=>{
+   await page.locator('.language-select').getByRole('combobox').click()
+   await page.getByRole('option',{name:option,exact:typeof option==='string'}).click()
+   await page.getByRole('listbox',{includeHidden:true}).waitFor({state:'hidden'})
+ }
+ await selectLanguage('Español')
+ await page.getByRole('heading',{name:'Crear informe',exact:true}).waitFor()
+ assert.ok(await page.getByRole('radio',{name:'Detallado',exact:true}).isChecked())
+ await page.getByRole('button',{name:'Generar borrador',exact:true}).waitFor()
+ assert.equal(await page.getByLabel('Preguntas, cifras o comentarios').inputValue(),'Keep this text · 12')
+ assert.equal(await page.locator('.report-create-settings summary .muted').innerText(),
+   originalLanguage.startsWith('English')?'Inglés · Grabación completa':'Español · Grabación completa')
+ for(const width of [320,390,1440]){
+   await page.setViewportSize({width,height:900})
+   // Let responsive toolbar styles settle when switching desktop to mobile.
+   await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth,null,{timeout:2000})
+   await page.screenshot({path:path.join(evidence,'report-es-'+width+'.png'),fullPage:true})
+ }
+ await selectLanguage(/Automático/)
+ await page.getByLabel('Questions, figures or comments').fill('')
+ await page.setViewportSize({width:390,height:844})
+ result.checks.push('interface switch retains editor text and separate report language at 320, 390 and 1440px')
  assert.equal(await page.locator('.report-source').getAttribute('open'),null)
  const createButton=page.getByRole('button',{name:'Generate draft',exact:true})
  const iconAlignment=await createButton.evaluate(button=>{const b=button.getBoundingClientRect(),i=button.querySelector('svg').getBoundingClientRect();return {offset:Math.abs((b.top+b.height/2)-(i.top+i.height/2)),marginBottom:getComputedStyle(button.querySelector('svg')).marginBottom}})
@@ -329,6 +355,15 @@ try {
 
  await page.getByRole('button',{name:/^Comments & corrections/}).click()
  await page.getByRole('button',{name:'Request changes',exact:true}).first().click()
+ await page.setViewportSize({width:1440,height:900})
+ await selectLanguage('Español')
+ await page.getByRole('button',{name:'Buscar detalles que faltan'}).click()
+ const changesEs=page.getByLabel('Cambios que quieres solicitar',{exact:true})
+ assert.match(await changesEs.inputValue(),/Compara este informe con toda la transcripción seleccionada/)
+ await page.getByRole('button',{name:'Generar propuesta',exact:true}).waitFor()
+ await changesEs.fill('')
+ await selectLanguage(/Automático/)
+ await page.setViewportSize({width:390,height:844})
  await page.getByRole('button',{name:'Find missing details'}).click()
  assert.match(await page.getByLabel('Changes to request',{exact:true}).inputValue(),/selected transcript/)
  assert.equal((await(await page.request.get(base+`/api/recordings/${rid}/report-generation`)).json()).jobs.length,5,'Filling the suggestion must not submit a paid job')

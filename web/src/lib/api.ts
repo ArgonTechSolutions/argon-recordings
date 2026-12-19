@@ -1,3 +1,4 @@
+import { translate, translateDetail } from "@/lib/i18n"
 import { accountHeaders } from "./account-session"
 import type { components } from "./schema"
 import { previewRequest } from "./preview"
@@ -20,7 +21,7 @@ export const preview = new URLSearchParams(window.location.search).has(
 export class ApiError extends Error {
   readonly code?: string
   constructor(message: string, code?: string) {
-    super(message)
+    super(translateDetail(message))
     this.code = code
   }
 }
@@ -44,7 +45,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
         ? error.detail
         : typeof error?.detail?.message === "string"
           ? error.detail.message
-          : `Request failed (${response.status})`,
+          : translate("Request failed ({status})", { status: response.status }),
       typeof error?.detail?.code === "string" ? error.detail.code : undefined
     )
   }
@@ -73,22 +74,22 @@ export function uploadSource(
       try {
         data = JSON.parse(xhr.responseText)
       } catch {
-        reject(new Error("Invalid upload response"))
+        reject(new Error(translate("Invalid upload response")))
         return
       }
       if (xhr.status >= 200 && xhr.status < 300) resolve(data)
       else
         reject(
           new Error(
-            typeof data.detail === "string" ? data.detail : "Upload failed"
+            typeof data.detail === "string" ? translateDetail(data.detail) : translate("Upload failed")
           )
         )
     }
-    xhr.onerror = () => reject(new Error("Upload connection failed"))
-    xhr.onabort = () => reject(new Error("Upload cancelled"))
+    xhr.onerror = () => reject(new Error(translate("Upload connection failed")))
+    xhr.onabort = () => reject(new Error(translate("Upload cancelled")))
     signal.addEventListener("abort", () => xhr.abort(), { once: true })
     if (signal.aborted) {
-      reject(new Error("Upload cancelled"))
+      reject(new Error(translate("Upload cancelled")))
       return
     }
     xhr.send(file)

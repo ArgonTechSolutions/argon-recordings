@@ -1,3 +1,4 @@
+import { useTranslation } from "@/lib/i18n"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
@@ -27,6 +28,7 @@ export function VisualMarks({
   canEdit: boolean
   seek: (time: number) => void
 }) {
+  const t = useTranslation()
   const cache = useQueryClient()
   const base = `/api/recordings/${recordingId}`
   const key = ["marks", recordingId]
@@ -101,9 +103,9 @@ export function VisualMarks({
     setPinned(mark.pinned)
   }
   return (
-    <section className="visual-marks" aria-label="Timeline marks">
+    <section className="visual-marks" aria-label={t("Timeline marks")}>
       <div className="panel-heading">
-        <h3>Marks</h3>
+        <h3>{t("Marks")}</h3>
         {canEdit && (
           <Button
             size="sm"
@@ -111,12 +113,12 @@ export function VisualMarks({
             disabled={busy || marks.data?.revision === 0}
             onClick={() => change.mutate({ action: "undo" })}
           >
-            Undo
+            {t("Undo")}
           </Button>
         )}
       </div>
       {(marks.isError || evidence.isError) && (
-        <p role="alert">Marks could not be loaded.</p>
+        <p role="alert">{t("Marks could not be loaded.")}</p>
       )}
       <ul>
         {marks.data?.marks
@@ -132,14 +134,14 @@ export function VisualMarks({
                 {mark.interval.end !== mark.interval.start
                   ? `–${stamp(mark.interval.end)}`
                   : ""}{" "}
-                · {mark.label || "Mark"}
-                {mark.pinned ? " · Pinned" : ""}
+                · {mark.label || t("Mark")}
+                {mark.pinned ? t(" · Pinned") : ""}
               </button>
               <a
                 href={`/?${new URLSearchParams({ project: projectId, recording: recordingId, at: String(mark.interval.start) })}`}
-                aria-label={`Link to ${mark.label || "mark"}`}
+                aria-label={t("Link to {value}", { value: mark.label || t("mark") })}
               >
-                Link
+                {t("Link")}
               </a>
               {canEdit && (
                 <>
@@ -149,7 +151,7 @@ export function VisualMarks({
                     disabled={busy}
                     onClick={() => edit(mark)}
                   >
-                    Edit
+                    {t("Edit")}
                   </Button>
                   <Button
                     size="sm"
@@ -159,7 +161,7 @@ export function VisualMarks({
                       change.mutate({ action: "delete", id: mark.id })
                     }
                   >
-                    Remove
+                    {t("Remove")}
                   </Button>
                 </>
               )}
@@ -175,7 +177,7 @@ export function VisualMarks({
         >
           <div className="mark-times">
             <label>
-              Start (s)
+              {t("Start (s)")}
               <Input
                 type="number"
                 min={0}
@@ -194,10 +196,10 @@ export function VisualMarks({
                 if (end < time) setEnd(time)
               }}
             >
-              Start here
+              {t("Start here")}
             </Button>
             <label>
-              End (s)
+              {t("End (s)")}
               <Input
                 type="number"
                 min={start}
@@ -216,11 +218,11 @@ export function VisualMarks({
                 if (start > time) setStart(time)
               }}
             >
-              End here
+              {t("End here")}
             </Button>
           </div>
           <label>
-            Label
+            {t("Label")}
             <Input
               value={label}
               maxLength={150}
@@ -229,12 +231,12 @@ export function VisualMarks({
           </label>
           <div className="mark-actions">
             <ValueSelect
-              label="Visual policy"
+              label={t("Visual policy")}
               value={policy}
               items={[
-                { value: "auto", label: "Auto" },
-                { value: "still", label: "Readable still" },
-                { value: "motion", label: "Motion" },
+                { value: "auto", label: t("Auto") },
+                { value: "still", label: t("Readable still") },
+                { value: "motion", label: t("Motion") },
               ]}
               onChange={(v) => setPolicy(v as Mark["policy"])}
             />
@@ -244,10 +246,10 @@ export function VisualMarks({
                 checked={pinned}
                 onChange={(e) => setPinned(e.target.checked)}
               />{" "}
-              Pin
+              {t("Pin")}
             </label>
             <Button type="submit" disabled={busy || !valid}>
-              {editing ? "Save mark" : "Add mark"}
+              {editing ? t("Save mark") : t("Add mark")}
             </Button>
             {editing && (
               <Button
@@ -255,7 +257,7 @@ export function VisualMarks({
                 variant="ghost"
                 onClick={() => setEditing(null)}
               >
-                Cancel
+                {t("Cancel")}
               </Button>
             )}
           </div>

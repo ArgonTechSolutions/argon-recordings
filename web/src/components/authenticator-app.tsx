@@ -1,3 +1,4 @@
+import { useTranslation } from "@/lib/i18n"
 import { useState } from "react"
 import { ApiError, request } from "@/lib/api"
 import { Button } from "@/components/ui/button"
@@ -19,6 +20,7 @@ export function AuthenticatorApp({
   onCancel: () => void
   onReverify?: () => Promise<void>
 }) {
+  const t = useTranslation()
   const [provision, setProvision] = useState<Setup | null>(null)
   const [busy, setBusy] = useState(false)
   const [needsReverification, setNeedsReverification] = useState(false)
@@ -52,20 +54,20 @@ export function AuthenticatorApp({
       setNeedsReverification(
         error instanceof ApiError && error.code === "reauthentication_required"
       )
-      setError(error instanceof Error ? error.message : "Please try again.")
+      setError(error instanceof Error ? error.message : t("Please try again."))
     } finally {
       setBusy(false)
     }
   }
   return (
     <form className="account-form" onSubmit={submit}>
-      <h3>{setup ? "Set up authenticator app" : "Authenticator code"}</h3>
+      <h3>{setup ? t("Set up authenticator app") : t("Authenticator code")}</h3>
       {setup && !provision && (
         <>
-          <p>Use Google Authenticator or another compatible app.</p>
+          <p>{t("Use Google Authenticator or another compatible app.")}</p>
           {needsEnrollmentCode && (
             <label>
-              Enrollment code
+              {t("Enrollment code")}
               <Input
                 name="enrollment"
                 type="password"
@@ -79,16 +81,16 @@ export function AuthenticatorApp({
       )}
       {provision && (
         <>
-          <p>Scan this QR code, then enter the six-digit code from your app.</p>
+          <p>{t("Scan this QR code, then enter the six-digit code from your app.")}</p>
           <img
             className="authenticator-qr"
             src={provision.qr}
-            alt="Scan to add Argon Recordings to your authenticator app"
+            alt={t("Scan to add Argon Recordings to your authenticator app")}
           />
           <details>
-            <summary>Can’t scan the code?</summary>
+            <summary>{t("Can’t scan the code?")}</summary>
             <label>
-              Setup key
+              {t("Setup key")}
               <Input
                 value={provision.secret}
                 readOnly
@@ -101,7 +103,7 @@ export function AuthenticatorApp({
       )}
       {(!setup || provision) && (
         <label>
-          Six-digit code
+          {t("Six-digit code")}
           <Input
             key="otp"
             name="otp"
@@ -116,10 +118,10 @@ export function AuthenticatorApp({
       )}
       <Button type="submit" disabled={busy}>
         {busy
-          ? "Please wait…"
+          ? t("Please wait…")
           : setup && !provision
-            ? "Show QR code"
-            : "Verify code"}
+            ? t("Show QR code")
+            : t("Verify code")}
       </Button>
       <Button
         variant="ghost"
@@ -134,7 +136,7 @@ export function AuthenticatorApp({
           onCancel()
         }}
       >
-        Cancel
+        {t("Cancel")}
       </Button>
       {error && <p role="alert">{error}</p>}
       {needsReverification && onReverify && (
@@ -153,14 +155,14 @@ export function AuthenticatorApp({
               setError(
                 error instanceof Error
                   ? error.message
-                  : "Verification could not be completed. Try again."
+                  : t("Verification could not be completed. Try again.")
               )
             } finally {
               setBusy(false)
             }
           }}
         >
-          Verify passkey again
+          {t("Verify passkey again")}
         </Button>
       )}
     </form>

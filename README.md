@@ -4,6 +4,12 @@ A self-hosted workspace for finding the useful moments in recordings. Built by A
 
 **Current stage: public source preview, not a public alpha.** Code license selection is pending. This is not yet a licensed open-source release.
 
+## Interface language
+
+Choose **English**, **Español** or **Automatic** on the sign-in screen, in the sidebar or in administration. Automatic mode uses the first supported language in the browser’s ordered preferences, including regional variants like `es-PE`, and falls back to English. The browser remembers manual choices for this site and shares them across tabs. Selecting Automatic clears the override. When storage is unavailable, a choice lasts until the page reloads.
+
+This setting leaves recordings, transcripts and saved reports unchanged. Choose spoken, live preview and report languages in their respective controls. See [MCP language selection](docs/AGENT-ACCESS.md#language) for connected agents.
+
 ## Implemented
 
 - Projects and recording library, with a clearly labelled synthetic design preview.
@@ -99,6 +105,7 @@ cd web
 npm ci
 npm run build
 npm run lint
+node --test ../scripts/language-check.mjs
 ```
 
 Backend tests use temporary data and synthetic speech inference. The real embedding integration test is opt-in:

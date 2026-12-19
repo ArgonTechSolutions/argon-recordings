@@ -29,3 +29,9 @@ Account mode is required. The configured HTTPS origin is the OAuth issuer. HTTP 
 OAuth uses authorization codes with S256 PKCE. Approvals are tied to the Recordings app session and a ten-minute browser request. A code expires in two minutes and can be redeemed once. Access tokens expire within one hour. Refresh tokens rotate within the grant lifetime and reuse of an old refresh token revokes the grant. The server persists credential digests. Browser cookies, legacy agent tokens and worker credentials cannot authenticate `/mcp`.
 
 The [developer integration notes](../scripts/agent-integration/README.md) cover the SDK checks and compatibility with older stdio installations. Browser, SDK and CLI tests use disposable accounts. Production reachability and live account access require separate validation.
+
+## Language
+
+Browser consent and connection prompts follow the interface language. The remote MCP client can request English or Spanish with its `Accept-Language` header. The server uses the highest positive language preference it supports and defaults to English. This applies to tool descriptions, prompts and the hosted summary guide. For a particular guide, pass `language="es"` or `language="en"` to `get_summary_guide`. Project names, recording content, tool identifiers and JSON fields stay unchanged.
+
+The legacy stdio adapter uses `ARGON_MCP_LANGUAGE`, then `LC_ALL`, `LC_MESSAGES` or `LANG` from its process environment. A client running outside the browser has no access to the browser’s saved preference.

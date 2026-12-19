@@ -125,3 +125,27 @@
 .transcription-debug ol { max-height: 28dvh; overflow-y: auto; font-variant-numeric: tabular-nums; }
 .transcription-debug li { padding: 8px 0; border-top: 1px solid var(--border); }
 .transcription-debug p, .transcription-debug time { color: var(--muted-foreground); }
+
+.language-select {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding-inline: 9px;
+  color: var(--muted-foreground);
+  min-width: 0;
+  font-size: 12px;
+}
+.language-select > svg { flex: none; }
+.sidebar-bottom .language-select { padding-inline-end: 0; }
+.language-select [data-slot="select-value"] { white-space: normal; line-height: 1.25; }
+.language-select [data-slot="select-trigger"] {
+  width: 100%; min-width: 0; height: 34px; padding: 0;
+  font: inherit; color: inherit; letter-spacing: normal; text-transform: none;
+  border: 0;
+}
+.language-select:hover { background: var(--muted); color: var(--foreground); }
+.account-screen > .language-select, .agent-consent .language-select {
+  width: min(210px, 100%); justify-self: end; margin-bottom: 8px;
+}
+.account-screen > .account-form, .account-screen > .account-form > * { min-width: 0; }
+.account-screen button, .admin-screen button { white-space: normal; height: auto; min-height: 36px; }

@@ -1,3 +1,4 @@
+import { translate, translateDetail, useTranslation } from "@/lib/i18n"
 import { recordSample } from "@/lib/transcription-debug"
 import { browserWhisper } from "@/lib/browser-whisper"
 import {
@@ -27,6 +28,7 @@ export function LiveTranscript({
   setup,
   pending,
 }: Props) {
+  const t = useTranslation()
   const [mode, setMode] = useState("off")
   const local = useRef<ReturnType<typeof browserWhisper> | null>(null)
   const [model, setModel] = useState<"loading" | "ready" | "failed">("loading")
@@ -107,7 +109,7 @@ export function LiveTranscript({
     const fail = (message: string) => {
       if (signal.aborted) return
       controller.abort()
-      setError(message + " Your recording is unaffected.")
+      setError(message + translate(" Your recording is unaffected."))
     }
     async function send(token: string) {
       if (sending) return
@@ -136,7 +138,7 @@ export function LiveTranscript({
             )
           }
           if (mode === "device") {
-            if (!tiny) return fail("Local preview unavailable.")
+            if (!tiny) return fail(translate("Local preview unavailable."))
             const text = await tiny.transcribe(pcm, previewLanguage)
             if (signal.aborted) return
             measure()
@@ -171,8 +173,8 @@ export function LiveTranscript({
             const body = await response.json().catch(() => null)
             fail(
               typeof body?.detail === "string"
-                ? body.detail
-                : "Live transcript unavailable."
+                ? translateDetail(body.detail)
+                : translate("Live transcript unavailable.")
             )
             return
           }
@@ -184,7 +186,7 @@ export function LiveTranscript({
           setCaption(next)
         }
       } catch {
-        fail("Live transcript disconnected.")
+        fail(translate("Live transcript disconnected."))
       } finally {
         sending = false
       }
@@ -197,7 +199,7 @@ export function LiveTranscript({
       setCaption("")
       setError("")
       if (!stream?.getAudioTracks().length)
-        return fail("No audio input for live transcription.")
+        return fail(translate("No audio input for live transcription."))
       const token = crypto.randomUUID()
       context = new AudioContext({ sampleRate: rate })
       await context.resume()
@@ -210,25 +212,25 @@ export function LiveTranscript({
         if (signal.aborted) return
         if (data.finish) close()
         if (cloud && queue.length >= 12)
-          return fail("Live transcript fell behind and stopped.")
+          return fail(translate("Live transcript fell behind and stopped."))
         if (!cloud && queue.length >= 2) {
           queue.shift()
           skipped++
           setError(
-            "Transcription is catching up. Some preview audio was skipped. This does not affect the recording."
+            translate("Transcription is catching up. Some preview audio was skipped. This does not affect the recording.")
           )
         }
         queue.push({ ...data, received: performance.now() })
         void send(token)
       }
-      node.onprocessorerror = () => fail("Live audio processing stopped.")
+      node.onprocessorerror = () => fail(translate("Live audio processing stopped."))
       context
         .createMediaStreamSource(stream)
         .connect(node)
         .connect(context.destination)
     }
     void start().catch(() =>
-      fail("This browser could not start live transcription.")
+      fail(translate("This browser could not start live transcription."))
     )
     return () => {
       stopped = true
@@ -244,12 +246,12 @@ export function LiveTranscript({
   if (setup)
     return (
       <fieldset className="caption-options" disabled={pending}>
-        <legend>Live preview</legend>
+        <legend>{t("Live preview")}</legend>
         <div>
           {[
-            ["off", "Off"],
-            ["device", "Local"],
-            ["server", "Self-hosted"],
+            ["off", t("Off")],
+            ["device", t("Local")],
+            ["server", t("Self-hosted")],
             ...(apiAvailable ? [["openai", "OpenAI Realtime"]] : []),
           ].map(([value, label]) => (
             <label key={value}>
@@ -276,32 +278,32 @@ export function LiveTranscript({
         </div>
         <p>
           {mode === "openai"
-            ? "Audio streams to OpenAI. Live captions are billed separately from the saved transcript."
+            ? t("Audio streams to OpenAI. Live captions are billed separately from the saved transcript.")
             : mode === "device"
-              ? "Whisper Tiny runs here. Choose the final engine in Review."
+              ? t("Whisper Tiny runs here. Choose the final engine in Review.")
               : mode === "server"
-                ? "Six-second clips go to the server. Captions may lag or skip clips when busy."
-                : "Choose the final transcription in Review."}
+                ? t("Six-second clips go to the server. Captions may lag or skip clips when busy.")
+                : t("Choose the final transcription in Review.")}
         </p>
         {mode === "device" && (
           <small className="preview-model">
             <select
-              aria-label="Preview language"
+              aria-label={t("Preview language")}
               value={previewLanguage}
               onChange={(e) => setPreviewLanguage(e.target.value)}
             >
-              <option value="es">Spanish</option>
-              <option value="en">English</option>
+              <option value="es">{t("Spanish")}</option>
+              <option value="en">{t("English")}</option>
             </select>
             <span role="status">
               {model === "ready" ? (
-                "Whisper Tiny ready"
+                t("Whisper Tiny ready")
               ) : model === "failed" ? (
                 <button type="button" onClick={prepareLocal}>
-                  Retry download
+                  {t("Retry download")}
                 </button>
               ) : (
-                "Loading Whisper Tiny… (~41 MB)"
+                t("Loading Whisper Tiny… (~41 MB)")
               )}
             </span>
           </small>
@@ -310,20 +312,20 @@ export function LiveTranscript({
     )
   if (mode === "off") return null
   return (
-    <section className="live-transcript-panel" aria-label="Live transcript">
+    <section className="live-transcript-panel" aria-label={t("Live transcript")}>
       <h2>
-        {stream ? "Live transcript" : "Temporary preview"} ·{" "}
+        {stream ? t("Live transcript") : t("Temporary preview")} ·{" "}
         {mode === "server"
-          ? "Self-hosted"
+          ? t("Self-hosted")
           : mode === "device"
-            ? "Local"
+            ? t("Local")
             : "OpenAI Realtime"}
       </h2>
       {stream && mode === "device" && !error && model !== "ready" && (
         <p role="status">
           {model === "loading"
-            ? "Loading Whisper Tiny…"
-            : "Local preview unavailable. Recording continues."}
+            ? t("Loading Whisper Tiny…")
+            : t("Local preview unavailable. Recording continues.")}
         </p>
       )}
       {debugId && stats && <small>{stats}</small>}
@@ -332,7 +334,7 @@ export function LiveTranscript({
         ref={output}
         className="live-transcript-scroll wrap-anywhere"
         role="region"
-        aria-label="Transcript preview"
+        aria-label={t("Transcript preview")}
         tabIndex={0}
         aria-live={following ? "polite" : "off"}
         onScroll={({ currentTarget: area }) => {
@@ -343,7 +345,7 @@ export function LiveTranscript({
       >
         {caption ||
           (stream && !error && (mode !== "device" || model === "ready")
-            ? "Listening…"
+            ? t("Listening…")
             : "")}
       </p>
       {!following && (
@@ -355,7 +357,7 @@ export function LiveTranscript({
             setFollowing(true)
           }}
         >
-          ↓ Jump to latest
+          {t("↓ Jump to latest")}
         </button>
       )}
     </section>

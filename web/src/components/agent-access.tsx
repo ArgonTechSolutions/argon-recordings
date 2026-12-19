@@ -1,3 +1,5 @@
+import { LanguageSelect } from "@/components/language-select"
+import { translate, useTranslation } from "@/lib/i18n"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Check, Copy, RefreshCw, ShieldCheck } from "lucide-react"
@@ -19,11 +21,11 @@ type Grant = components["schemas"]["GrantView"]
 type Page = "Setup" | "Connections"
 type Consent = { client_name: string; redirect_uri: string; expires: number }
 const grantsPath = "/api/auth/agent-grants"
-const date = (seconds: number) => new Date(seconds * 1000).toLocaleString()
 const failure = (error: unknown) =>
-  error instanceof Error ? error.message : "Could not update your connections."
+  error instanceof Error ? error.message : translate("Could not update your connections.")
 
 function CopyPrompt({ text, label }: { text: string; label: string }) {
+  const t = useTranslation()
   const [state, setState] = useState<"ready" | "copied" | "manual">("ready")
   const copy = async () => {
     try {
@@ -45,12 +47,12 @@ function CopyPrompt({ text, label }: { text: string; label: string }) {
       <Button type="button" onClick={copy}>
         {state === "copied" ? <Check /> : <Copy />}
         <span aria-live="polite">
-          {state === "copied" ? "Copied" : `Copy ${label.toLowerCase()}`}
+          {state === "copied" ? t("Copied") : t("Copy {value}", { value: label.toLowerCase() })}
         </span>
       </Button>
       {state === "manual" && (
         <p role="status">
-          Clipboard unavailable. Select the text above and copy it manually.
+          {t("Clipboard unavailable. Select the text above and copy it manually.")}
         </p>
       )}
     </div>
@@ -58,6 +60,7 @@ function CopyPrompt({ text, label }: { text: string; label: string }) {
 }
 
 function Setup() {
+  const t = useTranslation()
   const [client, setClient] = useState("codex")
   const metadata = useQuery({
     queryKey: ["mcp-resource"],
@@ -67,61 +70,57 @@ function Setup() {
       ),
     retry: false,
   })
-  if (metadata.isPending) return <p>Finding the remote server…</p>
+  if (metadata.isPending) return <p>{t("Finding the remote server…")}</p>
   if (metadata.isError)
     return (
       <p role="alert">
         {metadata.error.message}{" "}
-        <Button onClick={() => void metadata.refetch()}>Retry</Button>
+        <Button onClick={() => void metadata.refetch()}>{t("Retry")}</Button>
       </p>
     )
   const url = metadata.data.resource
   const setup =
     client === "codex"
-      ? `Use Codex’s built-in MCP support. If missing, run "codex mcp add argon-recordings --url ${url}". If already configured at this URL but signed out, run "codex mcp login argon-recordings". Keep other servers intact.`
-      : `Register ${url} as a remote Streamable HTTP MCP server named argon-recordings with OAuth. Use the client’s built-in connection flow.`
-  const prompt = `Connect me to Argon Recordings. ${setup}
-Open the sign-in page and let me authorize access in my browser. Never ask for my password or tokens.
-Once connected, call get_connection and confirm which projects are accessible. Use get_summary_guide for cited summaries. Do not read recordings during setup.`
+      ? t("Use Codex’s built-in MCP support. If missing, run \"codex mcp add argon-recordings --url {url}\". If already configured at this URL but signed out, run \"codex mcp login argon-recordings\". Keep other servers intact.", { url })
+      : t("Register {url} as a remote Streamable HTTP MCP server named argon-recordings with OAuth. Use the client’s built-in connection flow.", { url })
+  const prompt = t("Connect me to Argon Recordings. {setup}\nOpen the sign-in page and let me authorize access in my browser. Never ask for my password or tokens.\nOnce connected, call get_connection and confirm which projects are accessible. Use get_summary_guide for cited summaries. Do not read recordings during setup.", { setup })
   return (
     <section className="agent-stack">
       <div className="agent-row">
-        <h3>Connect your agent</h3>
+        <h3>{t("Connect your agent")}</h3>
         <ValueSelect
-          label="MCP client"
+          label={t("MCP client")}
           value={client}
           onChange={setClient}
           items={[
             { value: "codex", label: "Codex" },
-            { value: "other", label: "Other MCP client" },
+            { value: "other", label: t("Other MCP client") },
           ]}
         />
       </div>
       <p>
-        Paste the prompt into your agent. Sign in to Argon Recordings in the
-        browser and approve the projects you want to share.
+        {t("Paste the prompt into your agent. Sign in to Argon Recordings in the browser and approve the projects you want to share.")}
       </p>
-      <CopyPrompt key={client} text={prompt} label="Setup prompt" />
+      <CopyPrompt key={client + t.locale} text={prompt} label={t("Setup prompt")} />
       <div className="agent-hosted">
         <ShieldCheck size={19} />
         <div>
-          <strong>Recording summary skill included</strong>
+          <strong>{t("Recording summary skill included")}</strong>
           <p>
-            Your agent can load the current guide directly from this server for
-            summaries with timestamps, decisions and action items.
+            {t("Your agent can load the current guide directly from this server for summaries with timestamps, decisions and action items.")}
           </p>
         </div>
       </div>
       <details>
-        <summary>Server URL for manual setup</summary>
+        <summary>{t("Server URL for manual setup")}</summary>
         <Input
-          aria-label="MCP server URL"
+          aria-label={t("MCP server URL")}
           readOnly
           value={url}
           onFocus={(event) => event.target.select()}
         />
         <p>
-          Use Streamable HTTP and OAuth in a client that can reach this address.
+          {t("Use Streamable HTTP and OAuth in a client that can reach this address.")}
         </p>
       </details>
     </section>
@@ -137,6 +136,7 @@ function Approval({
   client: Consent
   projects: Project[]
 }) {
+  const t = useTranslation()
   const [ids, setIds] = useState<string[]>(() =>
     projects.length === 1 ? [projects[0].id] : []
   )
@@ -179,17 +179,16 @@ function Approval({
       <section className="agent-client">
         <strong>{client.client_name}</strong>
         <p>
-          Unverified client name. Continue only if you started this connection.
-          Your browser will return to
+          {t("Unverified client name. Continue only if you started this connection. Your browser will return to")}
         </p>
         <code>{client.redirect_uri}</code>
       </section>
       {projects.length === 0 ? (
-        <p>Create or join a project before connecting.</p>
+        <p>{t("Create or join a project before connecting.")}</p>
       ) : (
         <>
           <fieldset>
-            <legend>Projects · {ids.length} of 20 selected</legend>
+            <legend>{t("Projects ·")}{" "}{ids.length} {t("of 20 selected")}</legend>
             <div className="agent-projects">
               {projects.map((p) => (
                 <label key={p.id}>
@@ -207,14 +206,13 @@ function Approval({
                     }}
                   />
                   <span>{p.name}</span>
-                  <small>{p.role}</small>
+                  <small>{t.label(p.role)}</small>
                 </label>
               ))}
             </div>
           </fieldset>
           <p>
-            Read recordings, transcripts, speaker labels, marks and existing
-            images in these projects. No report edits or account changes.
+            {t("Read recordings, transcripts, speaker labels, marks and existing images in these projects. No report edits or account changes.")}
           </p>
           <label className="agent-check">
             <input
@@ -223,11 +221,11 @@ function Approval({
               disabled={!canDerive}
               onChange={(e) => setDerive(e.target.checked)}
             />
-            Allow screenshot and clip requests and cancellations
+            {t("Allow screenshot and clip requests and cancellations")}
           </label>
           {selected.length > 0 && !canDerive && (
             <p>
-              Read only because at least one selected project has viewer access.
+              {t("Read only because at least one selected project has viewer access.")}
             </p>
           )}
         </>
@@ -235,14 +233,14 @@ function Approval({
       {error && <p role="alert">{error}</p>}
       <div className="agent-next">
         <label>
-          Expires in
+          {t("Expires in")}
           <ValueSelect
-            label="Agent access expiry"
+            label={t("Agent access expiry")}
             value={days}
             onChange={setDays}
             items={["1", "7", "30"].map((value) => ({
               value,
-              label: value === "1" ? "1 day" : value + " days",
+              label: value === "1" ? t("1 day") : value + t(" days"),
             }))}
           />
         </label>
@@ -253,10 +251,10 @@ function Approval({
             disabled={pending}
             onClick={() => void decide(false)}
           >
-            Deny
+            {t("Deny")}
           </Button>
           <Button type="submit" disabled={!valid || pending}>
-            {pending ? "Saving…" : "Allow access"}
+            {pending ? t("Saving…") : t("Allow access")}
           </Button>
         </div>
       </div>
@@ -271,6 +269,7 @@ export function AgentConsent({
   flow: string
   account: Account
 }) {
+  const t = useTranslation()
   const path = "/api/auth/mcp-consent/" + flow
   const client = useQuery({
     queryKey: ["mcp-consent", account.id, flow],
@@ -285,7 +284,8 @@ export function AgentConsent({
     <main className="agent-consent">
       <section className="agent-access account-dialog">
         <header>
-          <h1>Connect to Argon Recordings</h1>
+          <LanguageSelect />
+          <h1>{t("Connect to Argon Recordings")}</h1>
           <p>
             <ShieldCheck size={15} />
             {account.email}
@@ -296,7 +296,7 @@ export function AgentConsent({
             <div className="agent-stack">
               <p role="alert">{failure(client.error ?? projects.error)}</p>
               <a href="/" className="agent-link">
-                Back to Recordings
+                {t("Back to Recordings")}
               </a>
             </div>
           ) : client.data && projects.data ? (
@@ -306,7 +306,7 @@ export function AgentConsent({
               path={path}
             />
           ) : (
-            <p>Checking access…</p>
+            <p>{t("Checking access…")}</p>
           )}
         </div>
       </section>
@@ -325,6 +325,8 @@ function Connections({
   refresh: () => Promise<unknown>
   refreshing: boolean
 }) {
+  const t = useTranslation()
+  const date = (seconds: number) => new Date(seconds * 1000).toLocaleString(t.locale)
   const [confirm, setConfirm] = useState("")
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
@@ -346,7 +348,7 @@ function Connections({
   return (
     <div className="agent-stack">
       <div className="agent-row">
-        <h3>Active connections ({active.length})</h3>
+        <h3>{t("Active connections (")}{active.length})</h3>
         <Button
           size="sm"
           variant="ghost"
@@ -354,12 +356,12 @@ function Connections({
           onClick={() => void refresh()}
         >
           <RefreshCw />
-          {refreshing ? "Checking…" : "Refresh"}
+          {refreshing ? t("Checking…") : t("Refresh")}
         </Button>
       </div>
       {active.length === 0 && (
         <p>
-          No active connections. Copy the prompt in Setup to connect your agent.
+          {t("No active connections. Copy the prompt in Setup to connect your agent.")}
         </p>
       )}
       {active.map((g) => {
@@ -376,18 +378,18 @@ function Connections({
                     ? p.name +
                       " · " +
                       (g.derive_media && p.role !== "viewer"
-                        ? "Read + media requests"
-                        : "Read only")
-                    : "Project unavailable"
+                        ? t("Read + media requests")
+                        : t("Read only"))
+                    : t("Project unavailable")
                 )
                 .join(", ")}
             </p>
-            <p>Expires {date(g.expires)}</p>
+            <p>{t("Expires")}{" "}{date(g.expires)}</p>
             <div className="agent-row">
               <span>
                 {g.last_checked
-                  ? "Last check " + date(g.last_checked)
-                  : "No connection check yet"}
+                  ? t("Last check ") + date(g.last_checked)
+                  : t("No connection check yet")}
               </span>
               {confirm !== g.id && (
                 <Button
@@ -399,15 +401,14 @@ function Connections({
                     setError("")
                   }}
                 >
-                  Revoke
+                  {t("Revoke")}
                 </Button>
               )}
             </div>
             {confirm === g.id && (
               <>
                 <p>
-                  This device will lose access immediately. Reconnecting
-                  requires new approval.
+                  {t("This device will lose access immediately. Reconnecting requires new approval.")}
                 </p>
                 <div className="agent-row">
                   <Button
@@ -419,7 +420,7 @@ function Connections({
                       setError("")
                     }}
                   >
-                    Cancel
+                    {t("Cancel")}
                   </Button>
                   <Button
                     size="sm"
@@ -427,7 +428,7 @@ function Connections({
                     disabled={pending}
                     onClick={() => void revoke(g.id)}
                   >
-                    {pending ? "Revoking…" : "Confirm revoke"}
+                    {pending ? t("Revoking…") : t("Confirm revoke")}
                   </Button>
                 </div>
                 {error && <p role="alert">{error}</p>}
@@ -438,19 +439,20 @@ function Connections({
       })}
       {active.length > 0 && (
         <details>
-          <summary>Try a cited summary</summary>
+          <summary>{t("Try a cited summary")}</summary>
           <CopyPrompt
-            label="Example prompt"
-            text="Use Argon Recordings and get_summary_guide. Find my latest ready recording, ask which project if unclear, and summarize it in my language. Cite timestamps for decisions and actions, mention any gaps and use only retained evidence."
+            key={t.locale}
+            label={t("Example prompt")}
+            text={t("Use Argon Recordings and get_summary_guide. Find my latest ready recording, ask which project if unclear, and summarize it in my language. Cite timestamps for decisions and actions, mention any gaps and use only retained evidence.")}
           />
         </details>
       )}
       {history.length > 0 && (
         <details>
-          <summary>History ({history.length})</summary>
+          <summary>{t("History (")}{history.length})</summary>
           {history.map((g) => (
             <p key={g.id}>
-              {g.label} · {g.revoked ? "Revoked" : "Expired"}{" "}
+              {g.label} · {g.revoked ? t("Revoked") : t("Expired")}{" "}
               {date(g.revoked ?? g.expires)}
             </p>
           ))}
@@ -467,6 +469,7 @@ export function AgentAccess({
   account: Account
   onClose: () => void
 }) {
+  const t = useTranslation()
   const [page, setPage] = useState<Page>("Setup")
   const grants = useQuery({
     queryKey: ["agent-grants", account.id],
@@ -487,13 +490,13 @@ export function AgentAccess({
     >
       <DialogContent className="account-dialog agent-access">
         <DialogHeader>
-          <DialogTitle>MCP connections</DialogTitle>
+          <DialogTitle>{t("MCP connections")}</DialogTitle>
           <DialogDescription>
             <ShieldCheck size={15} />
             {account.email}
           </DialogDescription>
         </DialogHeader>
-        <nav aria-label="MCP setup">
+        <nav aria-label={t("MCP setup")}>
           {(["Setup", "Connections"] as const).map((step) => (
             <button
               key={step}
@@ -503,7 +506,7 @@ export function AgentAccess({
                 if (step === "Connections") void refresh()
               }}
             >
-              {step}
+              {t(step)}
             </button>
           ))}
         </nav>
@@ -517,13 +520,13 @@ export function AgentAccess({
                 variant="outline"
                 onClick={() => void refresh()}
               >
-                Retry
+                {t("Retry")}
               </Button>
             </div>
           )}
           {page === "Connections" &&
             (grants.isPending ? (
-              <p>Checking access…</p>
+              <p>{t("Checking access…")}</p>
             ) : (
               grants.data && (
                 <Connections

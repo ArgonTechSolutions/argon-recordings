@@ -59,6 +59,7 @@ a {
   width: 236px;
   position: fixed;
   inset: 0 auto 0 0;
+  overflow-y: auto;
   z-index: 30;
   background: var(--sidebar);
   border-right: 1px solid var(--border);
@@ -1743,11 +1744,22 @@ h1 {
 .sidebar-bottom .theme-toggle:hover { background: var(--muted); color: var(--foreground); }
 .sidebar-bottom .theme-toggle { margin-top: 5px; }
 .argon-credit { padding-top: 9px; }
-.speaker-dialog, .visual-tools-dialog { width: min(760px, calc(100vw - 24px)); max-width: 760px; max-height: 85dvh; overflow-y: auto; }
+.speaker-dialog, .visual-tools-dialog { grid-template-columns: minmax(0, 1fr); width: min(760px, calc(100vw - 24px)); max-width: 760px; max-height: 85dvh; overflow-y: auto; }
 .speaker-dialog > p { color: var(--muted-foreground); font-size: 13px; }
 .speaker-dialog form, .visual-tools-dialog section { border-top: 1px solid var(--border); padding-top: 16px; }
 .speaker-dialog .speaker-actions { flex-wrap: wrap; gap: 12px; }
-.speaker-dialog label { display: grid; gap: 6px; min-width: 0; }
+.speaker-dialog label { display: grid; gap: 6px; min-width: 0; flex: 1 1 110px; overflow-wrap: anywhere; }
+.speaker-dialog .speaker-actions button, .visual-tools-dialog button {
+  max-width: 100%; white-space: normal; height: auto; min-height: 36px;
+  letter-spacing: normal; text-transform: none; font-size: 13px;
+}
+@media (max-width: 560px) {
+  .speaker-dialog { padding: 18px; gap: 12px; }
+  .speaker-dialog > .speaker-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .speaker-dialog > form.speaker-actions > label, .speaker-dialog > .speaker-actions > button { grid-column: 1 / -1; }
+  .speaker-dialog form .speaker-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .speaker-dialog form .speaker-actions:has([data-slot="select-trigger"]) { grid-template-columns: minmax(0, 1fr); }
+}
 .speaker-dialog h4 { font-weight: 600; margin-block: 12px; }
 .passage-navigation { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .passage-navigation button { text-transform: none; letter-spacing: normal; padding-inline: 8px; }
@@ -2367,6 +2379,6 @@ h1 {
     font-size: 12px;
     padding: 0 6px;
   }
-  .speaker-review > .speaker-actions button { max-width: 115px; font-size: 12px; }
+  .speaker-review > .speaker-actions button { max-width: 145px; font-size: 12px; }
   .passage { gap: 8px; padding-inline: 12px; }
 }

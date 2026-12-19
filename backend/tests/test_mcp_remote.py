@@ -189,3 +189,42 @@ def test_configured_https_origin_and_account_mode(tmp_path):
         assert local.get('/.well-known/oauth-authorization-server').status_code==404
         assert local.post('/oauth/register',json={}).status_code==404
         assert local.post('/mcp',json={}).status_code==404
+
+
+def test_mcp_language_is_per_request_and_guide_can_override_it(team):
+    _, browser, _, _ = team
+    headers = login(browser)
+    pid = browser.post('/api/projects', headers=headers, json={'name': 'Private'}).json()['id']
+    token = browser.post('/oauth/token', data=approve(browser, headers, pid)).json()['access_token']
+
+    def call(language, method, params):
+        response = browser.post('/mcp', headers={
+            'Authorization': 'Bearer ' + token,
+            'Accept': 'application/json, text/event-stream',
+            'Accept-Language': language,
+            'MCP-Protocol-Version': '2025-11-25',
+        }, json={'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params})
+        assert response.status_code == 200
+        return response.json()['result']
+
+    spanish = 'fr, en;q=0.3, es-PE;q=0.9'
+    tools_es = call(spanish, 'tools/list', {})['tools']
+    tools_en = call('de, es;q=0', 'tools/list', {})['tools']
+    assert len(tools_es) == len(tools_en) == 14
+    for tool_es, tool_en in zip(tools_es, tools_en, strict=True):
+        assert tool_es.pop('description') != tool_en.pop('description')
+        assert tool_es == tool_en
+    args = {'name': 'get_summary_guide', 'arguments': {'include_draft_schema': True}}
+    result = call(spanish, 'tools/call', args)['structuredContent']
+    assert '# Resumen de grabaciones' in result['instructions']
+    assert '# Requisitos de entrega' in result['output_contract']
+    args['arguments']['language'] = 'en'
+    english = call(spanish, 'tools/call', args)['structuredContent']
+    assert '# Recording summary' in english['instructions']
+    assert result['draft_schema'] == english['draft_schema']
+    args['arguments']['language'] = 'es'
+    assert call('en', 'tools/call', args)['structuredContent'] == result
+    resource = call('es', 'resources/read', {'uri': 'argon://skills/recording-summary'})
+    assert result['instructions'] in resource['contents'][0]['text']
+    prompt = call('es-MX', 'prompts/get', {'name': 'summarize_recording', 'arguments': {'recording_id': 'a' * 32}})
+    assert 'Resume la grabación' in prompt['messages'][0]['content']['text']

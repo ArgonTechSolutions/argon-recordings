@@ -1,3 +1,4 @@
+import { useTranslation } from "@/lib/i18n"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
@@ -26,6 +27,7 @@ export function Corrections({
   segments: Passage[]
   time: number
 }) {
+  const t = useTranslation()
   const cache = useQueryClient()
   const [open, setOpen] = useState(false)
   const [segmentId, setSegmentId] = useState("")
@@ -123,7 +125,7 @@ export function Corrections({
             setOpen(true)
           }}
         >
-          Correct text
+          {t("Correct text")}
         </Button>
         {!!history.data?.length && (
           <Button
@@ -131,21 +133,21 @@ export function Corrections({
             variant="ghost"
             onClick={() => setShowHistory(!showHistory)}
           >
-            Corrections{pending.length ? ` (${pending.length})` : ""}
+            {t("Corrections")}{pending.length ? ` (${pending.length})` : ""}
           </Button>
         )}
       </div>
-      {history.isError && <p role="alert">Corrections could not be loaded.</p>}
+      {history.isError && <p role="alert">{t("Corrections could not be loaded.")}</p>}
       {showHistory && (
         <div className="correction-history">
           {history.data?.map((c) => (
             <article key={c.id} className="correction-review">
-              <small>{c.state}</small>
+              <small>{t.label(c.state)}</small>
               <p>{c.original}</p>
               {c.proposal && (
                 <strong>{c.proposal.map((s) => s.text).join(" ")}</strong>
               )}
-              {c.error && <p role="alert">{c.error}</p>}
+              {c.error && <p role="alert">{t.label(c.error)}</p>}
               <div>
                 {c.state === "proposed" && (
                   <Button
@@ -155,7 +157,7 @@ export function Corrections({
                       review.mutate({ id: c.id, action: "accept" })
                     }
                   >
-                    Accept
+                    {t("Accept")}
                   </Button>
                 )}
                 {["queued", "running", "proposed", "failed"].includes(
@@ -169,7 +171,7 @@ export function Corrections({
                       review.mutate({ id: c.id, action: "dismiss" })
                     }
                   >
-                    Dismiss
+                    {t("Dismiss")}
                   </Button>
                 )}
               </div>
@@ -184,7 +186,7 @@ export function Corrections({
           aria-describedby={undefined}
         >
           <DialogHeader>
-            <DialogTitle>Correct text</DialogTitle>
+            <DialogTitle>{t("Correct text")}</DialogTitle>
           </DialogHeader>
           <div className="passage-navigation">
             <Button
@@ -198,7 +200,7 @@ export function Corrections({
                 resetCandidates()
               }}
             >
-              Previous passage
+              {t("Previous passage")}
             </Button>
             <span>
               {timestamp(segments.find((s) => s.id === segmentId)?.start ?? 0)}
@@ -217,14 +219,14 @@ export function Corrections({
                 resetCandidates()
               }}
             >
-              Next passage
+              {t("Next passage")}
             </Button>
           </div>
           <p className="correction-source">
             {segments.find((s) => s.id === segmentId)?.text}
           </p>
           <label>
-            Misheard text
+            {t("Misheard text")}
             <Input
               maxLength={150}
               value={phrase}
@@ -235,7 +237,7 @@ export function Corrections({
             />
           </label>
           <label>
-            Correct word or hint
+            {t("Correct word or hint")}
             <Input
               maxLength={300}
               value={hint}
@@ -249,7 +251,7 @@ export function Corrections({
             disabled={!phrase.trim() || !hint.trim() || find.isPending}
             onClick={() => find.mutate()}
           >
-            {find.isPending ? "Finding…" : "Find matching passages"}
+            {find.isPending ? t("Finding…") : t("Find matching passages")}
           </Button>
           {candidates && (
             <>
@@ -280,8 +282,8 @@ export function Corrections({
                 onClick={() => queue.mutate()}
               >
                 {queue.isPending
-                  ? "Queuing…"
-                  : `Retranscribe selected (${selected.length})`}
+                  ? t("Queuing…")
+                  : t("Retranscribe selected ({length})", { length: selected.length })}
               </Button>
             </>
           )}

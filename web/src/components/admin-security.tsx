@@ -1,3 +1,4 @@
+import { translate, useTranslation } from "@/lib/i18n"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { request } from "@/lib/api"
@@ -18,10 +19,10 @@ type Status = {
 }
 const message = (error: unknown) =>
   error instanceof DOMException && error.name === "NotAllowedError"
-    ? "Passkey request was cancelled or timed out. Try again."
+    ? translate("Passkey request was cancelled or timed out. Try again.")
     : error instanceof Error
       ? error.message
-      : "Please try again."
+      : translate("Please try again.")
 
 export function AdminSecurity({
   locked = false,
@@ -32,6 +33,7 @@ export function AdminSecurity({
   onEnrollment?: () => void
   onVerified?: () => Promise<unknown>
 }) {
+  const t = useTranslation()
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [codes, setCodes] = useState<string[] | null>(null)
@@ -73,27 +75,26 @@ export function AdminSecurity({
     const result = await performPasskey(
       register,
       String(form?.get("code") ?? ""),
-      String(form?.get("name") ?? "Passkey")
+      String(form?.get("name") ?? t("Passkey"))
     )
     await completed(result)
   }
 
-  if (status.isPending) return <p>Loading security settings…</p>
+  if (status.isPending) return <p>{t("Loading security settings…")}</p>
   if (status.isError)
     return (
       <div>
         <p role="alert">{message(status.error)}</p>
-        <Button onClick={() => status.refetch()}>Try again</Button>
+        <Button onClick={() => status.refetch()}>{t("Try again")}</Button>
       </div>
     )
   const value = status.data!
   if (codes)
     return (
       <section className="account-form">
-        <h2>Save your recovery codes</h2>
+        <h2>{t("Save your recovery codes")}</h2>
         <p>
-          Each code works once after sign-in. Save them in your password
-          manager; they will not be shown again.
+          {t("Each code works once after sign-in. Save them in your password manager; they will not be shown again.")}
         </p>
         <div className="recovery-codes">
           {codes.map((code) => (
@@ -106,7 +107,7 @@ export function AdminSecurity({
             void onVerified?.()
           }}
         >
-          I saved my codes
+          {t("I saved my codes")}
         </Button>
       </section>
     )
@@ -136,7 +137,7 @@ export function AdminSecurity({
               })
             }
           >
-            Sign out
+            {t("Sign out")}
           </Button>
         )}
       </section>
@@ -146,13 +147,13 @@ export function AdminSecurity({
       <h2>
         {locked
           ? hasFactor
-            ? "Verify your identity"
-            : "Set up administrator security"
-          : "Administrator security"}
+            ? t("Verify your identity")
+            : t("Set up administrator security")
+          : t("Administrator security")}
       </h2>
       {locked && enrolled && (
         <Button disabled={busy} onClick={() => act(() => passkey(false))}>
-          Continue with passkey
+          {t("Continue with passkey")}
         </Button>
       )}
       {(!locked || !hasFactor) && (
@@ -167,12 +168,11 @@ export function AdminSecurity({
           {!hasFactor && (
             <>
               <p>
-                Ask the host operator to run{" "}
-                <code>python3 recordings.py setup-admin-mfa</code>, then enter
-                the one-time code.
+                {t("Ask the host operator to run")}{" "}
+                <code>python3 recordings.py setup-admin-mfa</code>{t(", then enter the one-time code.")}
               </p>
               <label>
-                Enrollment code
+                {t("Enrollment code")}
                 <Input
                   name="code"
                   type="password"
@@ -184,16 +184,16 @@ export function AdminSecurity({
             </>
           )}
           <label>
-            Passkey name
+            {t("Passkey name")}
             <Input
               name="name"
-              placeholder="My laptop"
+              placeholder={t("My laptop")}
               required
               maxLength={80}
             />
           </label>
           <Button disabled={busy} type="submit">
-            {enrolled ? "Add passkey" : "Create passkey"}
+            {enrolled ? t("Add passkey") : t("Create passkey")}
           </Button>
         </form>
       )}
@@ -210,22 +210,22 @@ export function AdminSecurity({
             }
           >
             {value.totp_enrolled && locked
-              ? "Use authenticator code"
+              ? t("Use authenticator code")
               : !value.totp_enrolled
-                ? "Set up authenticator app"
+                ? t("Set up authenticator app")
                 : ""}
           </Button>
         )}
       {!locked && value.totp_enrolled && (
         <div className="admin-row">
-          <span>Authenticator app enabled</span>
+          <span>{t("Authenticator app enabled")}</span>
           <Button
             variant="outline"
             disabled={busy || !enrolled}
             onClick={() => {
               if (
                 window.confirm(
-                  "Remove your authenticator app? You will need to sign in again."
+                  t("Remove your authenticator app? You will need to sign in again.")
                 )
               )
                 void act(async () => {
@@ -234,7 +234,7 @@ export function AdminSecurity({
                 })
             }}
           >
-            Remove authenticator app
+            {t("Remove authenticator app")}
           </Button>
         </div>
       )}
@@ -245,7 +245,7 @@ export function AdminSecurity({
             disabled={busy}
             onClick={() => setRecovery(!recovery)}
           >
-            {recovery ? "Use a passkey instead" : "Use a recovery code"}
+            {recovery ? t("Use a passkey instead") : t("Use a recovery code")}
           </Button>
           {recovery && (
             <form
@@ -264,7 +264,7 @@ export function AdminSecurity({
               }}
             >
               <label>
-                Recovery code
+                {t("Recovery code")}
                 <Input
                   name="code"
                   type="password"
@@ -275,7 +275,7 @@ export function AdminSecurity({
                 />
               </label>
               <Button type="submit" disabled={busy}>
-                Verify recovery code
+                {t("Verify recovery code")}
               </Button>
             </form>
           )}
@@ -290,7 +290,7 @@ export function AdminSecurity({
                 variant="outline"
                 disabled={busy || value.keys.length < 2}
                 onClick={() => {
-                  if (window.confirm(`Remove ${key.name}?`))
+                  if (window.confirm(t("Remove {name}?", { name: key.name })))
                     void act(
                       () =>
                         request(
@@ -301,11 +301,11 @@ export function AdminSecurity({
                     )
                 }}
               >
-                Remove
+                {t("Remove")}
               </Button>
             </div>
           ))}
-          <p>{value.recovery_remaining} recovery codes remaining.</p>
+          <p>{value.recovery_remaining} {t("recovery codes remaining.")}</p>
           {(value.method === "passkey" ||
             (value.method === "totp" && value.totp_allowed)) && (
             <Button
@@ -314,7 +314,7 @@ export function AdminSecurity({
               onClick={() => {
                 if (
                   window.confirm(
-                    "Replace your recovery codes? All previous codes will stop working."
+                    t("Replace your recovery codes? All previous codes will stop working.")
                   )
                 )
                   void act(async () => {
@@ -326,12 +326,12 @@ export function AdminSecurity({
                   })
               }}
             >
-              Replace recovery codes
+              {t("Replace recovery codes")}
             </Button>
           )}
         </>
       )}
-      {busy && <p role="status">Waiting for verification…</p>}
+      {busy && <p role="status">{t("Waiting for verification…")}</p>}
       {error && <p role="alert">{error}</p>}
       {locked && (
         <Button
@@ -344,7 +344,7 @@ export function AdminSecurity({
             })
           }
         >
-          Sign out
+          {t("Sign out")}
         </Button>
       )}
     </section>

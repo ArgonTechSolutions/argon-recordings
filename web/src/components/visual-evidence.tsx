@@ -1,3 +1,4 @@
+import { useTranslation } from "@/lib/i18n"
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
@@ -29,6 +30,7 @@ export function VisualEvidence({
   speed: number
   seek: (time: number) => void
 }) {
+  const t = useTranslation()
   const cache = useQueryClient()
   const base = `/api/recordings/${recording.id}`
   const [kind, setKind] = useState("image"),
@@ -136,10 +138,10 @@ export function VisualEvidence({
   const videoAvailable = recording.artifacts?.some((a) => a.kind === "frame")
   return (
     <div className="visual-evidence">
-      <h3>Visual evidence</h3>
+      <h3>{t("Visual evidence")}</h3>
       {canEdit && videoAvailable && (
         <section>
-          <h3>Extract evidence</h3>
+          <h3>{t("Extract evidence")}</h3>
           <form
             onSubmit={(e) => {
               e.preventDefault()
@@ -147,22 +149,22 @@ export function VisualEvidence({
             }}
           >
             <ValueSelect
-              label="Evidence type"
+              label={t("Evidence type")}
               value={kind}
               onChange={(value) => {
                 setKind(value)
                 if (value === "clip" && quality === "source") setQuality("1920")
               }}
               items={[
-                { value: "image", label: "Screenshot" },
-                { value: "clip", label: "Motion clip" },
+                { value: "image", label: t("Screenshot") },
+                { value: "clip", label: t("Motion clip") },
               ]}
             />
             <div className="evidence-range">
               <label>
-                Start
+                {t("Start")}
                 <Input
-                  aria-label="Evidence start"
+                  aria-label={t("Evidence start")}
                   type="number"
                   min={0}
                   max={recording.duration ?? 0}
@@ -174,9 +176,9 @@ export function VisualEvidence({
               </label>
               {kind === "clip" && (
                 <label>
-                  End
+                  {t("End")}
                   <Input
-                    aria-label="Evidence end"
+                    aria-label={t("Evidence end")}
                     type="number"
                     min={start + 0.01}
                     max={Math.min(start + 30, recording.duration ?? 0)}
@@ -201,12 +203,12 @@ export function VisualEvidence({
                   setEnd(Math.min(time + 10, recording.duration ?? 0))
                 }}
               >
-                Use playhead
+                {t("Use playhead")}
               </Button>
             </div>
             {!!marks.data?.marks.length && (
               <ValueSelect
-                label="Use timeline mark"
+                label={t("Use timeline mark")}
                 value="none"
                 onChange={(id) => {
                   const mark = marks.data?.marks.find((m) => m.id === id)
@@ -222,7 +224,7 @@ export function VisualEvidence({
                   }
                 }}
                 items={[
-                  { value: "none", label: "Use a mark…" },
+                  { value: "none", label: t("Use a mark…") },
                   ...(marks.data?.marks.map((m) => ({
                     value: m.id,
                     label: m.label || stamp(m.interval.start),
@@ -232,20 +234,20 @@ export function VisualEvidence({
             )}
             <div className="evidence-range">
               <ValueSelect
-                label="Evidence quality"
+                label={t("Evidence quality")}
                 value={quality}
                 onChange={setQuality}
                 items={[
                   { value: "1280", label: "1280 px" },
                   { value: "1920", label: "1920 px" },
                   ...(kind === "image"
-                    ? [{ value: "source", label: "Source detail" }]
+                    ? [{ value: "source", label: t("Source detail") }]
                     : []),
                 ]}
               />
               {kind === "clip" && (
                 <ValueSelect
-                  label="Clip frame rate"
+                  label={t("Clip frame rate")}
                   value={fps}
                   onChange={setFps}
                   items={[
@@ -262,19 +264,19 @@ export function VisualEvidence({
                   mutation.isPending || !evidence.data?.source_available
                 }
               >
-                Extract
+                {t("Extract")}
               </Button>
             </div>
           </form>
           {!evidence.data?.source_available && (
-            <p>Original source unavailable.</p>
+            <p>{t("Original source unavailable.")}</p>
           )}
         </section>
       )}
       {mutation.isError && <p role="alert">{mutation.error.message}</p>}
       {busy.map((job) => (
         <div className="evidence-job" key={job.id}>
-          <span>{job.state === "queued" ? "Visual queued" : "Extracting"}</span>
+          <span>{job.state === "queued" ? t("Visual queued") : t("Extracting")}</span>
           {canEdit && (
             <Button
               size="sm"
@@ -282,13 +284,13 @@ export function VisualEvidence({
               disabled={mutation.isPending}
               onClick={() => mutation.mutate(job.id)}
             >
-              Cancel
+              {t("Cancel")}
             </Button>
           )}
         </div>
       ))}
       {jobs.data?.[0]?.state === "failed" && (
-        <p role="alert">{jobs.data[0].error}</p>
+        <p role="alert">{t.label(jobs.data[0].error ?? "")}</p>
       )}
       {selected && (
         <div className="evidence-preview">
@@ -296,12 +298,12 @@ export function VisualEvidence({
             <button
               className="evidence-image"
               onClick={() => setZoom(!zoom)}
-              aria-label="Zoom evidence screenshot"
+              aria-label={t("Zoom evidence screenshot")}
             >
               <img
                 className={zoom ? "zoomed-evidence" : ""}
                 src={selected.url}
-                alt={`Screenshot at ${stamp(selected.manifest.actual_start)}`}
+                alt={t("Screenshot at {stamp}", { stamp: stamp(selected.manifest.actual_start) })}
               />
             </button>
           ) : (
@@ -314,11 +316,11 @@ export function VisualEvidence({
               preload="metadata"
               onLoadedMetadata={synchronize}
               onCanPlay={synchronize}
-              aria-label="Synchronized evidence clip"
+              aria-label={t("Synchronized evidence clip")}
             />
           )}
           <p>
-            Source {stamp(selected.manifest.actual_start)}
+            {t("Source")}{" "}{stamp(selected.manifest.actual_start)}
             {selected.manifest.kind === "clip"
               ? `–${stamp(selected.manifest.actual_end)}`
               : ""}{" "}
@@ -330,11 +332,11 @@ export function VisualEvidence({
               variant="outline"
               onClick={() => seek(selected.manifest.actual_start)}
             >
-              Go to clip start
+              {t("Go to clip start")}
             </Button>
           )}
           <Button size="sm" variant="ghost" onClick={() => setSelected(null)}>
-            Close evidence
+            {t("Close evidence")}
           </Button>
         </div>
       )}
@@ -346,14 +348,14 @@ export function VisualEvidence({
             size="sm"
             onClick={() => choose(asset)}
           >
-            {asset.manifest.kind === "image" ? "Still" : "Clip"}{" "}
+            {asset.manifest.kind === "image" ? t("Still") : t("Clip")}{" "}
             {stamp(asset.manifest.actual_start)}
           </Button>
         ))}
       </div>
       {(assets.data?.length ?? 0) > limit && (
         <Button size="sm" variant="ghost" onClick={() => setLimit(limit + 20)}>
-          More evidence
+          {t("More evidence")}
         </Button>
       )}
       {assets.isError && <p role="alert">{assets.error.message}</p>}

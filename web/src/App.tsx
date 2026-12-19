@@ -1,3 +1,5 @@
+import { LanguageSelect } from "@/components/language-select"
+import { useTranslation } from "@/lib/i18n"
 import {
   AccountControls,
   ProjectMembers,
@@ -77,6 +79,7 @@ const isBusy = (r: Recording) =>
   ["queued", "running", "uploading"].includes(r.status)
 
 function App() {
+  const t = useTranslation()
   const account = useAccountSession()
   const cache = useQueryClient()
   const { resolvedTheme, setTheme } = useTheme()
@@ -267,13 +270,13 @@ function App() {
   )
   const speakerLabel = (segmentId: string) => {
     const passage = speakerPassages.get(segmentId)
-    if (!passage) return "Speaker data not loaded"
+    if (!passage) return t("Speaker data not loaded")
     const labels = passage.speaker_ids.map(
       (id) =>
-        speakers.data?.speakers.find((n) => n.id === id)?.label ?? "Unknown"
+        speakers.data?.speakers.find((n) => n.id === id)?.label ?? t("Unknown")
     )
-    if (passage.has_unknown) labels.push("Unknown")
-    return labels.join(" / ") || "Unknown"
+    if (passage.has_unknown) labels.push(t("Unknown"))
+    return labels.join(" / ") || t("Unknown")
   }
   const visibleSegments =
     preview || speakerFilter === "all"
@@ -387,7 +390,7 @@ function App() {
     : []
   const hasFrames = preview || frames.length > 0
   if (liveCaptureOpen && projects.isLoading)
-    return <main className="loading-state">Opening recorder…</main>
+    return <main className="loading-state">{t("Opening recorder…")}</main>
   if (liveCaptureOpen && activeProject && canEdit) {
     const leave = (saved?: Recording) => {
       const params = new URLSearchParams({ project: activeProject.id })
@@ -422,7 +425,7 @@ function App() {
       >
         <button
           className="sidebar-close"
-          aria-label="Close navigation"
+          aria-label={t("Close navigation")}
           onClick={() => setMobileMenu(false)}
         >
           <X size={18} />
@@ -436,16 +439,16 @@ function App() {
           </span>
         </a>
         <div className="section-label">
-          Projects{" "}
+          {t("Projects")}{" "}
           <button
-            aria-label="New project"
+            aria-label={t("New project")}
             onClick={() => setProjectOpen(true)}
             disabled={preview}
           >
             <Plus size={15} />
           </button>
         </div>
-        <nav aria-label="Projects" className="project-nav">
+        <nav aria-label={t("Projects")} className="project-nav">
           {projects.data?.map((p) => (
             <button
               key={p.id}
@@ -460,6 +463,7 @@ function App() {
         </nav>
         <div className="sidebar-bottom">
           <AccountControls />
+          <LanguageSelect />
           <button
             className="theme-toggle"
             onClick={() =>
@@ -467,10 +471,10 @@ function App() {
             }
           >
             {resolvedTheme === "dark" ? <Sun size={16} /> : <Moon size={16} />}{" "}
-            {resolvedTheme === "dark" ? "Light appearance" : "Dark appearance"}
+            {resolvedTheme === "dark" ? t("Light appearance") : t("Dark appearance")}
           </button>
           <div className="argon-credit">
-            An open-source project by{" "}
+            {t("An open-source project by")}{" "}
             <a
               href="https://www.argon.com.pe"
               target="_blank"
@@ -484,7 +488,7 @@ function App() {
       {mobileMenu && (
         <button
           className="mobile-backdrop"
-          aria-label="Dismiss navigation overlay"
+          aria-label={t("Dismiss navigation overlay")}
           onClick={() => setMobileMenu(false)}
         />
       )}
@@ -493,17 +497,17 @@ function App() {
           <div className="breadcrumbs">
             <button
               className="mobile-menu-button"
-              aria-label="Open navigation"
+              aria-label={t("Open navigation")}
               aria-expanded={mobileMenu}
               aria-controls="app-navigation"
               onClick={() => setMobileMenu(true)}
             >
               <Menu size={20} />
             </button>
-            <span>Projects</span>
+            <span>{t("Projects")}</span>
             <ChevronRight size={14} />
             <strong>
-              {page === "library" ? "Recording library" : activeProject?.name}
+              {page === "library" ? t("Recording library") : activeProject?.name}
             </strong>
           </div>
           <div className="top-actions">
@@ -521,35 +525,34 @@ function App() {
                 )
               }
               disabled={!activeProject || preview || !canEdit}
-              aria-label="Record live"
+              aria-label={t("Record live")}
             >
-              <AudioLines size={14} /> <span>Record live</span>
+              <AudioLines size={14} /> <span>{t("Record live")}</span>
             </Button>
             <Button
               size="sm"
               onClick={() => setUploadOpen(true)}
               disabled={!activeProject || preview || !canEdit}
-              aria-label="Upload file"
+              aria-label={t("Upload file")}
             >
-              <Upload size={14} /> <span>Upload file</span>
+              <Upload size={14} /> <span>{t("Upload file")}</span>
             </Button>
           </div>
         </header>
         {preview && (
           <div className="preview-banner">
             <span>
-              <CircleHelp size={14} /> Design preview · all projects and
-              transcript content are synthetic examples.
+              <CircleHelp size={14} /> {t("Design preview · all projects and transcript content are synthetic examples.")}
             </span>
             <a href="/">
-              Exit preview <ArrowRight size={13} />
+              {t("Exit preview")}{" "}<ArrowRight size={13} />
             </a>
           </div>
         )}
         <div className="content-shell">
           {page === "library" ? (
             <section className="page-heading">
-              <h1>{activeProject?.name ?? "Recordings"}</h1>
+              <h1>{activeProject?.name ?? t("Recordings")}</h1>
               {account?.enabled &&
                 activeProject?.role === "owner" &&
                 !preview && <ProjectMembers projectId={activeProject.id} />}
@@ -558,18 +561,18 @@ function App() {
             <>
               <div className="recording-nav">
                 <button className="library-back" onClick={() => goToLibrary()}>
-                  <ArrowLeft size={16} /> All recordings
+                  <ArrowLeft size={16} /> {t("All recordings")}
                 </button>
                 {current && recordings.data && recordings.data.length > 1 && (
                   <ValueSelect
-                    label="Select recording"
+                    label={t("Select recording")}
                     className="switch-recording"
                     value=""
                     onChange={(id) => {
                       if (id) chooseRecording(id)
                     }}
                     items={[
-                      { value: "", label: "Switch recording" },
+                      { value: "", label: t("Switch recording") },
                       ...recordings.data
                         .filter((row) => row.id !== current.id)
                         .map((row) => ({ value: row.id, label: row.title })),
@@ -587,74 +590,74 @@ function App() {
           )}
           {eventsDisconnected && (
             <p role="status" className="events-status">
-              Live updates disconnected. Reconnecting…
+              {t("Live updates disconnected. Reconnecting…")}
             </p>
           )}
           {projects.isError ? (
             <div className="error-state" role="alert">
-              <h2>The workspace API is unavailable.</h2>
+              <h2>{t("The workspace API is unavailable.")}</h2>
               <p>
-                Check that the local coordinator is running, then try again.
+                {t("Check that the local coordinator is running, then try again.")}
               </p>
               <Button
                 variant="outline"
                 onClick={() => cache.invalidateQueries()}
               >
-                Try again
+                {t("Try again")}
               </Button>
               <a href="?preview=1">
-                Explore the design preview <ArrowRight size={14} />
+                {t("Explore the design preview")}{" "}<ArrowRight size={14} />
               </a>
             </div>
           ) : projects.isLoading ? (
             <div className="loading-state">
-              <LoaderCircle className="spin" /> Opening your workspace…
+              <LoaderCircle className="spin" /> {t("Opening your workspace…")}
             </div>
           ) : !activeProject ? (
             <div className="first-project">
               <div className="empty-icon">
                 <Layers3 size={32} />
               </div>
-              <h2>{projectId ? "Project unavailable" : "No projects yet"}</h2>
+              <h2>{projectId ? t("Project unavailable") : t("No projects yet")}</h2>
               <Button onClick={() => setProjectOpen(true)}>
-                <Plus size={15} /> Create your first project
+                <Plus size={15} /> {t("Create your first project")}
               </Button>
               <a href="?preview=1">
-                Take a look around first <ArrowRight size={14} />
+                {t("Take a look around first")}{" "}<ArrowRight size={14} />
               </a>
             </div>
           ) : (
             <>
               {recordings.isError && (
                 <div role="alert" className="empty-search">
-                  Could not load recordings.
+                  {t("Could not load recordings.")}
                   <Button
                     variant="outline"
                     onClick={() => void recordings.refetch()}
                   >
-                    Try again
+                    {t("Try again")}
                   </Button>
                 </div>
               )}
-              {recordings.isLoading && <p role="status">Loading recordings…</p>}
+              {recordings.isLoading && <p role="status">{t("Loading recordings…")}</p>}
               {!!recordings.data?.length && (page === "library" || preview) && (
                 <div className="library-toolbar">
                   <span className="project-counter">
                     {recordings.data.length}{" "}
                     {recordings.data.length === 1 ? "recording" : "recordings"}
                     {totalReady < recordings.data.length &&
-                      ` · ${totalReady} ready`}
+                      t(" · {totalReady} ready", { totalReady })}
                   </span>
                   <div className="search-box">
                     <Search size={16} />
                     <input
-                      aria-label="Search project transcripts"
-                      placeholder="Search titles or speech"
+                      aria-label={t("Search project transcripts")}
+                      placeholder={t("Search titles or speech")}
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                     />
                     <ValueSelect
-                      label="Search mode"
+                      label={t("Search mode")}
                       value={searchMode}
                       onChange={setSearchMode}
                       className="search-mode-select"
@@ -663,18 +666,18 @@ function App() {
                           value: "hybrid",
                           label:
                             health.data?.search === "keyword"
-                              ? "Keywords"
-                              : "All matches",
+                              ? t("Keywords")
+                              : t("All matches"),
                         },
                         ...(health.data?.search !== "keyword"
-                          ? [{ value: "semantic", label: "Meaning" }]
+                          ? [{ value: "semantic", label: t("Meaning") }]
                           : []),
-                        { value: "keyword", label: "Exact words" },
+                        { value: "keyword", label: t("Exact words") },
                       ]}
                     />
                     {query && (
                       <button
-                        aria-label="Clear search"
+                        aria-label={t("Clear search")}
                         onClick={() => setQuery("")}
                       >
                         <X size={14} />
@@ -687,8 +690,8 @@ function App() {
                 <section className="search-results">
                   <div className="section-label">
                     {titleMatches.length > 0
-                      ? "Recordings"
-                      : "Transcript matches"}
+                      ? t("Recordings")
+                      : t("Transcript matches")}
                   </div>
                   {titleMatches.map((row) => (
                     <button
@@ -702,15 +705,15 @@ function App() {
                     </button>
                   ))}
                   {titleMatches.length > 0 && (
-                    <div className="section-label">Transcript matches</div>
+                    <div className="section-label">{t("Transcript matches")}</div>
                   )}
                   {hits.isFetching ? (
                     <div className="loading-state">
-                      <LoaderCircle className="spin" /> Searching transcripts…
+                      <LoaderCircle className="spin" /> {t("Searching transcripts…")}
                     </div>
                   ) : hits.isError ? (
                     <p role="alert">
-                      {hits.error?.message ?? "Search is unavailable."}
+                      {hits.error?.message ?? t("Search is unavailable.")}
                     </p>
                   ) : hits.data?.length ? (
                     hits.data.map((hit, index) => (
@@ -732,7 +735,7 @@ function App() {
                   ) : (
                     <div className="empty-search">
                       <Search size={25} />
-                      <h3>No matching passages</h3>
+                      <h3>{t("No matching passages")}</h3>
                     </div>
                   )}
                 </section>
@@ -764,7 +767,7 @@ function App() {
                                   <span>{stamp(r.duration)}</span>
                                 )}
                                 <time dateTime={created.toISOString()}>
-                                  {created.toLocaleDateString(undefined, {
+                                  {created.toLocaleDateString(t.locale, {
                                     month: "short",
                                     day: "numeric",
                                     year: "numeric",
@@ -779,12 +782,12 @@ function App() {
                                   <LoaderCircle size={12} className="spin" />
                                 )}
                                 {r.status === "failed"
-                                  ? "Needs attention"
+                                  ? t("Needs attention")
                                   : r.status === "awaiting_upload"
-                                    ? "Awaiting upload"
+                                    ? t("Awaiting upload")
                                     : r.status === "queued"
-                                      ? "Queued"
-                                      : "Processing"}
+                                      ? t("Queued")
+                                      : t("Processing")}
                               </Badge>
                             )}
                             <ArrowRight size={16} />
@@ -797,11 +800,11 @@ function App() {
                   {recordings.isSuccess && !recordings.data.length && (
                     <div className="first-project">
                       <AudioLines size={32} />
-                      <h2>No recordings yet</h2>
+                      <h2>{t("No recordings yet")}</h2>
                       <p>
                         {canEdit
-                          ? "Record live or upload an audio or video file to get started."
-                          : "Recordings shared with this project will appear here."}
+                          ? t("Record live or upload an audio or video file to get started.")
+                          : t("Recordings shared with this project will appear here.")}
                       </p>
                     </div>
                   )}
@@ -811,8 +814,7 @@ function App() {
                       <div className="quiet-note">
                         <CircleHelp size={16} />
                         <span>
-                          Uploads will wait safely in the queue until a worker
-                          is connected.
+                          {t("Uploads will wait safely in the queue until a worker is connected.")}
                         </span>
                       </div>
                     )}
@@ -823,7 +825,7 @@ function App() {
                     <div
                       className="recording-tabs"
                       role="tablist"
-                      aria-label="Recording view"
+                      aria-label={t("Recording view")}
                       onKeyDown={(e) => {
                         if (
                           ["ArrowLeft", "ArrowRight", "Home", "End"].includes(
@@ -857,7 +859,7 @@ function App() {
                         aria-selected={workspaceView === "transcript"}
                         onClick={() => setWorkspaceView("transcript")}
                       >
-                        Transcript
+                        {t("Transcript")}
                       </button>
                       <button
                         role="tab"
@@ -866,7 +868,7 @@ function App() {
                         aria-selected={workspaceView === "reports"}
                         onClick={() => setWorkspaceView("reports")}
                       >
-                        Reports
+                        {t("Reports")}
                       </button>
                     </div>
                   )}
@@ -882,24 +884,23 @@ function App() {
                           <strong>{current.title}</strong>
                           <span>
                             {preview
-                              ? "Example timeline · no audio attached"
+                              ? t("Example timeline · no audio attached")
                               : current.has_audio === false
-                                ? "Video only · no audio track"
+                                ? t("Video only · no audio track")
                                 : audioAsset
-                                  ? "Original recording timeline"
-                                  : "Audio unavailable"}
+                                  ? t("Original recording timeline")
+                                  : t("Audio unavailable")}
                           </span>
                         </div>
                       </div>
                       {current.has_audio === false ? (
                         <p className="audio-no-track" role="status">
-                          This video was saved without an audio track or
-                          transcript.
+                          {t("This video was saved without an audio track or transcript.")}
                         </p>
                       ) : (
                         <div className="audio-controls">
                           <button
-                            aria-label="Back ten seconds"
+                            aria-label={t("Back ten seconds")}
                             onClick={() => seek(time - 10)}
                           >
                             <SkipBack size={17} />
@@ -909,7 +910,7 @@ function App() {
                             className="play-button"
                             disabled={!audioAsset}
                             aria-label={
-                              playing ? "Pause recording" : "Play recording"
+                              playing ? t("Pause recording") : t("Play recording")
                             }
                             onClick={() => {
                               if (audio.current) {
@@ -919,7 +920,7 @@ function App() {
                                     .play()
                                     .catch(() =>
                                       setNotice(
-                                        "Audio playback could not start."
+                                        t("Audio playback could not start.")
                                       )
                                     )
                               }
@@ -928,14 +929,14 @@ function App() {
                             {playing ? <Pause size={16} /> : <Play size={16} />}
                           </Button>
                           <button
-                            aria-label="Forward ten seconds"
+                            aria-label={t("Forward ten seconds")}
                             onClick={() => seek(time + 10)}
                           >
                             <SkipForward size={17} />
                           </button>
                           <span>{stamp(time)}</span>
                           <input
-                            aria-label="Recording position"
+                            aria-label={t("Recording position")}
                             type="range"
                             min={0}
                             max={duration || 1}
@@ -945,7 +946,7 @@ function App() {
                           />
                           <span>{stamp(duration)}</span>
                           <button
-                            aria-label="Change playback speed"
+                            aria-label={t("Change playback speed")}
                             className="speed-button"
                             onClick={() => {
                               const next = speed >= 2 ? 1 : speed + 0.25
@@ -1029,7 +1030,7 @@ function App() {
                                 void audio.current
                                   .play()
                                   .catch(() =>
-                                    setNotice("Audio playback could not start.")
+                                    setNotice(t("Audio playback could not start."))
                                   )
                               }
                             }
@@ -1048,22 +1049,20 @@ function App() {
                       </div>
                       <h2>
                         {current.status === "failed"
-                          ? "Processing failed"
+                          ? t("Processing failed")
                           : current.status === "awaiting_upload"
-                            ? "Waiting for the source file."
+                            ? t("Waiting for the source file.")
                             : current.status === "running"
-                              ? "Processing recording"
-                              : "Recording queued"}
+                              ? t("Processing recording")
+                              : t("Recording queued")}
                       </h2>
                       <p>
-                        {current.error ??
-                          current.job?.stage ??
-                          "Waiting for upload"}
+                        {current.error ? t.label(current.error) : current.job?.stage ? t.stage(current.job.stage) : t("Waiting for upload")}
                       </p>
                       {isBusy(current) && (
                         <>
                           <progress
-                            aria-label="Recording processing progress"
+                            aria-label={t("Recording processing progress")}
                             max={1}
                             value={current.job?.progress ?? 0}
                           />
@@ -1074,8 +1073,7 @@ function App() {
                         <>
                           {current.transcription_provider === "openai" && (
                             <p>
-                              Retrying sends unfinished audio to OpenAI. A
-                              previous attempt may already have been billed.
+                              {t("Retrying sends unfinished audio to OpenAI. A previous attempt may already have been billed.")}
                             </p>
                           )}
                           <Button
@@ -1084,10 +1082,10 @@ function App() {
                             onClick={() => retryRecording.mutate(current)}
                           >
                             {retryRecording.isPending
-                              ? "Queuing…"
+                              ? t("Queuing…")
                               : current.transcription_provider === "openai"
-                                ? "Retry with OpenAI"
-                                : "Retry recording"}
+                                ? t("Retry with OpenAI")
+                                : t("Retry recording")}
                           </Button>
                         </>
                       )}
@@ -1103,7 +1101,7 @@ function App() {
                     >
                       <section
                         className="transcript-panel"
-                        aria-label="Transcript"
+                        aria-label={t("Transcript")}
                       >
                         <div className="transcript-tools">
                           {canEdit && !!segments.length && (
@@ -1131,11 +1129,11 @@ function App() {
                         <div className="transcript-scroll">
                           {transcript.isLoading ? (
                             <div className="loading-state">
-                              Loading transcript…
+                              {t("Loading transcript…")}
                             </div>
                           ) : transcript.isError ? (
                             <p role="alert">
-                              The transcript could not be loaded.
+                              {t("The transcript could not be loaded.")}
                             </p>
                           ) : segments.length ? (
                             visibleSegments.map((s) => (
@@ -1148,12 +1146,12 @@ function App() {
                                   className="passage-time"
                                   title={
                                     s.estimated
-                                      ? "Estimated time within this passage"
+                                      ? t("Estimated time within this passage")
                                       : undefined
                                   }
                                 >
                                   {s.estimated && (
-                                    <span aria-label="Estimated time">≈</span>
+                                    <span aria-label={t("Estimated time")}>≈</span>
                                   )}
                                   {stamp(s.start)}
                                 </span>
@@ -1174,26 +1172,26 @@ function App() {
                             <div className="empty-search">
                               <p>
                                 {current.has_audio === false
-                                  ? "This video has no audio track. No transcript was generated."
-                                  : "No speech was detected in this recording."}
+                                  ? t("This video has no audio track. No transcript was generated.")
+                                  : t("No speech was detected in this recording.")}
                               </p>
                             </div>
                           )}
                         </div>
                         {!!segments.length && !visibleSegments.length && (
-                          <p>No passages match this speaker.</p>
+                          <p>{t("No passages match this speaker.")}</p>
                         )}
                       </section>
                       <section
                         className="reference-panel"
-                        aria-label="Visual reference"
+                        aria-label={t("Visual reference")}
                       >
                         {hasFrames && (
                           <>
                             <div className="panel-heading">
                               <div>
                                 <FileVideo size={17} />
-                                <h2>Visual reference</h2>
+                                <h2>{t("Visual reference")}</h2>
                               </div>
                               <span className="time-chip">
                                 {stamp(nearest?.time ?? time)}
@@ -1203,7 +1201,7 @@ function App() {
                               {nearest ? (
                                 <img
                                   src={nearest.url}
-                                  alt={`Retained frame at ${stamp(nearest.time ?? 0)}`}
+                                  alt={t("Retained frame at {stamp}", { stamp: stamp(nearest.time ?? 0) })}
                                 />
                               ) : (
                                 <ExampleVisual />
@@ -1213,15 +1211,15 @@ function App() {
                               <span>
                                 <span className="reference-dot" />
                                 {preview
-                                  ? "Example visual reference"
+                                  ? t("Example visual reference")
                                   : nearest
-                                    ? "Nearest retained frame"
-                                    : "Audio recording"}
+                                    ? t("Nearest retained frame")
+                                    : t("Audio recording")}
                               </span>
                               <span>
                                 {nearest
-                                  ? `${Math.abs((nearest.time ?? 0) - time).toFixed(1)}s from playhead`
-                                  : "Source timeline"}
+                                  ? t("{value}s from playhead", { value: Math.abs((nearest.time ?? 0) - time).toFixed(1) })
+                                  : t("Source timeline")}
                               </span>
                             </div>
                             <div className="frame-strip">
@@ -1230,7 +1228,7 @@ function App() {
                                   <button
                                     key={f.name}
                                     onClick={() => seek(f.time ?? 0)}
-                                    aria-label={`Go to frame at ${stamp(f.time ?? 0)}`}
+                                    aria-label={t("Go to frame at {stamp}", { stamp: stamp(f.time ?? 0) })}
                                   >
                                     <img src={f.url} alt="" loading="lazy" />
                                     <span>{stamp(f.time ?? 0)}</span>
@@ -1239,7 +1237,7 @@ function App() {
                               ) : preview ? (
                                 <PreviewFrames time={time} onSeek={seek} />
                               ) : (
-                                <p>No frames</p>
+                                <p>{t("No frames")}</p>
                               )}
                             </div>
                             {frames.length > frameLimit && (
@@ -1248,7 +1246,7 @@ function App() {
                                 variant="ghost"
                                 onClick={() => setFrameLimit(frameLimit + 20)}
                               >
-                                More frames
+                                {t("More frames")}
                               </Button>
                             )}
                           </>
@@ -1261,14 +1259,14 @@ function App() {
                               hidden={!hasFrames && !current.has_video}
                               onClick={() => setVisualTool("evidence")}
                             >
-                              Visual tools
+                              {t("Visual tools")}
                             </Button>
                             <Button
                               size="sm"
                               variant="ghost"
                               onClick={() => setVisualTool("marks")}
                             >
-                              Timeline marks
+                              {t("Timeline marks")}
                             </Button>
                           </div>
                         )}
@@ -1285,8 +1283,8 @@ function App() {
                             <DialogHeader>
                               <DialogTitle>
                                 {visualTool === "marks"
-                                  ? "Timeline marks"
-                                  : "Visual tools"}
+                                  ? t("Timeline marks")
+                                  : t("Visual tools")}
                               </DialogTitle>
                             </DialogHeader>
                             <div className="tool-playback">
@@ -1295,7 +1293,7 @@ function App() {
                                 variant="outline"
                                 disabled={!audioAsset}
                                 aria-label={
-                                  playing ? "Pause recording" : "Play recording"
+                                  playing ? t("Pause recording") : t("Play recording")
                                 }
                                 onClick={() => {
                                   if (audio.current) {
@@ -1305,16 +1303,16 @@ function App() {
                                         .play()
                                         .catch(() =>
                                           setNotice(
-                                            "Audio playback could not start."
+                                            t("Audio playback could not start.")
                                           )
                                         )
                                   }
                                 }}
                               >
-                                {playing ? "Pause" : "Play"}
+                                {playing ? t("Pause") : t("Play")}
                               </Button>
                               <input
-                                aria-label="Recording position"
+                                aria-label={t("Recording position")}
                                 type="range"
                                 min={0}
                                 max={duration}
@@ -1328,7 +1326,7 @@ function App() {
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                aria-label="Change playback speed"
+                                aria-label={t("Change playback speed")}
                                 onClick={() => {
                                   const next = speed >= 2 ? 1 : speed + 0.25
                                   setSpeed(next)
@@ -1379,7 +1377,7 @@ function App() {
           onDeleted={() => {
             setDeleting(undefined)
             goToLibrary(deleting.project_id)
-            setNotice("Recording deleted.")
+            setNotice(t("Recording deleted."))
           }}
         />
       )}
@@ -1401,7 +1399,7 @@ function App() {
                 })
             )
             setNotice(
-              "Recording moved to " +
+              t("Recording moved to ") +
                 projects.data?.find((p) => p.id === moved.project_id)?.name
             )
           }}
@@ -1415,7 +1413,7 @@ function App() {
       >
         <DialogContent aria-describedby={undefined}>
           <DialogHeader>
-            <DialogTitle>Rename recording</DialogTitle>
+            <DialogTitle>{t("Rename recording")}</DialogTitle>
           </DialogHeader>
           <form
             className="rename-form"
@@ -1425,7 +1423,7 @@ function App() {
             }}
           >
             <label>
-              Recording name
+              {t("Recording name")}
               <Input
                 autoFocus
                 maxLength={150}
@@ -1437,7 +1435,7 @@ function App() {
               disabled={!title.trim() || renameRecording.isPending}
               type="submit"
             >
-              {renameRecording.isPending ? "Saving…" : "Save name"}
+              {renameRecording.isPending ? t("Saving…") : t("Save name")}
             </Button>
             {renameRecording.isError && (
               <p role="alert">{renameRecording.error.message}</p>
@@ -1448,7 +1446,7 @@ function App() {
       <Dialog open={projectOpen} onOpenChange={setProjectOpen}>
         <DialogContent aria-describedby={undefined}>
           <DialogHeader>
-            <DialogTitle>Create project</DialogTitle>
+            <DialogTitle>{t("Create project")}</DialogTitle>
           </DialogHeader>
           <form
             className="dialog-form"
@@ -1457,12 +1455,12 @@ function App() {
               createProject.mutate()
             }}
           >
-            <label htmlFor="project-name">Project name</label>
+            <label htmlFor="project-name">{t("Project name")}</label>
             <Input
               id="project-name"
               autoFocus
               maxLength={100}
-              placeholder="e.g. Product walkthroughs"
+              placeholder={t("e.g. Product walkthroughs")}
               value={projectName}
               onChange={(e) => setProjectName(e.target.value)}
               required
@@ -1483,7 +1481,7 @@ function App() {
               ) : (
                 <Plus size={15} />
               )}{" "}
-              Create project
+              {t("Create project")}
             </Button>
           </form>
         </DialogContent>
@@ -1505,12 +1503,12 @@ function App() {
       )}
       {((projectId && projects.isSuccess && !activeProject) ||
         (recordingId && recordings.isSuccess && !current)) && (
-        <p role="alert">Recording link is unavailable.</p>
+        <p role="alert">{t("Recording link is unavailable.")}</p>
       )}
       {notice && (
         <div className="notice" role="status">
           {notice}
-          <button aria-label="Dismiss message" onClick={() => setNotice("")}>
+          <button aria-label={t("Dismiss message")} onClick={() => setNotice("")}>
             <X size={14} />
           </button>
         </div>
@@ -1526,12 +1524,13 @@ function PreviewFrames({
   time: number
   onSeek: (at: number) => void
 }) {
+  const t = useTranslation()
   return [0, 30, 60, 90, 120].map((at) => (
     <button
       key={at}
       className={Math.abs(at - time) < 16 ? "selected-frame" : ""}
       onClick={() => onSeek(at)}
-      aria-label={`Go to example frame at ${stamp(at)}`}
+      aria-label={t("Go to example frame at {stamp}", { stamp: stamp(at) })}
     >
       <div className="mini-frame">
         <span />
@@ -1544,16 +1543,17 @@ function PreviewFrames({
 }
 
 function ExampleVisual() {
+  const t = useTranslation()
   return (
     <div
       className="example-visual"
-      aria-label="Synthetic example of a workspace invitation screen"
+      aria-label={t("Synthetic example of a workspace invitation screen")}
     >
       <div className="example-browser">
         <span />
         <span />
         <span />
-        <small>workspace / invitations</small>
+        <small>{t("workspace / invitations")}</small>
       </div>
       <div className="example-app">
         <aside>
@@ -1565,21 +1565,21 @@ function ExampleVisual() {
         </aside>
         <div className="example-form">
           <h3>
-            A good place
+            {t("A good place")}
             <br />
-            to start.
+            {t("to start.")}
           </h3>
-          <p>Invite someone into the conversation.</p>
+          <p>{t("Invite someone into the conversation.")}</p>
           <div className="fake-input">
-            colleague@example.com <span>Reviewer⌄</span>
+            {t("colleague@example.com")}{" "}<span>{t("Reviewer⌄")}</span>
           </div>
           <div className="fake-invite">
-            Send invitation <ArrowRight size={11} />
+            {t("Send invitation")}{" "}<ArrowRight size={11} />
           </div>
           <div className="example-person">
             <span>JD</span>
             <div>
-              Jordan Davis<small>Can view projects and recordings</small>
+              Jordan Davis<small>{t("Can view projects and recordings")}</small>
             </div>
             <Check size={12} />
           </div>

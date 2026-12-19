@@ -1,3 +1,4 @@
+import { useTranslation } from "@/lib/i18n"
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { MessageSquarePlus } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -7,6 +8,7 @@ import { Button } from "@/components/ui/button"
 export function SelectionComment({ onComment }: {
   onComment: (id: string, quote: string) => void
 }) {
+  const t = useTranslation()
   const edge = useRef<HTMLDivElement>(null)
   const [selection, setSelection] = useState<{id: string; quote: string; top: number} | null>(null)
   useEffect(() => {
@@ -33,7 +35,7 @@ export function SelectionComment({ onComment }: {
     }
   }, [])
   return <div ref={edge} className="report-selection-edge" style={{top: selection?.top}}>
-    {selection && <Button type="button" size="icon" aria-label="Comment on selection" title="Comment on selection"
+    {selection && <Button type="button" size="icon" aria-label={t("Comment on selection")} title={t("Comment on selection")}
       onMouseDown={event => event.preventDefault()}
       onClick={() => {
         onComment(selection.id, selection.quote)
