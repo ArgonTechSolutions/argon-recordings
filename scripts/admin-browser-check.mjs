@@ -51,7 +51,7 @@ try{
       updates=[{id:'d'.repeat(32),target:'app',state:'queued',created:1,updated:1,error:null}];value=updates[0]
     }
     else if(p.startsWith('/api/admin/system/updates/')&&request.method()==='DELETE'){updates[0].state='cancelled';value=updates[0]}
-    else if(p==='/api/admin/logs')value={entries:[{id:1,created:1,source:'worker-1',category:'errors',level:'error',event:'task-failed',summary:'Worker reported a task failure.',occurrences:3}],next_before:null}
+    else if(p==='/api/admin/logs')value={entries:[{id:1,created:1,source:'worker-1',category:'errors',level:'error',event:'task-failed',summary:'Worker reported a task failure. Inspect the worker host log for details.',occurrences:3}],next_before:null}
     else if(p==='/api/auth/agent-grants')value=[]
     else throw Error('Unexpected API request: '+p)
     await route.fulfill({json:value})
@@ -105,8 +105,17 @@ try{
   await page.screenshot({path:path.join(evidence,'navigation-mobile.png'),fullPage:true,animations:"disabled"})
   await drawer.getByRole('button',{name:'Logs',exact:true}).click()
   await page.getByRole('heading',{name:'Operational logs'}).waitFor()
-  await page.getByText('Worker reported a task failure.',{exact:true}).waitFor()
+  await page.getByText(/Worker reported a task failure/).waitFor()
   await page.getByRole('button',{name:'Open admin navigation'}).click()
+  await drawer.getByRole('combobox',{name:'Interface language'}).click()
+  await page.getByRole('option',{name:'Español'}).click()
+  await drawer.getByRole('button',{name:'Registros',exact:true}).click()
+  await page.getByRole('heading',{name:'Registros operativos'}).waitFor()
+  await page.locator('.log-error').getByText(/El procesador informó de un fallo/).waitFor()
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+  await page.getByRole('button',{name:'Abrir menú de administración'}).click()
+  await drawer.getByRole('combobox',{name:'Idioma de la interfaz'}).click()
+  await page.getByRole('option',{name:'English',exact:true}).click()
   await drawer.getByRole('button',{name:'System',exact:true}).click()
   await page.screenshot({path:path.join(evidence,'system-mobile.png'),fullPage:true,animations:"disabled"})
   await page.getByRole('button',{name:'Open admin navigation'}).click()

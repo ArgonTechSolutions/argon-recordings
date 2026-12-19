@@ -1,3 +1,4 @@
+import { useTranslation } from "@/lib/i18n"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
@@ -36,6 +37,7 @@ export function SpeakerReview({
   setFilter: (v: string) => void
   health?: Health
 }) {
+  const t = useTranslation()
   const [editorOpen, setEditorOpen] = useState(false)
   const cache = useQueryClient()
   const base = `/api/recordings/${recording.id}`
@@ -169,15 +171,15 @@ export function SpeakerReview({
     end > start &&
     end <= (recording.duration ?? 0)
   return (
-    <section className="speaker-review" aria-label="Speakers">
+    <section className="speaker-review" aria-label={t("Speakers")}>
       <div className="speaker-actions">
-        <h3>Speakers</h3>
+        <h3>{t("Speakers")}</h3>
         <ValueSelect
-          label="Filter speaker"
+          label={t("Filter speaker")}
           value={filter}
           items={[
-            { value: "all", label: "All speakers" },
-            { value: "unknown", label: "Unknown" },
+            { value: "all", label: t("All speakers") },
+            { value: "unknown", label: t("Unknown") },
             ...names.map((s) => ({ value: s.id, label: s.label })),
           ]}
           onChange={setFilter}
@@ -185,26 +187,25 @@ export function SpeakerReview({
       </div>
       {!state?.stale && state?.model?.endsWith(":per-clip-identities") && (
         <p>
-          Speaker labels restart in each audio clip. The same person can appear
-          under several labels.
+          {t("Speaker labels restart in each audio clip. The same person can appear under several labels.")}
         </p>
       )}
       {job && (
         <p role="status">
           {job.state === "running"
-            ? "Analyzing speakers…"
+            ? t("Analyzing speakers…")
             : job.state === "queued"
-              ? "Speaker analysis queued"
+              ? t("Speaker analysis queued")
               : job.state === "failed"
-                ? job.error
+                ? job.error && t.label(job.error)
                 : job.state === "cancelled"
-                  ? "Speaker analysis cancelled"
-                  : "Speaker analysis complete"}
+                  ? t("Speaker analysis cancelled")
+                  : t("Speaker analysis complete")}
         </p>
       )}
       {state?.stale && (
         <p role="status">
-          Speaker analysis needs refreshing after transcript changes.
+          {t("Speaker analysis needs refreshing after transcript changes.")}
         </p>
       )}
       {canEdit && (
@@ -218,18 +219,17 @@ export function SpeakerReview({
               setEditorOpen(true)
             }}
           >
-            Edit speakers
+            {t("Edit speakers")}
           </Button>
           <DialogContent
             className="speaker-dialog"
             aria-describedby={undefined}
           >
             <DialogHeader>
-              <DialogTitle>Edit speakers</DialogTitle>
+              <DialogTitle>{t("Edit speakers")}</DialogTitle>
             </DialogHeader>
             <p>
-              Automatic labels are experimental. Add or correct speakers
-              manually.
+              {t("Automatic labels are experimental. Add or correct speakers manually.")}
             </p>
             <form
               className="speaker-actions"
@@ -239,9 +239,9 @@ export function SpeakerReview({
               }}
             >
               <label>
-                New speaker
+                {t("New speaker")}
                 <Input
-                  aria-label="New speaker name"
+                  aria-label={t("New speaker name")}
                   value={newName}
                   maxLength={80}
                   onChange={(e) => setNewName(e.target.value)}
@@ -252,14 +252,14 @@ export function SpeakerReview({
                 size="sm"
                 disabled={busy || !newName.trim()}
               >
-                Add speaker
+                {t("Add speaker")}
               </Button>
             </form>
             <div className="speaker-actions">
               <label>
-                Min speakers
+                {t("Min speakers")}
                 <Input
-                  aria-label="Minimum speakers"
+                  aria-label={t("Minimum speakers")}
                   type="number"
                   min={1}
                   max={32}
@@ -268,9 +268,9 @@ export function SpeakerReview({
                 />
               </label>
               <label>
-                Max speakers
+                {t("Max speakers")}
                 <Input
-                  aria-label="Maximum speakers"
+                  aria-label={t("Maximum speakers")}
                   type="number"
                   min={min}
                   max={32}
@@ -292,7 +292,7 @@ export function SpeakerReview({
                 }
                 onClick={() => change.mutate({ action: "analyze" })}
               >
-                Analyze speakers
+                {t("Analyze speakers")}
               </Button>
               {active && (
                 <Button
@@ -301,12 +301,12 @@ export function SpeakerReview({
                   disabled={busy}
                   onClick={() => change.mutate({ action: "cancel" })}
                 >
-                  Cancel analysis
+                  {t("Cancel analysis")}
                 </Button>
               )}
             </div>
             {!health?.diarization_available && (
-              <p>No speaker-analysis worker is available.</p>
+              <p>{t("No speaker-analysis worker is available.")}</p>
             )}
             {names.map((s) => (
               <form
@@ -320,7 +320,7 @@ export function SpeakerReview({
                 <label>
                   {s.label}
                   <Input
-                    aria-label={`Name for ${s.label}`}
+                    aria-label={t("Name for {label}", { label: s.label })}
                     value={renames[s.id] ?? s.label}
                     maxLength={80}
                     onChange={(e) =>
@@ -334,7 +334,7 @@ export function SpeakerReview({
                   disabled={busy || !(renames[s.id] ?? s.label).trim()}
                   type="submit"
                 >
-                  Save name
+                  {t("Save name")}
                 </Button>
               </form>
             ))}
@@ -347,9 +347,9 @@ export function SpeakerReview({
               >
                 <div className="speaker-actions">
                   <label>
-                    From (s)
+                    {t("From (s)")}
                     <Input
-                      aria-label="Speaker range start"
+                      aria-label={t("Speaker range start")}
                       type="number"
                       min={0}
                       step="any"
@@ -367,12 +367,12 @@ export function SpeakerReview({
                         setEnd(Math.min(recording.duration ?? time, time + 1))
                     }}
                   >
-                    From here
+                    {t("From here")}
                   </Button>
                   <label>
-                    To (s)
+                    {t("To (s)")}
                     <Input
-                      aria-label="Speaker range end"
+                      aria-label={t("Speaker range end")}
                       type="number"
                       min={start}
                       max={recording.duration ?? 0}
@@ -387,16 +387,16 @@ export function SpeakerReview({
                     variant="outline"
                     onClick={() => setEnd(time)}
                   >
-                    To here
+                    {t("To here")}
                   </Button>
                 </div>
                 <div className="speaker-actions">
                   <ValueSelect
-                    label="Assign speaker"
+                    label={t("Assign speaker")}
                     value={target}
                     onChange={setTarget}
                     items={[
-                      { value: "unknown", label: "Unknown" },
+                      { value: "unknown", label: t("Unknown") },
                       ...names.map((s) => ({ value: s.id, label: s.label })),
                     ]}
                   />
@@ -405,7 +405,7 @@ export function SpeakerReview({
                     size="sm"
                     disabled={busy || !rangeValid}
                   >
-                    Assign range
+                    {t("Assign range")}
                   </Button>
                   <Button
                     type="button"
@@ -414,7 +414,7 @@ export function SpeakerReview({
                     disabled={busy}
                     onClick={() => change.mutate({ action: "undo" })}
                   >
-                    Undo speaker edit
+                    {t("Undo speaker edit")}
                   </Button>
                 </div>
               </form>
@@ -428,7 +428,7 @@ export function SpeakerReview({
             <li key={o.id}>
               <button onClick={() => seek(o.interval.start)}>
                 {stamp(o.interval.start)}–{stamp(o.interval.end)} ·{" "}
-                {names.find((s) => s.id === o.speaker)?.label ?? "Unknown"}
+                {names.find((s) => s.id === o.speaker)?.label ?? t("Unknown")}
               </button>
               {canEdit && (
                 <Button
@@ -437,7 +437,7 @@ export function SpeakerReview({
                   disabled={busy}
                   onClick={() => change.mutate({ action: "reset", id: o.id })}
                 >
-                  Reset range
+                  {t("Reset range")}
                 </Button>
               )}
             </li>
@@ -453,7 +453,7 @@ export function SpeakerReview({
             disabled={busy}
             onClick={() => change.mutate({ action: "more" })}
           >
-            Load more speaker data
+            {t("Load more speaker data")}
           </Button>
         )}
       {change.isError && <p role="alert">{change.error.message}</p>}

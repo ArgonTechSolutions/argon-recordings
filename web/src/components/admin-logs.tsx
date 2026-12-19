@@ -1,3 +1,4 @@
+import { useTranslation } from "@/lib/i18n"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { request } from "@/lib/api"
@@ -6,7 +7,51 @@ import { ValueSelect } from "@/components/value-select"
 import type { components } from "@/lib/schema"
 
 type LogPage = components["schemas"]["LogPage"]
+
+// Logs are stored in English. Localize known application events at display
+// time, retaining the original codes, amounts and any unrecognized entries.
+function logSummary(
+  t: ReturnType<typeof useTranslation>,
+  entry: LogPage["entries"][number]
+) {
+  const { summary, event } = entry
+  if (t.locale === "en") return summary
+  if (event === "report-generation-summary") {
+    const match =
+      /^Report generation (\w+); estimated cost \$([\d.]+); input tokens (\d+); output tokens (\d+)\.$/.exec(
+        summary
+      )
+    if (match)
+      return t(
+        "Report generation {state}; estimated cost ${cost}; input tokens {input}; output tokens {output}.",
+        {
+          state: t.label(match[1]),
+          cost: match[2],
+          input: match[3],
+          output: match[4],
+        }
+      )
+  }
+  const code = summary.match(/\(([\w ]+)\)/)?.[1]
+  if (code) {
+    if (event === "request-failed")
+      return t("API request failed ({code}).", { code })
+    if (event === "unhandled-error")
+      return t(
+        "API request failed ({code}). Inspect the app host log for details.",
+        { code }
+      )
+    if (event === "worker-error")
+      return t(
+        "Processing cycle failed ({code}). Inspect the worker host log for details.",
+        { code }
+      )
+  }
+  return t.label(summary)
+}
+
 export function AdminLogs() {
+  const t = useTranslation()
   const [category, setCategory] = useState("all")
   const [source, setSource] = useState("all")
   const [before, setBefore] = useState<number | null>(null)
@@ -23,42 +68,42 @@ export function AdminLogs() {
   })
   return (
     <section className="admin-card">
-      <h2>Operational logs</h2>
+      <h2>{t("Operational logs")}</h2>
       <p>
-        Errors and summaries from the app and workers. Repeated identical events
-        within a minute are grouped. The latest 10,000 entries are retained;
-        credentials and recording content are excluded.
+        {t(
+          "Errors and summaries from the app and workers. Repeated identical events within a minute are grouped. The latest 10,000 entries are retained; credentials and recording content are excluded."
+        )}
       </p>
       <div className="admin-inline">
         <ValueSelect
-          label="Log category"
+          label={t("Log category")}
           value={category}
           onChange={(value) => {
             setCategory(value)
             setBefore(null)
           }}
           items={[
-            { value: "all", label: "All categories" },
-            { value: "errors", label: "Errors" },
-            { value: "usage", label: "Usage summaries" },
-            { value: "updates", label: "Updates" },
-            { value: "system", label: "System" },
+            { value: "all", label: t("All categories") },
+            { value: "errors", label: t("Errors") },
+            { value: "usage", label: t("Usage summaries") },
+            { value: "updates", label: t("Updates") },
+            { value: "system", label: t("System") },
           ]}
         />
         <ValueSelect
-          label="Log source"
+          label={t("Log source")}
           value={source}
           onChange={(value) => {
             setSource(value)
             setBefore(null)
           }}
           items={[
-            { value: "all", label: "App & all workers" },
-            { value: "app", label: "Main app" },
-            { value: "legacy", label: "Legacy worker" },
+            { value: "all", label: t("App & all workers") },
+            { value: "app", label: t("Main app") },
+            { value: "legacy", label: t("Legacy worker") },
             ...Array.from({ length: 8 }, (_, i) => ({
               value: `worker-${i + 1}`,
-              label: `Worker ${i + 1}`,
+              label: t("Worker {value}", { value: i + 1 }),
             })),
           ]}
         />
@@ -69,34 +114,38 @@ export function AdminLogs() {
             void logs.refetch()
           }}
         >
-          Latest logs
+          {t("Latest logs")}
         </Button>
       </div>
-      {logs.isPending && <p>Loading logs…</p>}
+      {logs.isPending && <p>{t("Loading logs…")}</p>}
       {logs.error && (
-        <p role="alert">Could not load logs: {logs.error.message}</p>
+        <p role="alert">
+          {t("Could not load logs:")} {logs.error.message}
+        </p>
       )}
       {logs.data?.entries.length === 0 && (
-        <p>No events in this category yet.</p>
+        <p>{t("No events in this category yet.")}</p>
       )}
       <ol className="operational-logs">
         {logs.data?.entries.map((entry) => (
           <li key={entry.id} className={`log-entry log-${entry.level}`}>
             <div>
               <strong>
-                {entry.source} · {entry.category}
+                {t.label(entry.source)} · {t.label(entry.category)}
               </strong>
               <span>
-                {entry.level}
+                {t.label(entry.level)}
                 {entry.occurrences > 1
-                  ? ` · ${entry.occurrences} occurrences`
+                  ? t(" · {occurrences} occurrences", {
+                      occurrences: entry.occurrences,
+                    })
                   : ""}
               </span>
             </div>
             <time dateTime={new Date(entry.created * 1000).toISOString()}>
-              {new Date(entry.created * 1000).toLocaleString()}
+              {new Date(entry.created * 1000).toLocaleString(t.locale)}
             </time>
-            <p>{entry.summary}</p>
+            <p>{logSummary(t, entry)}</p>
           </li>
         ))}
       </ol>
@@ -105,7 +154,7 @@ export function AdminLogs() {
           variant="outline"
           onClick={() => setBefore(logs.data!.next_before!)}
         >
-          Older logs
+          {t("Older logs")}
         </Button>
       )}
     </section>

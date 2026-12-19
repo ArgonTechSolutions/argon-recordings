@@ -33,6 +33,36 @@ try {
  assert.equal(iconAlignment.marginBottom,'0px')
  await page.screenshot({path:path.join(evidence,'empty-mobile.png'),fullPage:true})
  await createButton.click()
+ // A second tab can change the interface while an unsaved report dialog is open.
+ const settings=await context.newPage()
+ await settings.setViewportSize({width:1440,height:900})
+ await settings.goto(base)
+ const selectLanguage=async option=>{
+   await settings.locator('.language-select').getByRole('combobox').click()
+   await settings.getByRole('option',{name:option,exact:typeof option==='string'}).click()
+   await settings.getByRole('listbox',{includeHidden:true}).waitFor({state:'hidden'})
+ }
+ await page.getByLabel('Questions, figures or comments',{exact:true}).fill('Keep this text · 12')
+ await page.getByText('Report settings',{exact:true}).click()
+ const originalLanguage=await page.getByRole('combobox',{name:'Report language'}).innerText()
+ await selectLanguage('Español')
+ await page.bringToFront()
+ await page.getByRole('heading',{name:'Crear informe',exact:true}).waitFor()
+ assert.equal(await page.getByLabel('Preguntas, cifras o comentarios',{exact:true}).inputValue(),'Keep this text · 12')
+ assert.equal(await page.getByRole('combobox',{name:'Idioma del informe'}).innerText(),
+   originalLanguage.trim()==='English'?'Inglés':'Español')
+ for(const width of [320,390,1440]){
+   await page.setViewportSize({width,height:900})
+   await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth && document.querySelector('.report-create').scrollWidth<=document.querySelector('.report-create').clientWidth,null,{timeout:2000})
+   await page.screenshot({path:path.join(evidence,'report-es-'+width+'.png')})
+ }
+ await settings.bringToFront()
+ await selectLanguage(/Automático/)
+ await settings.close()
+ await page.getByText('Report settings',{exact:true}).click()
+ await page.getByLabel('Questions, figures or comments',{exact:true}).fill('')
+ await page.setViewportSize({width:390,height:844})
+ result.checks.push('interface switch retains editor text and separate report language at 320, 390 and 1440px')
  await page.getByRole('combobox',{name:'Report type',exact:true}).click()
  await page.getByRole('option',{name:'Visual report',exact:true}).click()
  await page.locator('.report-create textarea').fill('Explain the demonstration and keep relevant images.')

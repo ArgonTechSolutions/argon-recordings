@@ -1,5 +1,5 @@
 """Stateless Streamable HTTP transport. No shared user session or outbound API calls."""
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from contextvars import ContextVar
 from urllib.parse import urlsplit
 
@@ -10,6 +10,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from . import mcp_oauth
+from .languages import LANGUAGES, preferred_language
 
 
 class RemoteMCP:
@@ -45,11 +46,16 @@ class RemoteMCP:
         if manager.public_url:
             security.allowed_hosts.append(urlsplit(manager.public_url).netloc)
             security.allowed_origins.append(manager.public_url)
-        server=build_server(self.connection)
-        server.streamable_http_app(stateless_http=True,json_response=True,
-                                   max_request_body_size=65536,transport_security=security)
-        self.sessions=server.session_manager
-        async with self.sessions.run():
+        # Tool metadata is registered at startup. Keep it immutable for
+        # concurrent clients, with the same per-request principal in either language.
+        self.sessions = {}
+        async with AsyncExitStack() as stack:
+            for language in LANGUAGES:
+                server = build_server(self.connection, language)
+                server.streamable_http_app(stateless_http=True, json_response=True,
+                                           max_request_body_size=65536, transport_security=security)
+                self.sessions[language] = server.session_manager
+                await stack.enter_async_context(server.session_manager.run())
             yield
 
     async def __call__(self,scope,receive,send):
@@ -64,7 +70,8 @@ class RemoteMCP:
             return await response(scope,receive,send)
         token=self.context.set((issuer,principal))
         try:
-            await self.sessions.handle_request(scope,receive,send)
+            language = preferred_language(request.headers.get("accept-language", ""))
+            await self.sessions[language].handle_request(scope,receive,send)
         finally:
             self.context.reset(token)
 

@@ -1,3 +1,4 @@
+import { useTranslation } from "@/lib/i18n"
 import type { ReactNode } from "react"
 import type { components } from "@/lib/schema"
 
@@ -39,6 +40,7 @@ export function ReportBlocks({
   renderText?: (item: Item, sectionId?: string) => ReactNode
   renderMedia: (item: Item) => ReactNode
 }) {
+  const t = useTranslation()
   const byId = new Map(report.items.map((item) => [item.id, item]))
   const covered = new Set(
     report.blocks?.flatMap((block) => block.item_ids) ?? []
@@ -66,9 +68,9 @@ export function ReportBlocks({
                 <table>
                   <thead>
                     <tr>
-                      <th>Action</th>
-                      <th>Owner</th>
-                      <th>Deadline</th>
+                      <th>{t("Action")}</th>
+                      <th>{t("Responsible person")}</th>
+                      <th>{t("Deadline")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -77,11 +79,11 @@ export function ReportBlocks({
                         <td>
                           {renderText(item, block.id)}
                           {item.basis !== "explicit" && (
-                            <small> · {item.basis}</small>
+                            <small> · {t.label(item.basis)}</small>
                           )}
                         </td>
-                        <td>{item.owner?.text ?? "Not specified"}</td>
-                        <td>{item.due?.text ?? "Not specified"}</td>
+                        <td>{item.owner?.text ?? t("Not specified")}</td>
+                        <td>{item.due?.text ?? t("Not specified")}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -148,16 +150,16 @@ export function ReportBlocks({
                 })}
                 {items.some((item) => !calendarDate(item)) && (
                   <div className="report-unplaced">
-                    <h3>Dates to confirm</h3>
+                    <h3>{t("Dates to confirm")}</h3>
                     <p>
-                      Relative or unspecified deadlines are shown as stated.
+                      {t("Relative or unspecified deadlines are shown as stated.")}
                     </p>
                     {items
                       .filter((item) => !calendarDate(item))
                       .map((item) => (
                         <p key={item.id}>
                           <strong>
-                            {item.due?.text ?? "No deadline specified"}
+                            {item.due?.text ?? t("No deadline specified")}
                           </strong>{" "}
                           · {renderText(item, block.id)}
                           {item.owner && <> · {item.owner.text}</>}
@@ -172,7 +174,7 @@ export function ReportBlocks({
                   <li key={item.id}>
                     {renderText(item, block.id)}
                     {item.basis !== "explicit" && (
-                      <small> · {item.basis}</small>
+                      <small> · {t.label(item.basis)}</small>
                     )}
                   </li>
                 ))}
@@ -182,7 +184,7 @@ export function ReportBlocks({
               items.map(renderMedia)}
             {["actions", "calendar", "key_points"].includes(block.kind) ? (
               <details className="report-block-evidence">
-                <summary>Supporting evidence</summary>
+                <summary>{t("Supporting evidence")}</summary>
                 {items.map(item => renderItem(item, block.id))}
               </details>
             ) : (

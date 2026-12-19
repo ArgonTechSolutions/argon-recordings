@@ -1,3 +1,4 @@
+import { useTranslation, type Message } from "@/lib/i18n"
 import { useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
@@ -9,7 +10,7 @@ import type { components } from "@/lib/schema"
 type Capture = components["schemas"]["CaptureView"]
 type Listing = components["schemas"]["CaptureList"]
 
-const phaseLabels: Record<Capture["phase"], string> = {
+const phaseLabels: Record<Capture["phase"], Message> = {
   queued: "Waiting to send",
   dispatching: "Contacting participant",
   active: "In progress",
@@ -19,7 +20,7 @@ const phaseLabels: Record<Capture["phase"], string> = {
   failed: "Could not record",
   cancelled: "Stopped",
 }
-const providerLabels: Record<string, string> = {
+const providerLabels: Record<string, Message> = {
   joining: "Joining",
   waiting_room: "Waiting for admission",
   joined_not_recording: "Admitted",
@@ -43,6 +44,7 @@ export function MeetingCapture({
   recordTab: () => void
   openRecording: (recording: Recording) => void
 }) {
+  const t = useTranslation()
   const path = `/api/projects/${project.id}/meeting-captures`
   const queryKey = ["meeting-captures", project.id]
   const cache = useQueryClient()
@@ -103,7 +105,7 @@ export function MeetingCapture({
     <>
       {listing.isLoading && (
         <p role="status" className="capture-message">
-          Checking meeting participant…
+          {t("Checking meeting participant…")}
         </p>
       )}
       {listing.error && (
@@ -114,7 +116,7 @@ export function MeetingCapture({
       {listing.data?.enabled ? (
         <>
           <label>
-            Google Meet link
+            {t("Google Meet link")}
             <Input
               type="url"
               value={url}
@@ -123,7 +125,7 @@ export function MeetingCapture({
             />
           </label>
           <label>
-            Recording title
+            {t("Recording title")}
             <Input
               value={title}
               maxLength={150}
@@ -133,13 +135,13 @@ export function MeetingCapture({
           </label>
           <div className="upload-options">
             <label>
-              Transcription engine
+              {t("Transcription engine")}
               <ValueSelect
-                label="Meeting transcription engine"
+                label={t("Meeting transcription engine")}
                 className="w-full"
                 value={engine}
                 items={[
-                  { value: "local", label: "Self-hosted" },
+                  { value: "local", label: t("Self-hosted") },
                   ...(apiAvailable
                     ? [{ value: "openai", label: "OpenAI API" }]
                     : []),
@@ -152,7 +154,7 @@ export function MeetingCapture({
             </label>
             {engine === "openai" && (
               <small>
-                Audio is sent to OpenAI and billed to this workspace.
+                {t("Audio is sent to OpenAI and billed to this workspace.")}
               </small>
             )}
             <label className="priority-option">
@@ -162,35 +164,31 @@ export function MeetingCapture({
                 disabled={engine === "local" && !diarizationAvailable}
                 onChange={(e) => setDiarize(e.target.checked)}
               />
-              <span>Identify speakers</span>
+              <span>{t("Identify speakers")}</span>
             </label>
           </div>
           <p className="capture-message">
-            Admit Argon Recordings when it asks to join. It announces the
-            recording and saves the meeting audio in this project.
+            {t("Admit Argon Recordings when it asks to join. It announces the recording and saves the meeting audio in this project.")}
           </p>
           <Button
             type="button"
             disabled={!url.trim() || action.isPending}
             onClick={() => action.mutate("invite")}
           >
-            Invite participant
+            {t("Invite participant")}
           </Button>
         </>
       ) : (
         (preview || listing.data) && (
           <p className="capture-message">
-            A meeting participant has not been connected to this workspace. You
-            can record the Meet tab from this browser.
+            {t("A meeting participant has not been connected to this workspace. You can record the Meet tab from this browser.")}
           </p>
         )
       )}
       {listing.data?.invite_address && (
         <div className="grid gap-2">
           <p className="capture-message">
-            Invite <strong>{listing.data.invite_address}</strong> from the
-            connected organizer. Accepted invitations use self-hosted
-            transcription.
+            {t("Invite")}{" "}<strong>{listing.data.invite_address}</strong> {t("from the connected organizer. Accepted invitations use self-hosted transcription.")}
           </p>
           <label className="priority-option">
             <input
@@ -199,7 +197,7 @@ export function MeetingCapture({
               disabled={action.isPending || project.role !== "owner"}
               onChange={() => action.mutate("calendar")}
             />
-            <span>Join accepted calendar invitations</span>
+            <span>{t("Join accepted calendar invitations")}</span>
           </label>
           {listing.data.calendar_error && (
             <p role="alert" className="form-error">
@@ -209,16 +207,16 @@ export function MeetingCapture({
         </div>
       )}
       {!!listing.data?.captures.length && (
-        <section aria-label="Meeting captures" className="grid gap-2">
+        <section aria-label={t("Meeting captures")} className="grid gap-2">
           {listing.data.captures.map((c) => (
             <div key={c.id} className="grid gap-1 rounded-md border p-3">
               <strong className="text-sm break-words">{c.title}</strong>
               <small>
-                {c.phase === "active" && c.provider_state
+                {t(c.phase === "active" && c.provider_state
                   ? (providerLabels[c.provider_state] ?? phaseLabels.active)
-                  : phaseLabels[c.phase]}
+                  : phaseLabels[c.phase])}
               </small>
-              {c.error && <p className="form-error">{c.error}</p>}
+              {c.error && <p className="form-error">{t.label(c.error)}</p>}
               {["queued", "dispatching", "active"].includes(c.phase) && (
                 <Button
                   type="button"
@@ -227,7 +225,7 @@ export function MeetingCapture({
                   disabled={action.isPending || c.stop_requested}
                   onClick={() => action.mutate(c.id + "/stop")}
                 >
-                  {c.stop_requested ? "Stopping…" : "Stop participant"}
+                  {c.stop_requested ? t("Stopping…") : t("Stop participant")}
                 </Button>
               )}
               {c.phase === "import_failed" && (
@@ -238,7 +236,7 @@ export function MeetingCapture({
                   disabled={action.isPending}
                   onClick={() => action.mutate(c.id + "/retry-import")}
                 >
-                  Retry audio import
+                  {t("Retry audio import")}
                 </Button>
               )}
               {c.recording_id && (
@@ -249,7 +247,7 @@ export function MeetingCapture({
                   disabled={action.isPending}
                   onClick={() => action.mutate("open/" + c.recording_id)}
                 >
-                  Open recording
+                  {t("Open recording")}
                 </Button>
               )}
             </div>
@@ -262,11 +260,10 @@ export function MeetingCapture({
         </p>
       )}
       <Button type="button" variant="outline" onClick={recordTab}>
-        Record a Meet tab
+        {t("Record a Meet tab")}
       </Button>
       <p className="capture-message">
-        Select the Meet tab and enable tab audio in the browser’s sharing
-        dialog. Include your microphone to capture your voice.
+        {t("Select the Meet tab and enable tab audio in the browser’s sharing dialog. Include your microphone to capture your voice.")}
       </p>
     </>
   )

@@ -1,3 +1,4 @@
+import { useTranslation } from "@/lib/i18n"
 import { useEffect, useState } from "react"
 import type { Recording } from "@/lib/api"
 
@@ -12,6 +13,7 @@ function duration(seconds: number) {
 }
 
 export function TranscriptionProgress({ job }: { job: Recording["job"] }) {
+  const t = useTranslation()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -29,30 +31,30 @@ export function TranscriptionProgress({ job }: { job: Recording["job"] }) {
   return (
     <div className="transcription-progress">
       <p>
-        {chunked ? "Audio completed" : "Audio covered"}: {duration(detail.audio_processed_seconds)} /{" "}
+        {chunked ? t("Audio completed") : t("Audio covered")}: {duration(detail.audio_processed_seconds)} /{" "}
         {duration(detail.audio_total_seconds)}
       </p>
       <p>
         {detail.passages}{" "}
         {chunked
-          ? detail.passages === 1 ? "chunk completed" : "chunks completed"
-          : detail.passages === 1 ? "passage" : "passages"} ·{" "}
-        {duration(elapsed)} elapsed
+          ? detail.passages === 1 ? t("chunk completed") : t("chunks completed")
+          : detail.passages === 1 ? t("passage") : t("passages")} ·{" "}
+        {duration(elapsed)} {t("elapsed")}
       </p>
       <p role="status" aria-live="polite">
         {stale
           ? age === null
-            ? "Waiting for a worker update…"
-            : `Last update ${Math.floor(age)} seconds ago · Waiting for worker`
+            ? t("Waiting for a worker update…")
+            : t("Last update {value} seconds ago · Waiting for worker", { value: Math.floor(age) })
           : minutes === null
             ? chunked
-              ? "Worker connected · Processing current chunk"
-              : "Estimating remaining time…"
+              ? t("Worker connected · Processing current chunk")
+              : t("Estimating remaining time…")
             : minutes < 1
-              ? "Finishing transcription…"
-              : `About ${minutes} min remaining for transcription`}
+              ? t("Finishing transcription…")
+              : t("About {minutes} min remaining for transcription", { minutes })}
       </p>
-      {chunked && <p>Completed chunks are kept during retries.</p>}
+      {chunked && <p>{t("Completed chunks are kept during retries.")}</p>}
     </div>
   )
 }

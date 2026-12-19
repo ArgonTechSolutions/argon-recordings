@@ -75,12 +75,16 @@ def install(app,get_accounts,recording_view,search,speaker_readers,visual_action
     @app.get('/api/agent/summary-guide')
     def summary_guide(request: Request,include_draft_schema: bool=False):
         principal(request)
+        from .languages import preferred_language
+        language = preferred_language(request.headers.get("accept-language", ""))
+        suffix = ".es" if language == "es" else ""
         base=Path(__file__).resolve().parents[1]
         skill=base/'mcp-skill'
         if base.name=='backend':
             skill=base.parent/'scripts/agent-integration/plugin/skills/recording-summary'
-        contract=skill/('references/output-contract.md' if base.name=='backend' else 'output-contract.md')
-        guide={'name':'recording-summary','instructions':(skill/'SKILL.md').read_text(),
+        references = skill / "references" if base.name == "backend" else skill
+        contract = references / f"output-contract{suffix}.md"
+        guide={'name':'recording-summary','instructions':(skill/f"SKILL{suffix}.md").read_text(),
                'output_contract':contract.read_text()}
         if include_draft_schema:
             from .report_contract import ReportDraft

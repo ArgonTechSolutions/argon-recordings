@@ -1,3 +1,5 @@
+import { LanguageSelect } from "@/components/language-select"
+import { translate, useTranslation } from "@/lib/i18n"
 import { TranscriptionDebug } from "./transcription-debug"
 import {
   createContext,
@@ -31,7 +33,7 @@ import "./accounts.css"
 const Session = createContext<AccountSession | null>(null)
 export const useAccountSession = () => useContext(Session)
 const message = (error: unknown) =>
-  error instanceof Error ? error.message : "Something went wrong"
+  error instanceof Error ? error.message : translate("Something went wrong")
 
 export function AuthGate({
   children,
@@ -40,12 +42,13 @@ export function AuthGate({
   children: ReactNode
   audience?: "app" | "admin"
 }) {
+  const t = useTranslation()
   const cache = useQueryClient()
   const previous = useRef<string | null | undefined>(undefined)
   const [accessGeneration, setAccessGeneration] = useState(0)
   const [error, setError] = useState(
     new URLSearchParams(location.search).has("auth_error")
-      ? "Single sign-on could not be completed. Try again."
+      ? t("Single sign-on could not be completed. Try again.")
       : ""
   )
   const [pending, setPending] = useState(false)
@@ -88,19 +91,21 @@ export function AuthGate({
   const invitation = fragment.get("invite")
   const reset = fragment.get("reset")
   if (preview) return children
-  if (session.isPending) return <main className="account-screen">Loading…</main>
+  if (session.isPending) return <main className="account-screen">{t("Loading…")}</main>
   if (session.isError)
     return (
       <main className="account-screen">
-        <p role="alert">Sign-in service unavailable.</p>
-        <Button onClick={() => session.refetch()}>Try again</Button>
+        <LanguageSelect />
+        <p role="alert">{t("Sign-in service unavailable.")}</p>
+        <Button onClick={() => session.refetch()}>{t("Try again")}</Button>
       </main>
     )
   const value = session.data!
   if (!value.enabled)
     return audience === "admin" ? (
       <main className="account-screen">
-        Enable account mode to manage this instance.
+        <LanguageSelect />
+        {t("Enable account mode to manage this instance.")}
       </main>
     ) : (
       children
@@ -108,6 +113,7 @@ export function AuthGate({
   if (audience === "admin" && value.user && (!value.mfa_verified || enrolling))
     return (
       <main className="account-screen">
+        <LanguageSelect />
         <AdminSecurity
           locked
           onEnrollment={() => setEnrolling(true)}
@@ -182,31 +188,32 @@ export function AuthGate({
   }
   return (
     <main className="account-screen">
+      <LanguageSelect />
       <form onSubmit={submit} className="account-form">
         <h1>
           {reset
-            ? "Reset password"
+            ? t("Reset password")
             : invitation
-              ? "Accept invitation"
+              ? t("Accept invitation")
               : audience === "admin"
-                ? "Instance administration"
-                : "Sign in"}
+                ? t("Instance administration")
+                : t("Sign in")}
         </h1>
-        {mcpFlow && <p>Sign in to review access for an MCP client. Only continue if you started this connection.</p>}
+        {mcpFlow && <p>{t("Sign in to review access for an MCP client. Only continue if you started this connection.")}</p>}
         {invitation && (
           <label>
-            Name
+            {t("Name")}
             <Input name="name" autoComplete="name" required maxLength={100} />
           </label>
         )}
         {!invitation && !reset && (
           <label>
-            Email
+            {t("Email")}
             <Input name="email" type="email" autoComplete="username" required />
           </label>
         )}
         <label>
-          Password
+          {t("Password")}
           <Input
             name="password"
             type="password"
@@ -218,15 +225,15 @@ export function AuthGate({
             maxLength={128}
           />
         </label>
-        {(invitation || reset) && <small>Use 15–128 characters.</small>}
+        {(invitation || reset) && <small>{t("Use 15–128 characters.")}</small>}
         <Button type="submit" disabled={pending}>
           {pending
-            ? "Please wait…"
+            ? t("Please wait…")
             : reset
-              ? "Save password"
+              ? t("Save password")
               : invitation
-                ? "Create account"
-                : "Sign in"}
+                ? t("Create account")
+                : t("Sign in")}
         </Button>
         {value.oidc && !reset && (
           <Button
@@ -235,13 +242,13 @@ export function AuthGate({
             onClick={singleSignOn}
             disabled={pending}
           >
-            Continue with single sign-on
+            {t("Continue with single sign-on")}
           </Button>
         )}
         {error && <p role="alert">{error}</p>}
         {!invitation && !reset && (
           <small>
-            Ask your instance administrator for an invitation or password reset.
+            {t("Ask your instance administrator for an invitation or password reset.")}
           </small>
         )}
       </form>
@@ -250,6 +257,7 @@ export function AuthGate({
 }
 
 export function AccountControls() {
+  const t = useTranslation()
   const session = useContext(Session)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState("")
@@ -277,12 +285,12 @@ export function AccountControls() {
     try {
       const response = await fetch("/admin/", { cache: "no-store", signal: AbortSignal.timeout(8000) })
       if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) {
-        throw new Error("Private administration route unavailable")
+        throw new Error(t("Private administration route unavailable"))
       }
       location.assign("/admin/")
     } catch {
       setAdminAccessError(
-        "Administration is unavailable here. Connect to Argon Network and retry. Already connected? Ask your administrator to check private DNS."
+        t("Administration is unavailable here. Connect to Argon Network and retry. Already connected? Ask your administrator to check private DNS.")
       )
     } finally {
       setCheckingAdminAccess(false)
@@ -292,10 +300,10 @@ export function AccountControls() {
     <div className="account-controls">
       <span>{session.user.name}</span>
       <Button variant="ghost" onClick={() => setOpen(true)}>
-        <UserRound size={16} /> Account
+        <UserRound size={16} /> {t("Account")}
       </Button>
       <Button variant="ghost" onClick={() => setMcpOpen(true)}>
-        <Plug size={16} /> MCP connections
+        <Plug size={16} /> {t("MCP connections")}
       </Button>
       {mcpOpen && (
         <AgentAccess key={session.user.id} account={session.user} onClose={() => setMcpOpen(false)} />
@@ -306,7 +314,7 @@ export function AccountControls() {
           onClick={openAdministration}
           aria-busy={checkingAdminAccess}
         >
-          <Shield size={16} /> {checkingAdminAccess ? "Checking access…" : "Administration"}
+          <Shield size={16} /> {checkingAdminAccess ? t("Checking access…") : t("Administration")}
         </a>
       )}
       {adminAccessError && (
@@ -315,12 +323,12 @@ export function AccountControls() {
         </p>
       )}
       <Button variant="ghost" onClick={() => logout()}>
-        <LogOut size={16} /> Sign out
+        <LogOut size={16} /> {t("Sign out")}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="account-dialog">
           <DialogHeader>
-            <DialogTitle>Account</DialogTitle>
+            <DialogTitle>{t("Account")}</DialogTitle>
           </DialogHeader>
           <p>{session.user.email}</p>
           {open && !!session.user.admin && <TranscriptionDebug adminId={session.user.id} />}
@@ -345,7 +353,7 @@ export function AccountControls() {
             }}
           >
             <label>
-              Current password
+              {t("Current password")}
               <Input
                 name="current"
                 type="password"
@@ -354,7 +362,7 @@ export function AccountControls() {
               />
             </label>
             <label>
-              New password
+              {t("New password")}
               <Input
                 name="password"
                 type="password"
@@ -364,7 +372,7 @@ export function AccountControls() {
                 maxLength={128}
               />
             </label>
-            <Button type="submit">Change password and sign out</Button>
+            <Button type="submit">{t("Change password and sign out")}</Button>
           </form>
           {session.oidc && (
             <Button
@@ -381,17 +389,17 @@ export function AccountControls() {
                 }
               }}
             >
-              Link single sign-on
+              {t("Link single sign-on")}
             </Button>
           )}
           <Button variant="outline" onClick={() => logout(true)}>
-            Sign out all devices
+            {t("Sign out all devices")}
           </Button>
           <Button variant="outline" onClick={() => {
             setOpen(false)
             setMcpOpen(true)
           }}>
-            <Plug /> Manage MCP connections
+            <Plug /> {t("Manage MCP connections")}
           </Button>
           {error && <p role="alert">{error}</p>}
         </DialogContent>
@@ -422,6 +430,7 @@ const adminTabs = [
 type AdminTab = (typeof adminTabs)[number]
 
 export function AdminPanel() {
+  const t = useTranslation()
   const [menuOpen, setMenuOpen] = useState(false)
   const [tab, setTab] = useState<AdminTab>(() => {
     const value = new URLSearchParams(location.search).get("tab")
@@ -478,18 +487,18 @@ export function AdminPanel() {
         <Button
           variant="outline"
           className="admin-menu-trigger"
-          aria-label="Open admin navigation"
+          aria-label={t("Open admin navigation")}
           aria-expanded={menuOpen}
           onClick={() => setMenuOpen(true)}
         >
           <Menu size={20} />
         </Button>
         <h1>
-          <span className="admin-desktop-control">Instance administration</span>
-          <span className="admin-mobile-title">Administration</span>
+          <span className="admin-desktop-control">{t("Instance administration")}</span>
+          <span className="admin-mobile-title">{t("Administration")}</span>
         </h1>
         <a href="/" className="admin-desktop-control">
-          Recordings
+          {t("Recordings")}
         </a>
         <a
           href="/"
@@ -506,7 +515,7 @@ export function AdminPanel() {
             location.reload()
           }}
         >
-          Sign out
+          {t("Sign out")}
         </Button>
       </header>
       <p className="admin-desktop-control">
@@ -514,10 +523,11 @@ export function AdminPanel() {
       </p>
       <div className="admin-layout">
         <aside className="admin-sidebar">
-          <p className="muted">Manage instance</p>
+          <p className="muted">{t("Manage instance")}</p>
+          <LanguageSelect />
           <nav
             className="admin-navigation"
-            aria-label="Administration sections"
+            aria-label={t("Administration sections")}
           >
             {adminTabs.map((value) => (
               <Button
@@ -532,7 +542,7 @@ export function AdminPanel() {
                   history.replaceState(null, "", url)
                 }}
               >
-                {value}
+                {t(value)}
               </Button>
             ))}
           </nav>
@@ -543,11 +553,11 @@ export function AdminPanel() {
             style={{ top: 0, left: 0, translate: "0 0", transform: "none" }}
           >
             <DialogHeader>
-              <DialogTitle>Administration</DialogTitle>
+              <DialogTitle>{t("Administration")}</DialogTitle>
             </DialogHeader>
             <nav
               className="admin-navigation"
-              aria-label="Administration sections"
+              aria-label={t("Administration sections")}
             >
               {adminTabs.map((value) => (
                 <Button
@@ -562,14 +572,15 @@ export function AdminPanel() {
                     history.replaceState(null, "", url)
                   }}
                 >
-                  {value}
+                  {t(value)}
                 </Button>
               ))}
             </nav>
             <div className="admin-menu-account">
+              <LanguageSelect />
               <strong>{session?.user?.name}</strong>
               <span>{session?.user?.email}</span>
-              <a href="/">Back to recordings</a>
+              <a href="/">{t("Back to recordings")}</a>
               <Button
                 variant="outline"
                 onClick={async () => {
@@ -581,17 +592,17 @@ export function AdminPanel() {
                   }
                 }}
               >
-                Sign out
+                {t("Sign out")}
               </Button>
               {error && <p role="alert">{error}</p>}
             </div>
           </DialogContent>
         </Dialog>
-        <section aria-label={`${tab} administration`} className="admin-content">
+        <section aria-label={t("{tab} administration", { tab: t(tab) })} className="admin-content">
           {tab === "Security" && (
             <>
               <section className="admin-card">
-                <h2>Passkeys and recovery</h2>
+                <h2>{t("Passkeys and recovery")}</h2>
                 <AdminSecurity
                   onVerified={async () => {
                     await cache.refetchQueries({
@@ -607,22 +618,22 @@ export function AdminPanel() {
           {(error || users.isError || settings.isError) && (
             <p role="alert">
               {error ||
-                "Administration could not be loaded. Sign in again and retry."}
+                t("Administration could not be loaded. Sign in again and retry.")}
             </p>
           )}
           {link && (
             <section className="admin-card">
               <label>
-                Share this one-time link
+                {t("Share this one-time link")}
                 <Input
-                  aria-label="One-time link"
+                  aria-label={t("One-time link")}
                   value={link}
                   readOnly
                   onFocus={(event) => event.target.select()}
                 />
               </label>
               <Button variant="outline" onClick={() => setLink("")}>
-                Dismiss
+                {t("Dismiss")}
               </Button>
             </section>
           )}
@@ -635,28 +646,28 @@ export function AdminPanel() {
           {tab === "Users" && (
             <>
               <section className="admin-card">
-                <h2>Registration</h2>
+                <h2>{t("Registration")}</h2>
                 {settings.data && (
                   <ValueSelect
-                    label="Registration policy"
+                    label={t("Registration policy")}
                     value={settings.data.registration}
                     onChange={(registration) =>
                       act("/api/admin/settings", "PATCH", { registration })
                     }
                     items={[
-                      { value: "invite", label: "Invitation only" },
-                      { value: "closed", label: "Closed" },
+                      { value: "invite", label: t("Invitation only") },
+                      { value: "closed", label: t("Closed") },
                     ]}
                   />
                 )}
                 <p>
                   {settings.data?.oidc
-                    ? `Single sign-on: ${settings.data.oidc.issuer}`
-                    : "Single sign-on is not configured."}
+                    ? t("Single sign-on: {issuer}", { issuer: settings.data.oidc.issuer })
+                    : t("Single sign-on is not configured.")}
                 </p>
               </section>
               <section className="admin-card">
-                <h2>Invite a user</h2>
+                <h2>{t("Invite a user")}</h2>
                 <form
                   className="admin-inline"
                   onSubmit={(event) => {
@@ -668,22 +679,22 @@ export function AdminPanel() {
                   }}
                 >
                   <Input
-                    aria-label="Invitation email"
+                    aria-label={t("Invitation email")}
                     name="email"
                     type="email"
-                    placeholder="Email address"
+                    placeholder={t("Email address")}
                     required
                   />
                   <Button
                     type="submit"
                     disabled={settings.data?.registration !== "invite"}
                   >
-                    Create invitation
+                    {t("Create invitation")}
                   </Button>
                 </form>
                 {invitations.error && (
                   <p role="alert">
-                    Could not load invitations: {invitations.error.message}
+                    {t("Could not load invitations:")}{" "}{invitations.error.message}
                   </p>
                 )}
                 {invitations.data
@@ -699,13 +710,13 @@ export function AdminPanel() {
                           })
                         }
                       >
-                        Revoke invitation
+                        {t("Revoke invitation")}
                       </Button>
                     </div>
                   ))}
               </section>
               <section className="admin-card">
-                <h2>Users</h2>
+                <h2>{t("Users")}</h2>
                 {users.data?.map((user) => (
                   <article className="admin-row" key={user.id}>
                     <div>
@@ -713,10 +724,10 @@ export function AdminPanel() {
                       <p>{user.email}</p>
                       <small>
                         {user.disabled
-                          ? "Suspended"
+                          ? t("Suspended")
                           : user.admin
-                            ? "Administrator"
-                            : "Member"}
+                            ? t("Administrator")
+                            : t("Member")}
                       </small>
                     </div>
                     <div className="admin-actions">
@@ -729,7 +740,7 @@ export function AdminPanel() {
                           })
                         }
                       >
-                        {user.admin ? "Remove admin" : "Make admin"}
+                        {user.admin ? t("Remove admin") : t("Make admin")}
                       </Button>
                       <Button
                         variant="outline"
@@ -740,7 +751,7 @@ export function AdminPanel() {
                           })
                         }
                       >
-                        {user.disabled ? "Reactivate" : "Suspend"}
+                        {user.disabled ? t("Reactivate") : t("Suspend")}
                       </Button>
                       <Button
                         variant="outline"
@@ -748,7 +759,7 @@ export function AdminPanel() {
                           act(`/api/admin/users/${user.id}/reset`, "POST")
                         }
                       >
-                        Password reset
+                        {t("Password reset")}
                       </Button>
                     </div>
                   </article>
@@ -758,16 +769,16 @@ export function AdminPanel() {
           )}
           {tab === "Activity" && (
             <section className="admin-card">
-              <h2>Recent account activity</h2>
-              {audit.isPending && <p>Loading activity…</p>}
+              <h2>{t("Recent account activity")}</h2>
+              {audit.isPending && <p>{t("Loading activity…")}</p>}
               {audit.error && (
                 <p role="alert">
-                  Could not load activity: {audit.error.message}
+                  {t("Could not load activity:")}{" "}{audit.error.message}
                 </p>
               )}
               {audit.data?.map((row) => (
                 <p key={row.id}>
-                  {new Date(row.created * 1000).toLocaleString()} · {row.action}{" "}
+                  {new Date(row.created * 1000).toLocaleString(t.locale)} · {t.label(row.action)}{" "}
                   {row.target}
                 </p>
               ))}
@@ -780,6 +791,7 @@ export function AdminPanel() {
 }
 
 export function ProjectMembers({ projectId }: { projectId: string }) {
+  const t = useTranslation()
   const cache = useQueryClient()
   const [open, setOpen] = useState(false)
   const [error, setError] = useState("")
@@ -807,12 +819,12 @@ export function ProjectMembers({ projectId }: { projectId: string }) {
   return (
     <>
       <Button variant="outline" onClick={() => setOpen(true)}>
-        Project members
+        {t("Project members")}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Project members</DialogTitle>
+            <DialogTitle>{t("Project members")}</DialogTitle>
           </DialogHeader>
           <form
             className="account-form"
@@ -824,31 +836,31 @@ export function ProjectMembers({ projectId }: { projectId: string }) {
             }}
           >
             <label>
-              Account email
+              {t("Account email")}
               <Input name="email" type="email" required />
             </label>
             <ValueSelect
-              label="Project role"
+              label={t("Project role")}
               value={role}
               onChange={setRole}
               items={[
-                { value: "viewer", label: "Viewer" },
-                { value: "editor", label: "Editor" },
-                { value: "owner", label: "Owner" },
+                { value: "viewer", label: t("Viewer") },
+                { value: "editor", label: t("Editor") },
+                { value: "owner", label: t("Owner") },
               ]}
             />
-            <Button type="submit">Add or update member</Button>
+            <Button type="submit">{t("Add or update member")}</Button>
           </form>
           {members.data?.map((member) => (
             <div className="admin-row" key={member.email}>
               <span>
-                {member.email} · {member.role}
+                {member.email} · {t.label(member.role)}
               </span>
               <Button
                 variant="ghost"
                 onClick={() => update(member.email, true)}
               >
-                Remove
+                {t("Remove")}
               </Button>
             </div>
           ))}

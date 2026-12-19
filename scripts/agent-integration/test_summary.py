@@ -122,7 +122,9 @@ def test_built_package_runs_real_stdio_and_contains_only_declared_files(tmp_path
     package = tmp_path / "unpacked"
     with zipfile.ZipFile(archive) as content:
         assert set(content.namelist()) == {"plugin.json", "mcp.json", "server.py", "mcp_tools.py", "requirements.txt",
-            "skills/recording-summary/SKILL.md", "skills/recording-summary/agents/openai.yaml",
+            "skills/recording-summary/SKILL.md",
+            "skills/recording-summary/SKILL.es.md", "skills/recording-summary/references/output-contract.es.md",
+            "skills/recording-summary/agents/openai.yaml",
             "skills/recording-summary/references/output-contract.md", "skills/recording-summary/scripts/summary_contract.py",
             "skills/recording-summary/scripts/report_contract.py"}
         content.extractall(package)

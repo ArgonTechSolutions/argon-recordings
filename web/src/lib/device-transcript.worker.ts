@@ -131,7 +131,7 @@ self.onmessage = async ({
       onProgress: (bytes) => {
         const mb = Math.floor(bytes / 1e6)
         if (mb !== last)
-          self.postMessage({ status: "Loading Cohere Nano · " + mb + " MB" })
+          self.postMessage({ loadingMB: mb })
         last = mb
       },
     })
@@ -143,14 +143,11 @@ self.onmessage = async ({
     for await (const { offset, audio } of windows(track)) {
       decoded = true
       self.postMessage({
-        status:
-          "Transcribing on " +
-          (model.device === "webgpu" ? "GPU" : "CPU") +
-          " · " +
-          Math.floor(offset / rate) +
-          " / " +
-          Math.ceil(duration) +
-          " s",
+        progress: {
+          device: model.device === "webgpu" ? "GPU" : "CPU",
+          elapsed: Math.floor(offset / rate),
+          duration: Math.ceil(duration),
+        },
       })
       if (!audio.some((x) => Math.abs(x) > 0.0001)) continue
       const started = performance.now()

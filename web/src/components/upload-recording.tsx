@@ -1,3 +1,4 @@
+import { translate, useTranslation } from "@/lib/i18n"
 import { useAccountSession } from "@/components/accounts"
 import { transcribeOnDevice } from "@/lib/device-transcript"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -42,15 +43,15 @@ const signalMessage = (
   source: "microphone" | "shared",
   signal: "missing" | "idle" | "listening" | "signal" | "silent" | "muted"
 ) => {
-  if (signal === "signal") return "Sound detected"
-  if (signal === "listening") return "Waiting for sound…"
-  if (signal === "muted") return "Microphone muted"
+  if (signal === "signal") return translate("Sound detected")
+  if (signal === "listening") return translate("Waiting for sound…")
+  if (signal === "muted") return translate("Microphone muted")
   if (signal === "missing")
-    return "No shared audio. Stop the test and share a tab with audio enabled."
+    return translate("No shared audio. Stop the test and share a tab with audio enabled.")
   if (signal === "silent")
     return source === "shared"
-      ? "No shared sound for 5s. Check the tab if others are speaking."
-      : "No mic signal. Check the selected input or speak closer."
+      ? translate("No shared sound for 5s. Check the tab if others are speaking.")
+      : translate("No mic signal. Check the selected input or speak closer.")
   return ""
 }
 
@@ -73,6 +74,7 @@ export function UploadDialog({
   diarizationAvailable?: boolean
   onComplete: (recording: Recording) => void
 }) {
+  const t = useTranslation()
   const cache = useQueryClient()
   const user = useAccountSession()?.user
   const debugId = user?.admin ? user.id : undefined
@@ -248,7 +250,7 @@ export function UploadDialog({
         input.getTracks().forEach((track) => track.stop())
       }
     } catch {
-      setCaptureError("Allow microphone access to list your devices.")
+      setCaptureError(t("Allow microphone access to list your devices."))
     } finally {
       setCapturePending(false)
     }
@@ -317,11 +319,11 @@ export function UploadDialog({
   )
   const mutation = useMutation({
     mutationFn: async () => {
-      if (!file) throw new Error("Choose a file first")
+      if (!file) throw new Error(t("Choose a file first"))
       if (!maxUploadBytes)
-        throw new Error("Upload settings unavailable. Try again.")
+        throw new Error(t("Upload settings unavailable. Try again."))
       if (file.size > maxUploadBytes)
-        throw new Error(`Choose a file up to ${size(maxUploadBytes)}`)
+        throw new Error(t("Choose a file up to {size}", { size: size(maxUploadBytes) }))
       abort.current = new AbortController()
       setPercent(0)
       if (!draft.current || draft.current.projectId !== project.id) {
@@ -329,7 +331,7 @@ export function UploadDialog({
         const signal = abort.current.signal
         let deviceSegments
         if (transcriptionProvider === "device") {
-          setDeviceStatus("Reading audio on this device…")
+          setDeviceStatus(t("Reading audio on this device…"))
           try {
             deviceSegments = await transcribeOnDevice(
               file,
@@ -361,14 +363,14 @@ export function UploadDialog({
         )
         if (projectIdRef.current !== uploadProjectId)
           throw new Error(
-            "The project changed before this recording could upload."
+            t("The project changed before this recording could upload.")
           )
         draft.current = { id: r.id, projectId: project.id }
         setUploadDraftActive(true)
       }
       if (draft.current.projectId !== projectIdRef.current)
         throw new Error(
-          "The project changed before this recording could upload."
+          t("The project changed before this recording could upload.")
         )
       return uploadSource(
         draft.current.id,
@@ -449,7 +451,7 @@ export function UploadDialog({
     if (
       hasUnsavedWork &&
       !window.confirm(
-        "Leave this recording page? The current recording or unsaved take will be discarded."
+        t("Leave this recording page? The current recording or unsaved take will be discarded.")
       )
     )
       return
@@ -476,7 +478,7 @@ export function UploadDialog({
     setCaptureMode(source === "file" ? "file" : "")
     setCaptureHasAudio(null)
     setCaptureError(
-      "The project changed. Start a new recording in the selected project."
+      translate("The project changed. Start a new recording in the selected project.")
     )
     setCaptureMessage(null)
     discardCapture.current = true
@@ -526,7 +528,7 @@ export function UploadDialog({
   const testAudio = async () => {
     if (capturePending || recording) return
     if (!window.isSecureContext) {
-      setCaptureError("Audio tests require HTTPS or localhost.")
+      setCaptureError(t("Audio tests require HTTPS or localhost."))
       return
     }
     const needsMicrophone =
@@ -536,7 +538,7 @@ export function UploadDialog({
     const needsSharedAudio = captureMode === "screen" && shareAudio
     if (!needsMicrophone && !needsSharedAudio) return
     if (needsMicrophone && !navigator.mediaDevices?.getUserMedia) {
-      setCaptureError("Audio input is not supported in this browser.")
+      setCaptureError(t("Audio input is not supported in this browser."))
       return
     }
     clearAudioMonitors()
@@ -561,7 +563,7 @@ export function UploadDialog({
       if (needsSharedAudio) {
         if (!navigator.mediaDevices.getDisplayMedia) {
           setCaptureError(
-            "Screen audio testing is not supported in this browser."
+            t("Screen audio testing is not supported in this browser.")
           )
           return
         }
@@ -617,10 +619,10 @@ export function UploadDialog({
       if (requestIsCurrent())
         setCaptureError(
           error instanceof DOMException && error.name === "NotAllowedError"
-            ? "Permission was denied. Allow the selected audio source and try again."
+            ? t("Permission was denied. Allow the selected audio source and try again.")
             : error instanceof Error
               ? error.message
-              : "Could not test audio. Check your browser permissions and try again."
+              : t("Could not test audio. Check your browser permissions and try again.")
         )
     } finally {
       setCapturePending(false)
@@ -632,20 +634,20 @@ export function UploadDialog({
     setCaptureMessage(null)
     if (!window.isSecureContext) {
       setCaptureError(
-        "Camera, microphone, and screen capture require HTTPS or localhost. Open this app securely and try again."
+        t("Camera, microphone, and screen capture require HTTPS or localhost. Open this app securely and try again.")
       )
       return
     }
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
       setCaptureError(
-        "Audio and video recording are not supported in this browser."
+        t("Audio and video recording are not supported in this browser.")
       )
       return
     }
     if (captureStartPending.current) return
     if (!maxUploadBytes) {
       setCaptureError(
-        "Upload settings are unavailable. Wait for them to load before recording."
+        t("Upload settings are unavailable. Wait for them to load before recording.")
       )
       return
     }
@@ -673,7 +675,7 @@ export function UploadDialog({
       let stream: MediaStream
       if (captureMode === "screen") {
         if (!navigator.mediaDevices.getDisplayMedia) {
-          setCaptureError("Screen capture is not supported in this browser.")
+          setCaptureError(t("Screen capture is not supported in this browser."))
           return
         }
         const prepared = mediaStream.current
@@ -696,15 +698,15 @@ export function UploadDialog({
         ) {
           releaseCapture()
           setCaptureError(
-            "Recording did not start. No shared audio was provided. Choose the meeting tab and turn on audio in the sharing prompt. If that option is missing, try Chrome or Edge, or turn off shared audio."
+            t("Recording did not start. No shared audio was provided. Choose the meeting tab and turn on audio in the sharing prompt. If that option is missing, try Chrome or Edge, or turn off shared audio.")
           )
           return
         }
         if (!shareAudio) {
           setCaptureMessage(
             addMicrophone
-              ? "Only your microphone will be recorded."
-              : "Screen only. This recording will have no sound."
+              ? t("Only your microphone will be recorded.")
+              : t("Screen only. This recording will have no sound.")
           )
         }
       } else if (captureMode === "camera") {
@@ -781,7 +783,7 @@ export function UploadDialog({
       ) {
         releaseCapture()
         setCaptureError(
-          "No microphone audio track is available. Check the browser permission and try again."
+          t("No microphone audio track is available. Check the browser permission and try again.")
         )
         return
       }
@@ -792,7 +794,7 @@ export function UploadDialog({
       ) {
         releaseCapture()
         setCaptureError(
-          "Screen sharing ended before recording started. Choose the screen again."
+          t("Screen sharing ended before recording started. Choose the screen again.")
         )
         return
       }
@@ -805,7 +807,7 @@ export function UploadDialog({
       ) {
         releaseCapture()
         setCaptureError(
-          "Microphone unavailable. Check permissions or turn off the microphone."
+          t("Microphone unavailable. Check permissions or turn off the microphone.")
         )
         return
       }
@@ -824,7 +826,7 @@ export function UploadDialog({
           if (shared.readyState !== "live" || context.state !== "running") {
             releaseCapture()
             setCaptureError(
-              "Shared audio is unavailable. Please share the meeting tab again."
+              t("Shared audio is unavailable. Please share the meeting tab again.")
             )
             return
           }
@@ -860,7 +862,7 @@ export function UploadDialog({
             if (!requestIsCurrent()) return
             setMicrophoneAvailable(false)
             setCaptureError(
-              "Microphone disconnected. Check your device before recording again."
+              t("Microphone disconnected. Check your device before recording again.")
             )
           },
           { once: true }
@@ -914,7 +916,7 @@ export function UploadDialog({
         if (nextBytes > maxUploadBytes) {
           captureOverflowed.current = true
           setCaptureError(
-            `Recording stopped at the ${size(maxUploadBytes)} upload limit. Start a shorter recording.`
+            t("Recording stopped at the {size} upload limit. Start a shorter recording.", { size: size(maxUploadBytes) })
           )
           if (recorder.state === "recording") recorder.stop()
           return
@@ -924,7 +926,7 @@ export function UploadDialog({
       }
       recorder.onerror = () => {
         setCaptureError(
-          "The browser could not record this session. Please try again."
+          t("The browser could not record this session. Please try again.")
         )
         releaseCapture()
       }
@@ -933,7 +935,7 @@ export function UploadDialog({
           setElapsedSeconds(
             Math.floor((Date.now() - recordingStartedAt.current) / 1000)
           )
-        const defaultTitle = new Date().toLocaleString(undefined, {
+        const defaultTitle = new Date().toLocaleString(t.locale, {
           dateStyle: "medium",
           timeStyle: "short",
         })
@@ -953,7 +955,7 @@ export function UploadDialog({
           captureParts.current = []
           captureBytes.current = 0
           setCaptureError(
-            "The project changed during recording. Start a new capture in the selected project."
+            t("The project changed during recording. Start a new capture in the selected project.")
           )
           return
         }
@@ -966,22 +968,22 @@ export function UploadDialog({
               { type: mimeType }
             )
             setSelectedFile(capturedFile)
-            setTitle("Recording · " + defaultTitle)
+            setTitle(t("Recording · ") + defaultTitle)
             setCaptureMessage(
-              `The partial take is ready to review and upload (${size(blob.size)}).`
+              t("The partial take is ready to review and upload ({size}).", { size: size(blob.size) })
             )
             clearUploadDraft()
             mutation.reset()
           } else {
             setCaptureError(
-              `Recording reached the ${size(maxUploadBytes)} upload limit before a playable chunk was captured.`
+              t("Recording reached the {size} upload limit before a playable chunk was captured.", { size: size(maxUploadBytes) })
             )
           }
           return
         }
         if (blob.size === 0) {
           setCaptureError(
-            "No recording data was captured. Check the selected devices and try again."
+            t("No recording data was captured. Check the selected devices and try again.")
           )
           return
         }
@@ -993,7 +995,7 @@ export function UploadDialog({
           }
         )
         setSelectedFile(capturedFile)
-        setTitle("Recording · " + defaultTitle)
+        setTitle(t("Recording · ") + defaultTitle)
         setCaptureMessage(null)
         clearUploadDraft()
         mutation.reset()
@@ -1013,7 +1015,7 @@ export function UploadDialog({
           () => {
             if (recorder.state !== "recording") return
             setCaptureError(
-              "Shared audio ended. Recording stopped to preserve the captured portion."
+              t("Shared audio ended. Recording stopped to preserve the captured portion.")
             )
             recorder.stop()
           },
@@ -1034,10 +1036,10 @@ export function UploadDialog({
       if (requestIsCurrent())
         setCaptureError(
           error instanceof DOMException && error.name === "NotAllowedError"
-            ? "Permission was denied. Allow access to the selected device and try again."
+            ? t("Permission was denied. Allow access to the selected device and try again.")
             : error instanceof Error
               ? error.message
-              : "Could not start recording. Check your browser permissions and try again."
+              : t("Could not start recording. Check your browser permissions and try again.")
         )
     } finally {
       captureStartPending.current = false
@@ -1079,7 +1081,7 @@ export function UploadDialog({
               setCaptureMode(e.target.checked ? "camera" : "camera-only")
             }}
           />
-          Include my microphone
+          {t("Include my microphone")}
         </label>
       )}
       {captureMode === "screen" && setup && (
@@ -1095,11 +1097,11 @@ export function UploadDialog({
             }}
           />
           <span>
-            Include shared audio
+            {t("Include shared audio")}
             <small>
               {shareAudio
-                ? "Choose the meeting tab and enable audio in the sharing prompt."
-                : "Other participants will not be recorded."}
+                ? t("Choose the meeting tab and enable audio in the sharing prompt.")
+                : t("Other participants will not be recorded.")}
             </small>
           </span>
         </label>
@@ -1115,7 +1117,7 @@ export function UploadDialog({
               setAddMicrophone(event.target.checked)
             }}
           />
-          <span>Include my microphone</span>
+          <span>{t("Include my microphone")}</span>
         </label>
       )}
       {setup &&
@@ -1123,11 +1125,11 @@ export function UploadDialog({
         captureMode !== "meet" &&
         (captureMode !== "screen" || addMicrophone) && (
           <div className="upload-input-mode">
-            <label>Microphone</label>
+            <label>{t("Microphone")}</label>
             {audioInputs.length > 0 ? (
               <>
                 <ValueSelect
-                  label="Microphone input"
+                  label={t("Microphone input")}
                   value={audioDeviceId}
                   disabled={recording || capturePending || mutation.isPending}
                   onChange={(value) => {
@@ -1136,10 +1138,10 @@ export function UploadDialog({
                   }}
                   className="w-full"
                   items={[
-                    { value: "__default__", label: "Default microphone" },
+                    { value: "__default__", label: t("Default microphone") },
                     ...audioInputs.map((device, index) => ({
                       value: device.deviceId,
-                      label: device.label || `Microphone ${index + 1}`,
+                      label: device.label || t("Microphone {value}", { value: index + 1 }),
                     })),
                   ]}
                 />
@@ -1151,7 +1153,7 @@ export function UploadDialog({
                 disabled={capturePending}
                 onClick={() => void revealMicrophones()}
               >
-                <Mic size={15} /> Enable microphone selection
+                <Mic size={15} /> {t("Enable microphone selection")}
               </Button>
             )}
           </div>
@@ -1199,13 +1201,13 @@ export function UploadDialog({
                   <Upload size={25} />
                 )}
               </div>
-              <strong>{file?.name ?? "Choose a file or drop it here"}</strong>
+              <strong>{file?.name ?? t("Choose a file or drop it here")}</strong>
               <span>
                 {file
                   ? size(file.size)
                   : maxUploadBytes
-                    ? `Audio or video · up to ${size(maxUploadBytes)}`
-                    : "Loading upload limit…"}
+                    ? t("Audio or video · up to {size}", { size: size(maxUploadBytes) })
+                    : t("Loading upload limit…")}
               </span>
             </label>
           ) : (
@@ -1222,9 +1224,9 @@ export function UploadDialog({
                     }
                   />
                   <strong>
-                    {recording ? "Recording" : file && size(file.size)}
+                    {recording ? t("Recording") : file && size(file.size)}
                   </strong>
-                  <time aria-label="Recording duration">
+                  <time aria-label={t("Recording duration")}>
                     {String(Math.floor(elapsedSeconds / 60)).padStart(2, "0")}:
                     {String(elapsedSeconds % 60).padStart(2, "0")}
                   </time>
@@ -1241,13 +1243,13 @@ export function UploadDialog({
               )}
               {captureMode === "screen" && recording && shareAudio && (
                 <label className="shared-audio-level">
-                  Shared audio
+                  {t("Shared audio")}
                   <meter
                     ref={sharedLevel}
                     min={0}
                     max={1}
                     value={0}
-                    aria-label="Shared audio level"
+                    aria-label={t("Shared audio level")}
                   />
                   <small>{signalMessage("shared", sharedSignal)}</small>
                 </label>
@@ -1260,20 +1262,20 @@ export function UploadDialog({
                     variant="outline"
                     onClick={toggleMicrophone}
                     aria-label={
-                      microphoneMuted ? "Unmute microphone" : "Mute microphone"
+                      microphoneMuted ? t("Unmute microphone") : t("Mute microphone")
                     }
                   >
                     <Mic size={14} />{" "}
-                    {microphoneMuted ? "Unmute microphone" : "Mute microphone"}
+                    {microphoneMuted ? t("Unmute microphone") : t("Mute microphone")}
                   </Button>
                   <label className="live-microphone-level">
-                    Microphone level
+                    {t("Microphone level")}
                     <meter
                       ref={microphoneLevel}
                       min={0}
                       max={1}
                       value={0}
-                      aria-label="Microphone level"
+                      aria-label={t("Microphone level")}
                     />
                     <small>
                       {signalMessage("microphone", microphoneSignal)}
@@ -1282,20 +1284,20 @@ export function UploadDialog({
                 </div>
               )}
               {capturePending && (
-                <p role="status">Waiting for device permission…</p>
+                <p role="status">{t("Waiting for device permission…")}</p>
               )}
               {recording && (
                 <Button type="button" onClick={stopCapture}>
-                  <Square fill="currentColor" size={14} /> Stop recording
+                  <Square fill="currentColor" size={14} /> {t("Stop recording")}
                 </Button>
               )}
             </div>
           )}
           {setup && audioEnabled && (
-            <section className="audio-test-panel" aria-label="Audio test">
+            <section className="audio-test-panel" aria-label={t("Audio test")}>
               <div className="audio-test-heading">
                 <div>
-                  <strong>Check your audio</strong>
+                  <strong>{t("Check your audio")}</strong>
                 </div>
                 <div className="audio-test-actions">
                   {audioTestActive ? (
@@ -1306,7 +1308,7 @@ export function UploadDialog({
                       disabled={capturePending}
                       onClick={stopAudioTest}
                     >
-                      Stop test
+                      {t("Stop test")}
                     </Button>
                   ) : (
                     <Button
@@ -1316,7 +1318,7 @@ export function UploadDialog({
                       disabled={capturePending || !audioEnabled}
                       onClick={() => void testAudio()}
                     >
-                      <AudioLines size={14} /> Test audio
+                      <AudioLines size={14} /> {t("Test audio")}
                     </Button>
                   )}
                 </div>
@@ -1325,13 +1327,13 @@ export function UploadDialog({
                 <div className="audio-test-signals" aria-live="polite">
                   {(captureMode !== "screen" || addMicrophone) && (
                     <label className="audio-test-signal">
-                      <span>Microphone</span>
+                      <span>{t("Microphone")}</span>
                       <meter
                         ref={microphoneLevel}
                         min={0}
                         max={1}
                         value={0}
-                        aria-label="Microphone test level"
+                        aria-label={t("Microphone test level")}
                       />
                       <small>
                         {signalMessage("microphone", microphoneSignal)}
@@ -1340,13 +1342,13 @@ export function UploadDialog({
                   )}
                   {captureMode === "screen" && shareAudio && (
                     <label className="audio-test-signal">
-                      <span>Shared audio</span>
+                      <span>{t("Shared audio")}</span>
                       <meter
                         ref={sharedLevel}
                         min={0}
                         max={1}
                         value={0}
-                        aria-label="Shared audio test level"
+                        aria-label={t("Shared audio test level")}
                       />
                       <small>{signalMessage("shared", sharedSignal)}</small>
                     </label>
@@ -1374,7 +1376,7 @@ export function UploadDialog({
               onClick={() => void startCapture()}
             >
               <Circle size={14} fill="currentColor" />{" "}
-              {capturePending ? "Connecting…" : "Start recording"}
+              {capturePending ? t("Connecting…") : t("Start recording")}
             </Button>
           )}
           {filePreviewUrl &&
@@ -1399,21 +1401,20 @@ export function UploadDialog({
           )}
           {captureHasAudio === false && file && (
             <p className="capture-message" role="status">
-              This video has no audio track. It will be saved without a
-              transcript.
+              {t("This video has no audio track. It will be saved without a transcript.")}
             </p>
           )}
           {captureError && (
             <p role="alert" className="form-error">
-              {captureError}
+              {t.label(captureError)}
             </p>
           )}
           {(source === "file" || file) && (
             <>
-              <label htmlFor="recording-title">Recording title</label>
+              <label htmlFor="recording-title">{t("Recording title")}</label>
               <Input
                 id="recording-title"
-                placeholder="Give this conversation a name"
+                placeholder={t("Give this conversation a name")}
                 required
                 maxLength={150}
                 value={title}
@@ -1425,11 +1426,11 @@ export function UploadDialog({
                   className="caption-options final-engine"
                   disabled={mutation.isPending || uploadDraftActive}
                 >
-                  <legend>Final transcription</legend>
+                  <legend>{t("Final transcription")}</legend>
                   <div>
                     {[
-                      ["device", "Local"],
-                      ["local", "Self-hosted"],
+                      ["device", t("Local")],
+                      ["local", t("Self-hosted")],
                       ...(transcriptionApiAvailable
                         ? [["openai", "OpenAI"]]
                         : []),
@@ -1455,28 +1456,28 @@ export function UploadDialog({
                   </div>
                   <p>
                     {transcriptionProvider === "device"
-                      ? "Cohere Nano Q4 runs here (~300 MB on first use). Saving uploads the recording and transcript to this project. No speaker detection."
+                      ? t("Cohere Nano Q4 runs here (~300 MB on first use). Saving uploads the recording and transcript to this project. No speaker detection.")
                       : transcriptionProvider === "openai"
-                        ? "OpenAI processes the recording and bills this workspace."
-                        : "Whisper Turbo processes the recording on your server."}
+                        ? t("OpenAI processes the recording and bills this workspace.")
+                        : t("Whisper Turbo processes the recording on your server.")}
                   </p>
                 </fieldset>
               )}
               <details className="capture-options">
-                <summary>More options</summary>
+                <summary>{t("More options")}</summary>
                 <div className="upload-options">
                   <label>
-                    Spoken language
+                    {t("Spoken language")}
                     <ValueSelect
-                      label="Spoken language"
+                      label={t("Spoken language")}
                       value={language}
                       disabled={mutation.isPending || uploadDraftActive}
                       onChange={setLanguage}
                       className="w-full"
                       items={[
-                        { value: "auto", label: "Detect automatically" },
-                        { value: "es", label: "Spanish" },
-                        { value: "en", label: "English" },
+                        { value: "auto", label: t("Detect automatically") },
+                        { value: "es", label: t("Spanish") },
+                        { value: "en", label: t("English") },
                       ]}
                     />
                   </label>
@@ -1498,12 +1499,12 @@ export function UploadDialog({
                             }
                           />
                           <span>
-                            Identify speakers
+                            {t("Identify speakers")}
                             <small>
                               {transcriptionProvider === "local" &&
                               !diarizationAvailable
-                                ? "Waiting for a diarization worker."
-                                : "Separate the transcript by speaker."}
+                                ? t("Waiting for a diarization worker.")
+                                : t("Separate the transcript by speaker.")}
                             </small>
                           </span>
                         </label>
@@ -1517,8 +1518,8 @@ export function UploadDialog({
                       onChange={(e) => setUrgent(e.target.checked)}
                     />
                     <span>
-                      Prioritize this recording
-                      <small>Moves ahead of recent normal jobs.</small>
+                      {t("Prioritize this recording")}
+                      <small>{t("Moves ahead of recent normal jobs.")}</small>
                     </span>
                   </label>
                 </div>
@@ -1532,8 +1533,8 @@ export function UploadDialog({
                   <span>
                     {deviceStatus ||
                       (percent < 100
-                        ? `Uploading ${percent}%`
-                        : "Finishing upload…")}
+                        ? t("Uploading {percent}%", { percent })
+                        : t("Finishing upload…"))}
                   </span>
                 </div>
               )}
@@ -1544,8 +1545,7 @@ export function UploadDialog({
               )}
               {mutation.error && uploadDraftActive && (
                 <p className="capture-message">
-                  Retrying keeps these settings. Choose a new source to change
-                  them.
+                  {t("Retrying keeps these settings. Choose a new source to change them.")}
                 </p>
               )}
               <div className="upload-dialog-footer">
@@ -1555,12 +1555,12 @@ export function UploadDialog({
                     variant="outline"
                     onClick={() => {
                       if (
-                        window.confirm("Discard this take and return to setup?")
+                        window.confirm(t("Discard this take and return to setup?"))
                       )
                         chooseSource(captureMode)
                     }}
                   >
-                    Record again
+                    {t("Record again")}
                   </Button>
                 )}
                 {mutation.isPending ? (
@@ -1569,7 +1569,7 @@ export function UploadDialog({
                     variant="outline"
                     onClick={() => abort.current?.abort()}
                   >
-                    {deviceStatus ? "Cancel transcription" : "Cancel upload"}
+                    {deviceStatus ? t("Cancel transcription") : t("Cancel upload")}
                   </Button>
                 ) : (
                   <Button
@@ -1579,8 +1579,8 @@ export function UploadDialog({
                     }
                   >
                     {captureHasAudio === false || source === "live"
-                      ? "Save recording"
-                      : "Upload recording"}{" "}
+                      ? t("Save recording")
+                      : t("Upload recording")}{" "}
                     <ArrowRight size={14} />
                   </Button>
                 )}
@@ -1629,7 +1629,7 @@ export function UploadDialog({
       >
         <DialogHeader>
           <DialogTitle className="pr-7 max-sm:text-sm">
-            {source === "file" ? "Upload a recording" : "Record live"}
+            {source === "file" ? t("Upload a recording") : t("Record live")}
           </DialogTitle>
         </DialogHeader>
         {formContent}

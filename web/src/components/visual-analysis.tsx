@@ -1,3 +1,4 @@
+import { useTranslation } from "@/lib/i18n"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
@@ -20,6 +21,7 @@ export function VisualAnalysis({
   canEdit: boolean
   seek: (time: number) => void
 }) {
+  const t = useTranslation()
   const cache = useQueryClient()
   const base = `/api/recordings/${recording.id}`
   const [start, setStart] = useState(0)
@@ -86,7 +88,7 @@ export function VisualAnalysis({
   const busy = data?.state === "queued" || data?.state === "running"
   return (
     <section className="visual-analysis">
-      <h3>Visual suggestions</h3>
+      <h3>{t("Visual suggestions")}</h3>
       {canEdit && (
         <form
           onSubmit={(event) => {
@@ -96,9 +98,9 @@ export function VisualAnalysis({
         >
           <div className="evidence-range">
             <label>
-              Start
+              {t("Start")}
               <Input
-                aria-label="Analysis start"
+                aria-label={t("Analysis start")}
                 type="number"
                 min={0}
                 max={recording.duration ?? 0}
@@ -108,9 +110,9 @@ export function VisualAnalysis({
               />
             </label>
             <label>
-              End
+              {t("End")}
               <Input
-                aria-label="Analysis end"
+                aria-label={t("Analysis end")}
                 type="number"
                 min={start}
                 max={recording.duration ?? 0}
@@ -121,21 +123,20 @@ export function VisualAnalysis({
             </label>
           </div>
           <p className="muted">
-            Scans up to 5 minutes. Keep suggestions as marks, then extract
-            evidence.
+            {t("Scans up to 5 minutes. Keep suggestions as marks, then extract evidence.")}
           </p>
           <Button
             type="submit"
             size="sm"
             disabled={mutation.isPending || busy || end <= start}
           >
-            Analyze visuals
+            {t("Analyze visuals")}
           </Button>
         </form>
       )}
       {busy && (
         <div role="status">
-          <span>{data.state === "queued" ? "Queued" : "Analyzing"}</span>
+          <span>{data.state === "queued" ? t("Queued") : t("Analyzing")}</span>
           {canEdit && (
             <Button
               size="sm"
@@ -143,23 +144,23 @@ export function VisualAnalysis({
               disabled={mutation.isPending}
               onClick={() => mutation.mutate({ kind: "cancel" })}
             >
-              Cancel analysis
+              {t("Cancel analysis")}
             </Button>
           )}
         </div>
       )}
-      {data?.error && <p role="alert">{data.error}</p>}
+      {data?.error && <p role="alert">{t.label(data.error)}</p>}
       {data?.result && (
         <>
           <p className="muted">
-            Scanned {stamp(data.result.scanned_interval.start)}–
+            {t("Scanned")}{" "}{stamp(data.result.scanned_interval.start)}–
             {stamp(data.result.scanned_interval.end)}
             {data.result.status === "partial"
-              ? ` · Partial: ${data.result.partial_reason}`
+              ? t(" · Partial: {value}", { value: data.result.partial_reason?.split("; ").map(t.label).join(", ") })
               : ""}
           </p>
           <p className="muted">
-            Heuristic scores indicate visual change, not confidence in meaning.
+            {t("Heuristic scores indicate visual change, not confidence in meaning.")}
           </p>
           <ul className="proposal-list">
             {data.proposals.map((p) => (
@@ -169,21 +170,21 @@ export function VisualAnalysis({
                   variant="ghost"
                   onClick={() => seek(p.timestamp)}
                 >
-                  {p.type === "image" ? "Still" : "Motion"}{" "}
+                  {p.type === "image" ? t("Still") : t("Motion")}{" "}
                   {stamp(p.source_start)}
                   {p.type === "clip" ? `–${stamp(p.source_end)}` : ""}
                 </Button>
                 <p>
-                  {p.reason} · {Math.round(p.score * 100)}
-                  {p.fallback ? " · Sparse reference" : ""}
+                  {t.label(p.reason)} · {Math.round(p.score * 100)}
+                  {p.fallback ? t(" · Sparse reference") : ""}
                 </p>
                 {p.choice ? (
                   <span className="muted">
                     {p.choice === "reject"
-                      ? "Rejected"
+                      ? t("Rejected")
                       : p.mark_active
-                        ? "Marked"
-                        : "Mark removed"}
+                        ? t("Marked")
+                        : t("Mark removed")}
                   </span>
                 ) : (
                   canEdit && (
@@ -199,7 +200,7 @@ export function VisualAnalysis({
                           })
                         }
                       >
-                        Keep mark
+                        {t("Keep mark")}
                       </Button>
                       <Button
                         size="sm"
@@ -212,11 +213,11 @@ export function VisualAnalysis({
                           })
                         }
                       >
-                        Reject
+                        {t("Reject")}
                       </Button>
                       {p.manual_conflict && (
                         <span className="muted">
-                          Manual mark takes priority
+                          {t("Manual mark takes priority")}
                         </span>
                       )}
                     </div>

@@ -1,3 +1,4 @@
+import { translate, translateDetail } from "@/lib/i18n"
 import { debugSamples, recordSample } from "./transcription-debug"
 import type { components } from "./schema"
 export type DeviceSegment = components["schemas"]["DeviceSegment"]
@@ -24,12 +25,12 @@ export function transcribeOnDevice(
       reject(new Error(message))
     }
     const cancel = () =>
-      fail("Local transcription canceled. Your file is still available.")
+      fail(translate("Local transcription canceled. Your file is still available."))
     signal.addEventListener("abort", cancel, { once: true })
     worker.onerror = worker.onmessageerror = () =>
-      fail("Local transcription failed. Retry or select another engine.")
+      fail(translate("Local transcription failed. Retry or select another engine."))
     worker.onmessage = ({ data }) => {
-      if (data.error) return fail(data.error)
+      if (data.error) return fail(translateDetail(data.error))
       if (data.metrics) {
         const { gpu, audioMs, elapsedMs, loadMs } = data.metrics
         recordSample(debugId, {
@@ -40,7 +41,8 @@ export function transcribeOnDevice(
         })
         return
       }
-      if (data.status) return progress(data.status)
+      if (data.loadingMB != null) return progress(translate("Loading Cohere Nano · {mb} MB", { mb: data.loadingMB }))
+      if (data.progress) return progress(translate("Transcribing on {device} · {elapsed} / {duration} s", data.progress))
       finish()
       resolve(data.segments)
     }
