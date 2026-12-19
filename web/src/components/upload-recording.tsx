@@ -38,18 +38,19 @@ const size = (bytes: number) =>
     ? `${Math.round(bytes / 1024)} KB`
     : `${(bytes / 1024 ** 2).toFixed(1)} MB`
 
+const missingScreenAudio =
+  "No shared audio. In Chrome or Edge, select the meeting tab and enable tab audio. If your browser has no audio option, choose a computer audio input."
+
 const signalMessage = (
   source: "microphone" | "shared",
-  signal: "missing" | "idle" | "listening" | "signal" | "silent" | "muted"
+  signal: "idle" | "listening" | "signal" | "silent" | "muted"
 ) => {
   if (signal === "signal") return "Sound detected"
   if (signal === "listening") return "Waiting for sound…"
   if (signal === "muted") return "Microphone muted"
-  if (signal === "missing")
-    return "No shared audio. Stop the test and share a tab with audio enabled."
   if (signal === "silent")
     return source === "shared"
-      ? "No shared sound for 5s. Check the tab if others are speaking."
+      ? "No shared sound for 5s. Play audio and check your selected source."
       : "No mic signal. Check the selected input or speak closer."
   return ""
 }
@@ -87,6 +88,7 @@ export function UploadDialog({
   const [transcriptionProvider, setTranscriptionProvider] = useState("local")
   const [diarize, setDiarize] = useState(false)
   const [shareAudio, setShareAudio] = useState(true)
+  const [computerInput, setComputerInput] = useState("")
   const [addMicrophone, setAddMicrophone] = useState(true)
   const [recording, setRecording] = useState(false)
   const [captureHasAudio, setCaptureHasAudio] = useState<boolean | null>(null)
@@ -100,7 +102,7 @@ export function UploadDialog({
     "idle" | "listening" | "signal" | "silent" | "muted"
   >("idle")
   const [sharedSignal, setSharedSignal] = useState<
-    "missing" | "idle" | "listening" | "signal" | "silent"
+    "idle" | "listening" | "signal" | "silent"
   >("idle")
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [transcriptStream, setTranscriptStream] = useState<MediaStream | null>(
@@ -500,7 +502,7 @@ export function UploadDialog({
     if (recording) stopCapture()
     setSelectedFile(chosen)
     setCaptureHasAudio(null)
-    setTitle(chosen?.name.replace(/\.[^.]+$/, "") ?? "")
+    setTitle(chosen?.name.replace(/\.[^.]+$/, "").slice(0, 150) ?? "")
     setCaptureError(null)
     setCaptureMessage(null)
     clearUploadDraft()
@@ -515,12 +517,49 @@ export function UploadDialog({
     setCaptureMessage(null)
   }
 
-  const displayOptions = {
-    video: true,
-    audio: shareAudio,
-    systemAudio: shareAudio ? "include" : "exclude",
-    windowAudio: shareAudio ? "window" : "exclude",
-    selfBrowserSurface: "exclude",
+  const requestScreen = async (isCurrent: () => boolean) => {
+    const browserAudio = shareAudio && !computerInput
+    const options = {
+      video: true,
+      audio: browserAudio,
+      systemAudio: browserAudio ? "include" : "exclude",
+      windowAudio: browserAudio ? "window" : "exclude",
+      selfBrowserSurface: "exclude",
+    }
+    const screen = await navigator.mediaDevices.getDisplayMedia(options)
+    try {
+      if (!isCurrent()) throw new Error("Screen sharing cancelled.")
+      if (!browserAudio) {
+        for (const track of screen.getAudioTracks()) {
+          screen.removeTrack(track)
+          track.stop()
+        }
+      }
+      if (shareAudio && computerInput) {
+        const input = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            deviceId: { exact: computerInput },
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+        })
+        for (const track of input.getAudioTracks()) screen.addTrack(track)
+        if (!isCurrent() || screen.getVideoTracks()[0]?.readyState !== "live")
+          throw new Error("Screen sharing ended. Choose the screen again.")
+      }
+      const shared = screen.getAudioTracks()[0]
+      if (shareAudio && (shared?.readyState !== "live" || !shared.enabled))
+        throw new Error(
+          computerInput
+            ? "Computer audio input unavailable. Select another input."
+            : missingScreenAudio
+        )
+      return screen
+    } catch (error) {
+      screen.getTracks().forEach((track) => track.stop())
+      throw error
+    }
   }
 
   const testAudio = async () => {
@@ -570,21 +609,14 @@ export function UploadDialog({
           .some((track) => track.readyState === "live")
           ? mediaStream.current
           : null
-        const screen =
-          preparedScreen ??
-          (await navigator.mediaDevices.getDisplayMedia(displayOptions))
+        const screen = preparedScreen ?? (await requestScreen(requestIsCurrent))
         mediaStream.current = screen
         if (!requestIsCurrent()) {
           releaseCapture()
           return
         }
-        const shared = screen.getAudioTracks()[0]
-        if (shared?.readyState === "live" && shared.enabled) {
-          await monitorAudio(new MediaStream([shared]), "shared")
-          if (!requestIsCurrent()) return
-        } else {
-          setSharedSignal("missing")
-        }
+        await monitorAudio(screen, "shared")
+        if (!requestIsCurrent()) return
       }
       if (needsMicrophone) {
         const microphone = microphoneStream.current
@@ -681,9 +713,7 @@ export function UploadDialog({
           .some((track) => track.readyState === "live")
           ? mediaStream.current
           : null
-        stream =
-          prepared ??
-          (await navigator.mediaDevices.getDisplayMedia(displayOptions))
+        stream = prepared ?? (await requestScreen(requestIsCurrent))
         mediaStream.current = stream
         if (!requestIsCurrent()) {
           releaseCapture()
@@ -695,9 +725,7 @@ export function UploadDialog({
           (!shared || shared.readyState !== "live" || !shared.enabled)
         ) {
           releaseCapture()
-          setCaptureError(
-            "Recording did not start. No shared audio was provided. Choose the meeting tab and turn on audio in the sharing prompt. If that option is missing, try Chrome or Edge, or turn off shared audio."
-          )
+          setCaptureError("Recording did not start. " + missingScreenAudio)
           return
         }
         if (!shareAudio) {
@@ -808,6 +836,17 @@ export function UploadDialog({
           "Microphone unavailable. Check permissions or turn off the microphone."
         )
         return
+      }
+      if (
+        captureMode === "screen" &&
+        shareAudio &&
+        computerInput &&
+        microphoneStream.current?.getAudioTracks()[0]?.getSettings()
+          .deviceId === computerInput
+      ) {
+        throw new Error(
+          "Choose different inputs for computer audio and microphone."
+        )
       }
       let recorderStream = stream
       if (captureMode === "screen") {
@@ -1045,6 +1084,12 @@ export function UploadDialog({
     }
   }
   const setup = source === "live" && !file && !recording
+  const duplicateInput =
+    captureMode === "screen" &&
+    shareAudio &&
+    addMicrophone &&
+    !!computerInput &&
+    computerInput === audioDeviceId
   const audioEnabled =
     captureMode !== "camera-only" &&
     (captureMode !== "screen" || shareAudio || addMicrophone)
@@ -1052,6 +1097,7 @@ export function UploadDialog({
     captureRequestToken.current++
     releaseCapture()
     setShareAudio(true)
+    setComputerInput("")
     setAddMicrophone(true)
     setCaptureMode(value)
     setTranscriptionProvider("local")
@@ -1091,6 +1137,7 @@ export function UploadDialog({
             onChange={(event) => {
               stopAudioTest()
               setShareAudio(event.target.checked)
+              setComputerInput("")
               setCaptureError(null)
             }}
           />
@@ -1098,11 +1145,64 @@ export function UploadDialog({
             Include shared audio
             <small>
               {shareAudio
-                ? "Choose the meeting tab and enable audio in the sharing prompt."
+                ? computerInput
+                  ? "Records all sound routed to the selected input."
+                  : "Select the meeting tab and enable tab audio in Chrome or Edge."
                 : "Other participants will not be recorded."}
             </small>
           </span>
         </label>
+      )}
+      {captureMode === "screen" && setup && shareAudio && (
+        <details
+          className="computer-audio-input"
+          open={!!computerInput || captureError === missingScreenAudio}
+        >
+          <summary>Computer audio input</summary>
+          {captureError === missingScreenAudio && (
+            <p role="alert">{captureError}</p>
+          )}
+          <small>
+            If the browser cannot share audio, select Stereo Mix or a virtual
+            loopback device connected to your speakers. Use a separate input for
+            your microphone.
+          </small>
+          {audioInputs.some((device) => device.label) ? (
+            <ValueSelect
+              label="Computer audio input"
+              className="w-full"
+              disabled={capturePending}
+              value={computerInput || "__browser__"}
+              items={[
+                { value: "__browser__", label: "Browser sharing prompt" },
+                ...audioInputs
+                  .filter(
+                    (device) =>
+                      device.label &&
+                      !["default", "communications"].includes(device.deviceId)
+                  )
+                  .map((device) => ({
+                    value: device.deviceId,
+                    label: device.label,
+                  })),
+              ]}
+              onChange={(value) => {
+                stopAudioTest()
+                setCaptureError(null)
+                setComputerInput(value === "__browser__" ? "" : value)
+              }}
+            />
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={capturePending}
+              onClick={() => void revealMicrophones()}
+            >
+              Show audio inputs
+            </Button>
+          )}
+        </details>
       )}
       {captureMode === "screen" && setup && (
         <label className="priority-option capture-microphone-option">
@@ -1179,14 +1279,18 @@ export function UploadDialog({
               onDrop={(e) => {
                 e.preventDefault()
                 if (!mutation.isPending)
-                  selectFile(e.dataTransfer.files[0] ?? null)
+                  if (e.dataTransfer.files[0])
+                    selectFile(e.dataTransfer.files[0])
               }}
             >
               <input
+                aria-label="Choose audio or video file"
                 type="file"
                 accept="audio/*,video/*"
                 disabled={mutation.isPending}
-                onChange={(e) => selectFile(e.target.files?.[0] ?? null)}
+                onChange={(e) => {
+                  if (e.target.files?.[0]) selectFile(e.target.files[0])
+                }}
               />
               <div className="upload-icon">
                 {file ? (
@@ -1202,7 +1306,7 @@ export function UploadDialog({
               <strong>{file?.name ?? "Choose a file or drop it here"}</strong>
               <span>
                 {file
-                  ? size(file.size)
+                  ? size(file.size) + " · Choose another file"
                   : maxUploadBytes
                     ? `Audio or video · up to ${size(maxUploadBytes)}`
                     : "Loading upload limit…"}
@@ -1291,6 +1395,11 @@ export function UploadDialog({
               )}
             </div>
           )}
+          {setup && duplicateInput && (
+            <p role="alert">
+              Choose different inputs for computer audio and microphone.
+            </p>
+          )}
           {setup && audioEnabled && (
             <section className="audio-test-panel" aria-label="Audio test">
               <div className="audio-test-heading">
@@ -1313,7 +1422,9 @@ export function UploadDialog({
                       type="button"
                       size="sm"
                       variant="outline"
-                      disabled={capturePending || !audioEnabled}
+                      disabled={
+                        capturePending || !audioEnabled || duplicateInput
+                      }
                       onClick={() => void testAudio()}
                     >
                       <AudioLines size={14} /> Test audio
@@ -1369,7 +1480,7 @@ export function UploadDialog({
           {setup && (
             <Button
               type="button"
-              disabled={capturePending}
+              disabled={capturePending || duplicateInput}
               className="start-recording"
               onClick={() => void startCapture()}
             >
@@ -1403,12 +1514,12 @@ export function UploadDialog({
               transcript.
             </p>
           )}
-          {captureError && (
+          {captureError && captureError !== missingScreenAudio && (
             <p role="alert" className="form-error">
               {captureError}
             </p>
           )}
-          {(source === "file" || file) && (
+          {file && (
             <>
               <label htmlFor="recording-title">Recording title</label>
               <Input
@@ -1462,6 +1573,31 @@ export function UploadDialog({
                   </p>
                 </fieldset>
               )}
+              {captureHasAudio !== false &&
+                transcriptionProvider !== "device" && (
+                  <label className="priority-option">
+                    <input
+                      type="checkbox"
+                      checked={diarize}
+                      disabled={
+                        mutation.isPending ||
+                        uploadDraftActive ||
+                        (transcriptionProvider === "local" &&
+                          !diarizationAvailable)
+                      }
+                      onChange={(event) => setDiarize(event.target.checked)}
+                    />
+                    <span>
+                      Identify speakers
+                      <small>
+                        {transcriptionProvider === "local" &&
+                        !diarizationAvailable
+                          ? "Waiting for a diarization worker."
+                          : "Separate the transcript by speaker."}
+                      </small>
+                    </span>
+                  </label>
+                )}
               <details className="capture-options">
                 <summary>More options</summary>
                 <div className="upload-options">
@@ -1480,35 +1616,6 @@ export function UploadDialog({
                       ]}
                     />
                   </label>
-                  {captureHasAudio !== false &&
-                    transcriptionProvider !== "device" && (
-                      <>
-                        <label className="priority-option">
-                          <input
-                            type="checkbox"
-                            checked={diarize}
-                            disabled={
-                              mutation.isPending ||
-                              uploadDraftActive ||
-                              (transcriptionProvider === "local" &&
-                                !diarizationAvailable)
-                            }
-                            onChange={(event) =>
-                              setDiarize(event.target.checked)
-                            }
-                          />
-                          <span>
-                            Identify speakers
-                            <small>
-                              {transcriptionProvider === "local" &&
-                              !diarizationAvailable
-                                ? "Waiting for a diarization worker."
-                                : "Separate the transcript by speaker."}
-                            </small>
-                          </span>
-                        </label>
-                      </>
-                    )}
                   <label className="priority-option">
                     <input
                       type="checkbox"

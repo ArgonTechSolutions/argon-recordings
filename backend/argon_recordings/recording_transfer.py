@@ -5,7 +5,7 @@ from .contracts import Recording, RecordingMove
 
 
 ACTIVE_WORK = (
-    "SELECT 1 FROM jobs WHERE recording_id=? AND state IN ('awaiting_upload','queued','running','prepared')",
+    "SELECT 1 FROM jobs WHERE recording_id=? AND state IN ('queued','running','prepared')",
     "SELECT 1 FROM report_generation WHERE recording_id=? AND state IN ('queued','running')",
     "SELECT 1 FROM diarization_jobs WHERE recording_id=? AND state IN ('queued','running')",
     "SELECT 1 FROM visual_jobs WHERE recording_id=? AND state IN ('queued','running')",
@@ -16,7 +16,11 @@ ACTIVE_WORK = (
 )
 
 
-def has_active_work(db, rid):
+def has_active_work(db, rid, *, allow_draft=False):
+    if not allow_draft and db.execute(
+        "SELECT 1 FROM jobs WHERE recording_id=? AND state='awaiting_upload'", (rid,)
+    ).fetchone():
+        return True
     return any(
         db.execute(query, (rid,)).fetchone() for query in ACTIVE_WORK
     )

@@ -799,6 +799,36 @@
           }
         }
       },
+      "delete": {
+        "summary": "Delete Recording",
+        "operationId": "delete_recording_api_recordings__rid__delete",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "summary": "Rename Recording",
         "operationId": "rename_recording_api_recordings__rid__patch",

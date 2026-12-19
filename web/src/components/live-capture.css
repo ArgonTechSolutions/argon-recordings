@@ -72,7 +72,6 @@
   border-color: currentColor;
 }
 .capture-workspace h1 {
-  font-family: Georgia, serif;
   font-size: clamp(25px, 4vw, 36px);
   line-height: 1.15;
   letter-spacing: -0.03em;
@@ -375,3 +374,39 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+.computer-audio-input {
+  font-size: 13px;
+  min-width: 0;
+}
+.computer-audio-input summary {
+  cursor: pointer;
+  color: var(--primary);
+}
+.computer-audio-input small {
+  display: block;
+  color: var(--muted-foreground);
+  margin-block: 8px;
+}
+
+.live-capture-header button, .capture-workspace > button {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 13px;
+  padding-inline: 0;
+}
+.dialog-form > .priority-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.dialog-form > .priority-option small {
+  font-weight: 400;
+  font-size: 12px;
+}
+.dialog-form .file-drop.has-file {
+  padding: 12px;
+  gap: 4px;
+}
+.file-drop.has-file .upload-icon { display: none; }
+.dialog-form .upload-dialog-footer button:only-child { width: 100%; }
