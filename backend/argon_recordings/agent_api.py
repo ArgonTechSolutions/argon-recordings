@@ -1,8 +1,9 @@
-"""Bounded evidence API for the stdio adapter; never browser/worker authority."""
+"""Bounded evidence API for MCP; never browser/worker authority."""
 import base64
 import hashlib
 import json
 import re
+import time
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlencode
@@ -71,6 +72,39 @@ def install(app,get_accounts,recording_view,search,speaker_readers,visual_action
         with manager.store.db() as db: manager.audit(db,who.user_id,'agent-evidence-request',rid)
         return manager,who,row
 
+    @app.get('/api/agent/summary-guide')
+    def summary_guide(request: Request,include_draft_schema: bool=False):
+        principal(request)
+        base=Path(__file__).resolve().parents[1]
+        skill=base/'mcp-skill'
+        if base.name=='backend':
+            skill=base.parent/'scripts/agent-integration/plugin/skills/recording-summary'
+        contract=skill/('references/output-contract.md' if base.name=='backend' else 'output-contract.md')
+        guide={'name':'recording-summary','instructions':(skill/'SKILL.md').read_text(),
+               'output_contract':contract.read_text()}
+        if include_draft_schema:
+            from .report_contract import ReportDraft
+            guide['draft_schema']=ReportDraft.model_json_schema()
+        return guide
+
+    @app.get('/api/agent/connection')
+    def connection(request: Request):
+        manager,who=principal(request)
+        with manager.store.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            now=time.time()
+            grant=db.execute('SELECT g.* FROM agent_grants g JOIN users u ON u.id=g.user_id '
+                             'WHERE g.id=? AND g.user_id=? AND g.revoked IS NULL AND g.expires>? AND NOT u.disabled',
+                             (who.grant_id,who.user_id,now)).fetchone()
+            if not grant: raise HTTPException(401,'Agent grant expired or revoked')
+            accessible=db.execute('SELECT p.id,p.name,m.role FROM memberships m JOIN projects p ON p.id=m.project_id '
+                                  'WHERE m.user_id=? AND p.id IN (SELECT value FROM json_each(?)) ORDER BY p.id',
+                                  (who.user_id,grant['projects'])).fetchall()
+            db.execute('INSERT OR REPLACE INTO agent_checks(grant_id,checked) VALUES(?,?)',(who.grant_id,now))
+            return {'label':grant['label'],'expires':grant['expires'],
+                    'projects':[dict(row,derive_media=bool(grant['derive']) and row['role'] in {'owner','editor'})
+                                for row in accessible]}
+
     @app.get('/api/agent/projects')
     def projects(request: Request,cursor: str | None = Query(default=None,max_length=2048),limit: int = Query(default=20,ge=1,le=40)):
         manager,who=principal(request)
@@ -89,11 +123,17 @@ def install(app,get_accounts,recording_view,search,speaker_readers,visual_action
         return {'items':selected,'next_cursor':encode(page) if page.offset<len(items) else None}
 
     @app.get('/api/agent/projects/{pid}/recordings')
-    def recordings(pid: str,request: Request,cursor: str | None = Query(default=None,max_length=2048),limit: int = Query(default=20,ge=1,le=40)):
+    def recordings(pid: str,request: Request,cursor: str | None = Query(default=None,max_length=2048),
+                   limit: int = Query(default=20,ge=1,le=40),title: str = Query(default='',max_length=200),
+                   newest_first: bool=False):
         manager,who=principal(request);authorize_project(manager,who,pid)
-        page=decode(cursor,'recordings',pid)
+        key=hashlib.sha256(json.dumps([pid,title,newest_first]).encode()).hexdigest() if title or newest_first else pid
+        page=decode(cursor,'recordings',key)
+        order='created DESC,id DESC' if newest_first else 'created,id'
         with manager.store.db() as db:
-            rows=list(db.execute('SELECT id,title,language,status,duration,created FROM recordings WHERE project_id=? ORDER BY created,id LIMIT ? OFFSET ?',(pid,limit+1,page.offset)))
+            rows=list(db.execute('SELECT id,title,language,status,duration,created FROM recordings '
+                                 'WHERE project_id=? AND instr(lower(title),lower(?))>0 '
+                                 f'ORDER BY {order} LIMIT ? OFFSET ?',(pid,title,limit+1,page.offset)))
         page.offset+=min(limit,len(rows))
         return {'items':[dict(row,project_id=pid,source_link=source_link({'id':row['id'],'project_id':pid})) for row in rows[:limit]],
                 'next_cursor':encode(page) if len(rows)>limit else None}
@@ -125,12 +165,20 @@ def install(app,get_accounts,recording_view,search,speaker_readers,visual_action
 
     @app.get('/api/agent/recordings/{rid}/transcript')
     def transcript(rid: str,request: Request,cursor: str | None = Query(default=None,max_length=2048),
-                   limit: int = Query(default=20,ge=1,le=40),include_words: bool=False):
+                   limit: int = Query(default=20,ge=1,le=40),include_words: bool=False,
+                   start: float | None = Query(default=None,ge=0,allow_inf_nan=False),
+                   end: float | None = Query(default=None,gt=0,allow_inf_nan=False)):
         manager,_,row=recording(request,rid)
+        if start is not None and end is not None and start>=end:
+            raise HTTPException(422,'End must be after start')
+        window=start is not None or end is not None
+        key=hashlib.sha256(json.dumps([rid,start,end]).encode()).hexdigest() if window else rid
         with manager.store.db() as db:
             db.execute('BEGIN IMMEDIATE');state=snapshot(db,manager.store,rid)
-            ref=source_reference(state);page=decode(cursor,'transcript',rid,state,('transcript',))
-            rows=list(db.execute('SELECT id,start,end,text,words FROM segments WHERE recording_id=? ORDER BY start,id LIMIT ? OFFSET ?',(rid,limit+1,page.offset)))
+            ref=source_reference(state);page=decode(cursor,'transcript',key,state,('transcript',))
+            rows=list(db.execute('SELECT id,start,end,text,words FROM segments WHERE recording_id=? '
+                                 'AND (? IS NULL OR end>?) AND (? IS NULL OR start<?) ORDER BY start,id LIMIT ? OFFSET ?',
+                                 (rid,start,start,end,end,limit+1,page.offset)))
             selected=[];characters=0;word_count=0
             for item in rows[:limit]:
                 words=json.loads(item['words']) if include_words else []
@@ -143,7 +191,8 @@ def install(app,get_accounts,recording_view,search,speaker_readers,visual_action
                 characters+=cost;word_count+=len(words)
             page.offset+=len(selected);more=len(rows)>len(selected)
             return {'items':selected,'next_cursor':encode(page) if more else None,'reference':ref,
-                    'source_link':source_link(row),'complete':not more}
+                    'source_link':source_link(row,start or 0),'complete':not more and not window,
+                    'requested_window':{'start':start,'end':end} if window else None}
 
     @app.get('/api/agent/recordings/{rid}/speakers')
     def speakers(rid: str,request: Request,cursor: str | None = Query(default=None,max_length=2048),limit: int = Query(default=20,ge=1,le=40)):

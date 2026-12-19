@@ -145,6 +145,8 @@ def source_id():
     paths += [ROOT / 'scripts' / name for name in ['prepare_turbo.py', 'prepare_embeddings.py', 'prepare_diarization.py',
                                                   'check_media_runtime.py', 'evaluate_embeddings.py', 'preview_meeting_invitation.py']]
     paths += [ROOT / 'scripts' / name for name in ['worker_stack.py','remote_stack.py','git_updates.py','update_backups.py','visual_netguard.c']]
+    skill = ROOT / 'scripts/agent-integration/plugin/skills/recording-summary'
+    paths += [skill / 'SKILL.md', skill / 'references/output-contract.md']
     for directory, folders, filenames in os.walk(ROOT / 'web'):
         folders[:] = [name for name in folders if name not in {'node_modules', 'dist', '.git'}]
         paths += [Path(directory) / name for name in filenames if not name.endswith('.log')]

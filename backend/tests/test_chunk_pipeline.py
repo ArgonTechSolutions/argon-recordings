@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import httpx
+from test_workflow import forward_to_api
 import pytest
 from fastapi.testclient import TestClient
 
@@ -55,7 +56,7 @@ def test_openai_transcription_uses_coordinator_key_and_publishes_diarization(tmp
         assert client.put(f'/api/recordings/{rid}/source',content=pcm(240)).status_code==200
         assert app.state.store.claim('legacy',legacy=True) is None
         def forward(request):
-            response=client.request(request.method,str(request.url),headers=dict(request.headers),content=request.read())
+            response=forward_to_api(client, request)
             assert response.status_code < 400,response.text
             return response
         with httpx.Client(base_url='http://testserver',headers=auth('one'),transport=httpx.MockTransport(forward)) as transport:
@@ -104,7 +105,7 @@ def test_openai_full_audio_retry_reuses_persisted_mode(tmp_path, monkeypatch):
         rid=recording['id']
         assert client.put(f'/api/recordings/{rid}/source',content=pcm(3)).status_code==200
         def forward(request):
-            return client.request(request.method,str(request.url),headers=dict(request.headers),content=request.read())
+            return forward_to_api(client, request)
         with httpx.Client(base_url='http://testserver',headers=auth('one'),transport=httpx.MockTransport(forward)) as transport:
             assert run_once(transport,None,tmp_path)
         assert client.get(f'/api/recordings/{rid}').json()['status']=='failed'
@@ -152,7 +153,7 @@ def test_openai_plain_transcription_sends_language_and_publishes_clip_text(tmp_p
         rid=recording['id']
         assert client.put(f'/api/recordings/{rid}/source',content=pcm(201)).status_code==200
         def forward(request):
-            response=client.request(request.method,str(request.url),headers=dict(request.headers),content=request.read())
+            response=forward_to_api(client, request)
             assert response.status_code < 400,response.text
             return response
         with httpx.Client(base_url='http://testserver',headers=auth('one'),transport=httpx.MockTransport(forward)) as transport:
@@ -195,7 +196,7 @@ def test_openai_diarization_clip_ids_do_not_collide_above_32_speakers(tmp_path, 
             audio=output/'audio.wav'; audio.write_bytes(pcm(70))
             return 70,audio,[{'name':'audio.wav','kind':'audio','time':None}],False,True
         def forward(request):
-            return client.request(request.method,str(request.url),headers=dict(request.headers),content=request.read())
+            return forward_to_api(client, request)
         with httpx.Client(base_url='http://testserver',headers=auth('one'),transport=httpx.MockTransport(forward)) as transport:
             with patch('argon_recordings.worker.extract',fake_extract):
                 assert run_once(transport,None,tmp_path)
@@ -271,7 +272,7 @@ def test_worker_persists_safe_chunk_rejection_and_preserves_completed_work(prepa
                             words=[word(0, 1, 'private'), word(.5, 1.5, 'transcript')])]
 
     def forward(request):
-        return client.request(request.method, str(request.url), headers=dict(request.headers), content=request.read())
+        return forward_to_api(client, request)
 
     message = 'Chunk result rejected (HTTP 422): Word timeline overlaps excessively or is unordered'
     with httpx.Client(base_url='http://testserver', headers=auth('one'),

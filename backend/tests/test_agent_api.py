@@ -113,3 +113,26 @@ def test_one_contract_valid_segment_cannot_bypass_agent_context_budget(team):
         page=agent.get(f'/api/agent/recordings/{rid}/transcript?limit=1').json()
         assert len(page['items'][0]['text'])==8192 and page['next_cursor']
     finally: agent.close()
+
+
+def test_agent_recent_titles_and_transcript_windows_bind_cursors(team):
+    app,owner,manager,headers,pid,rid,granted,agent=fixture(team)
+    try:
+        newer=owner.post(f'/api/projects/{pid}/recordings',headers=headers,
+                         json={'title':'Evidence 100%','filename':'new.wav'}).json()['id']
+        path=f'/api/agent/projects/{pid}/recordings'
+        recent=agent.get(path,params={'title':'EVIDENCE','newest_first':True,'limit':1}).json()
+        assert recent['items'][0]['id']==newer
+        assert agent.get(path,params={'cursor':recent['next_cursor']}).status_code==422
+        assert [r['id'] for r in agent.get(path,params={'title':'%'}).json()['items']]==[newer]
+        path=f'/api/agent/recordings/{rid}/transcript'
+        first=agent.get(path,params={'start':5,'end':15,'limit':1}).json()
+        assert first['items'][0]['id']=='segment-1' and first['next_cursor']
+        assert agent.get(path,params={'start':4,'end':15,'cursor':first['next_cursor']}).status_code==422
+        last=agent.get(path,params={'start':5,'end':15,'cursor':first['next_cursor']}).json()
+        assert [s['id'] for s in last['items']]==['segment-2']
+        assert last['next_cursor'] is None and last['requested_window']=={'start':5,'end':15}
+        assert not last['complete']
+        for invalid in ({'start':5,'end':5},{'start':-1},{'end':'inf'}):
+            assert agent.get(path,params=invalid).status_code==422
+    finally: agent.close()

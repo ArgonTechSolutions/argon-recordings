@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS agent_grants(
  label TEXT NOT NULL,projects TEXT NOT NULL,derive INTEGER NOT NULL DEFAULT 0,
  created REAL NOT NULL,expires REAL NOT NULL,revoked REAL);
 CREATE INDEX IF NOT EXISTS agent_grants_user ON agent_grants(user_id);
+CREATE TABLE IF NOT EXISTS agent_checks(
+ grant_id TEXT PRIMARY KEY REFERENCES agent_grants(id) ON DELETE CASCADE, checked REAL NOT NULL);
 '''
 
 
@@ -37,6 +39,7 @@ class GrantView(Strict):
     expires: float
     revoked: float | None
     expired: bool
+    last_checked: float | None = None
 
 
 class IssuedGrant(Strict):
@@ -55,7 +58,7 @@ class Principal:
 def grant_view(row):
     return GrantView(id=row['id'],label=row['label'],project_ids=json.loads(row['projects']),
         derive_media=bool(row['derive']),created=row['created'],expires=row['expires'],revoked=row['revoked'],
-        expired=row['expires']<=time.time())
+        expired=row['expires']<=time.time(),last_checked=row['checked'] if 'checked' in row.keys() else None)
 
 
 def authenticate(manager,request):
@@ -100,6 +103,32 @@ def authorize_recording(manager,principal,rid,derive=False):
     return row
 
 
+def validate_grant(db,uid,body):
+    projects=sorted(set(body.project_ids))
+    if any(not re.fullmatch(r'[a-f0-9]{32}',pid) for pid in projects):
+        raise HTTPException(422,'Choose valid projects')
+    for pid in projects:
+        membership=db.execute('SELECT role FROM memberships WHERE project_id=? AND user_id=?',(pid,uid)).fetchone()
+        if not membership: raise HTTPException(404,'Project not found')
+        if body.derive_media and membership['role'] not in {'editor','owner'}:
+            raise HTTPException(403,'Your project role cannot request derived media')
+    if db.execute('SELECT count(*) FROM agent_grants WHERE user_id=?',(uid,)).fetchone()[0]>=100:
+        raise HTTPException(409,'Agent grant history limit reached')
+    if db.execute('SELECT count(*) FROM agent_grants WHERE user_id=? AND revoked IS NULL AND expires>?',(uid,time.time())).fetchone()[0]>=20:
+        raise HTTPException(429,'Revoke an existing grant before creating another')
+    return projects
+
+
+def insert_grant(manager,db,uid,body,credential_digest):
+    projects=validate_grant(db,uid,body)
+    gid=identity();now=time.time()
+    db.execute('INSERT INTO agent_grants VALUES(?,?,?,?,?,?,?,?,NULL)',
+               (gid,uid,credential_digest,body.label.strip(),json.dumps(projects),int(body.derive_media),
+                now,now+body.expires_in_days*86400))
+    manager.audit(db,uid,'agent-grant-created',gid)
+    return grant_view(db.execute('SELECT * FROM agent_grants WHERE id=?',(gid,)).fetchone())
+
+
 def install(app,get_accounts):
     def account(request):
         manager=get_accounts()
@@ -116,31 +145,17 @@ def install(app,get_accounts):
     def list_grants(request: Request):
         manager,user=account(request)
         with manager.store.db() as db:
-            return [grant_view(r) for r in db.execute('SELECT * FROM agent_grants WHERE user_id=? ORDER BY created DESC',(user['id'],))]
+            return [grant_view(r) for r in db.execute(
+                'SELECT g.*, c.checked FROM agent_grants g LEFT JOIN agent_checks c ON c.grant_id=g.id '
+                'WHERE g.user_id=? ORDER BY g.created DESC',(user['id'],))]
 
     @app.post('/api/auth/agent-grants',response_model=IssuedGrant)
     def issue(body: GrantInput,request: Request):
         manager,user=account(request)
-        projects=sorted(set(body.project_ids))
-        if any(not re.fullmatch(r'[a-f0-9]{32}',pid) for pid in projects):
-            raise HTTPException(422,'Choose valid projects')
+        token='rec_agent_'+secrets.token_urlsafe(32)
         with manager.store.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            for pid in projects:
-                membership=db.execute('SELECT role FROM memberships WHERE project_id=? AND user_id=?',(pid,user['id'])).fetchone()
-                if not membership: raise HTTPException(404,'Project not found')
-                if body.derive_media and membership['role'] not in {'editor','owner'}:
-                    raise HTTPException(403,'Your project role cannot request derived media')
-            if db.execute('SELECT count(*) FROM agent_grants WHERE user_id=?',(user['id'],)).fetchone()[0]>=100:
-                raise HTTPException(409,'Agent grant history limit reached')
-            if db.execute('SELECT count(*) FROM agent_grants WHERE user_id=? AND revoked IS NULL AND expires>?',(user['id'],time.time())).fetchone()[0]>=20:
-                raise HTTPException(429,'Revoke an existing grant before creating another')
-            token='rec_agent_'+secrets.token_urlsafe(32)
-            gid=identity();now=time.time()
-            db.execute('INSERT INTO agent_grants VALUES(?,?,?,?,?,?,?,?,NULL)',
-                (gid,user['id'],digest(token),body.label.strip(),json.dumps(projects),int(body.derive_media),now,now+body.expires_in_days*86400))
-            manager.audit(db,user['id'],'agent-grant-created',gid)
-            view=grant_view(db.execute('SELECT * FROM agent_grants WHERE id=?',(gid,)).fetchone())
+            view=insert_grant(manager,db,user['id'],body,digest(token))
         return IssuedGrant(grant=view,token=token)
 
     @app.delete('/api/auth/agent-grants/{gid}')

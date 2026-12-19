@@ -1,6 +1,10 @@
-# Argon Recordings MCP adapter
+# Argon Recordings MCP developer notes
 
-This local stdio server exposes only the project-scoped `/api/agent/*` contract. It reads the fixed API origin and bearer grant from process configuration; tool schemas accept no credential, API URL, filesystem path, shell command, or arbitrary endpoint. The backend grant remains authoritative and can be revoked independently.
+For a new connection, follow [Connect to Argon Recordings](../../docs/AGENT-ACCESS.md). Paste the setup prompt and authorize the requested projects in a browser. The application hosts the Streamable HTTP endpoint, OAuth flow, tools and summary skill.
+
+The rest of this page covers development tests and compatibility with existing stdio installations. Both transports use the same tools in `backend/argon_recordings/mcp_tools.py`. The legacy process uses a dedicated grant for `/api/agent/*`. A remote OAuth token is limited to `/mcp`.
+
+## Legacy adapter from source
 
 Install the pinned Python SDK in a private Python 3.11+ environment:
 
@@ -29,13 +33,13 @@ The suite launches the adapter as a stdio subprocess and talks to it using the p
 
 ## Real backend integration check
 
-`test_live_backend.py` runs the published SDK through the stdio adapter against a real, temporary FastAPI/SQLite account instance. It creates a disposable account and project grant, follows transcript pagination, receives and decodes an actual FFmpeg JPEG, checks denied access, and verifies grant revocation. The API listener and SDK subprocess terminate when the test finishes. No owner credentials or installation data are used.
+`test_live_backend.py` uses the published SDK against a temporary FastAPI/SQLite account instance over Streamable HTTP with OAuth and, separately, the legacy stdio adapter. It reads the hosted skill and draft schema, follows transcript pagination, decodes a real FFmpeg JPEG, imports a report through the browser API and verifies revocation. All accounts and listeners are disposable.
 
 ```sh
 PYTHONPATH=backend python -m pytest -q scripts/agent-integration/test_live_backend.py
 ```
 
-This check also requires the backend test dependencies and FFmpeg. The repository's `scripts/Dockerfile.validation` provides them. It proves local protocol/backend integration; owner pairing, remote connectivity and semantic summary quality remain separate acceptance gates.
+This check also requires the backend test dependencies and FFmpeg. The visual worker also requires the network guard built from `scripts/visual_netguard.c`. Set `RECORDINGS_VISUAL_NET_GUARD` to the compiled shared library when running outside the installed image. It proves local protocol/backend integration; owner pairing, remote connectivity and semantic summary quality remain separate acceptance gates.
 
 ## Summary skill and private local package
 
@@ -47,7 +51,7 @@ Build a self-contained private package with an explicit output path outside the 
 python scripts/agent-integration/build_plugin.py /tmp/argon-recordings.zip
 ```
 
-The ZIP contains the portable `plugin.json`, `mcp.json`, skill, adapter and pinned requirements, using an explicit file allowlist. It contains no recordings, credentials, virtual environments or dependency downloads. The source `plugin/` directory is a build input; the builder adds the existing adapter rather than keeping a second copy in Git.
+The ZIP contains the portable `plugin.json`, `mcp.json`, skill, shared tools, legacy adapter and pinned requirements, using an explicit file allowlist. It contains no recordings, credentials, virtual environments or dependency downloads. The source `plugin/` directory is a build input; the builder adds the existing adapter rather than keeping a second copy in Git.
 
 For an owner-authorized local install, unpack the ZIP to a private chosen directory, install `requirements.txt` into a Python 3.11+ virtual environment and let the client start `server.py` with that interpreter. The portable manifest uses `python3` from the host's configured `PATH`; ensure it selects the prepared environment, or configure the client's interpreter explicitly. Supply only `ARGON_RECORDINGS_API_ORIGIN` and `ARGON_AGENT_TOKEN_FILE` through private host configuration as described above. `${PLUGIN_ROOT}` is resolved by the plugin host. No concrete API origin, token destination, global plugin registration, account upload or live connection is created by this build.
 

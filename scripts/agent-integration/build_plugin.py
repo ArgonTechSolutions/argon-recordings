@@ -26,6 +26,10 @@ def build(output):
     if contract.is_symlink() or not contract.is_file() or contract.resolve() != contract or contract == Path(output).resolve():
         raise ValueError('Shared report contract must be a regular repository source file')
     sources.append((contract, 'skills/recording-summary/scripts/report_contract.py'))
+    tools = contract.with_name('mcp_tools.py')
+    if tools.is_symlink() or not tools.is_file() or tools.resolve() != tools or tools == Path(output).resolve():
+        raise ValueError('Shared MCP tools must be a regular repository source file')
+    sources.append((tools, 'mcp_tools.py'))
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for source, target in sources:
             archive.writestr(target, source.read_bytes())

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import wave
 
 import httpx
+from test_workflow import forward_to_api
 import pytest
 
 from argon_recordings.worker import Turbo, run_once
@@ -139,7 +140,7 @@ def test_recovery_completes_failed_chunk_and_retains_prior_work(prepared, tmp_pa
     stages = []
 
     def forward(request):
-        response = client.request(request.method, str(request.url), headers=dict(request.headers), content=request.read())
+        response = forward_to_api(client, request)
         if request.url.path.endswith('/heartbeat'):
             stages.append(client.get(f'/api/recordings/{rid}').json()['job']['stage'])
         return response
@@ -193,7 +194,7 @@ def test_no_progress_restarts_stalled_inference_and_preserves_completed_work(pre
     def forward(request):
         if heartbeat_fails and decoding.is_set() and request.url.path.endswith('/heartbeat'):
             return httpx.Response(503)
-        return client.request(request.method, str(request.url), headers=dict(request.headers), content=request.read())
+        return forward_to_api(client, request)
 
     # Arm the short deadline only when the target inference stall starts;
     # downloading the fixture must not race the decoder-specific assertion.

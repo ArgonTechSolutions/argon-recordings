@@ -13,6 +13,13 @@ from argon_recordings.api import Settings, create_app
 from argon_recordings.contracts import Segment
 from argon_recordings.worker import run_once
 
+def forward_to_api(client, request):
+    # Starlette's TestClient uses HTTPX2 when the MCP SDK is installed.
+    # The worker's HTTPX MockTransport needs an HTTPX response.
+    reply = client.request(request.method, str(request.url), headers=dict(request.headers), content=request.read())
+    return httpx.Response(reply.status_code, headers=reply.headers.raw, content=reply.content)
+
+
 AUTH = {'Authorization': 'Bearer synthetic-test-only'}
 
 
@@ -140,7 +147,7 @@ def test_urgent_precedes_normal_and_queue_survives_restart(client):
 def test_actual_pull_protocol_with_synthetic_inference(client, tmp_path):
     rid = upload(client, project(client))
     def forward(request):
-        return client.request(request.method, str(request.url), headers=dict(request.headers), content=request.read())
+        return forward_to_api(client, request)
     def fake_extract(source, output):
         audio = output / 'audio.wav'
         audio.write_bytes(wav())
@@ -167,7 +174,7 @@ def test_actual_pull_protocol_publishes_video_without_audio_or_transcript(client
     rid=recording['id']
     assert client.put(f'/api/recordings/{rid}/source',content=b'synthetic video').status_code==200
     def forward(request):
-        return client.request(request.method,str(request.url),headers=dict(request.headers),content=request.read())
+        return forward_to_api(client, request)
     def fake_extract(source,output):
         frame=output/'frame-0000.jpg'; frame.write_bytes(b'\xff\xd8\xff')
         return 2.5,None,[{'name':frame.name,'kind':'frame','time':0}],True,False

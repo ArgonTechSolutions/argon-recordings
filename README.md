@@ -19,13 +19,13 @@ A self-hosted workspace for finding the useful moments in recordings. Built by A
 - Light/dark appearance and responsive layouts using the supplied shadcn preset.
 - In **Review** or on upload, choose the final transcription independently of the preview. Local downloads Cohere Transcribe 2 Nano Q4 (about 300 MB on first use) and transcribes in a browser worker with WebGPU or a slower WebAssembly fallback. Keep the page open. The browser needs to support decoding the source audio. Saving still uploads the recording and transcript to the project for playback, indexing, visuals and reports. The server skips speech recognition for these transcripts. The Local models are fetched from Hugging Face, which receives model requests only. Self-hosted Turbo remains the default. Self-hosted and OpenAI support optional speaker labels. Local workers prepare the offline speaker models during installation. Automatic speaker counts remain experimental and labels can be edited in the transcript.
 - Timeline marks, source-derived screenshots/clips, reviewed visual suggestions, and synchronized evidence playback.
-- Invitation-only accounts, project permissions, OIDC/admin MFA, account-scoped MCP access and a cited-summary skill; explicit report review and portable evidence ZIPs.
+- Invitation-only accounts, project permissions, OIDC/admin MFA, [remote MCP access](docs/AGENT-ACCESS.md) with browser sign-in and a hosted summary skill, explicit report review and portable evidence ZIPs.
 - Generate summaries, action lists and custom or visual reports in the Reports tab. Edit an existing report alongside its original text, comment on specific items and review proposed additions before applying them. Reports retain their version history, transcript citations and linked media. [AI reports](docs/AI-REPORTS.md)
 - Record a Meet tab in the browser or connect a visible meeting participant that captures audio and imports it into a project. The Google Meet pilot supports direct links and accepted calendar invitations. [Meeting provider pilot](docs/MEETING-PROVIDERS.md)
 
 Start with the [speakers → video → agent summary workflow](docs/FUNCTIONAL-WORKFLOW.md). Model optimization is deferred while the functional workflow is prepared for owner use; local checks do not establish installed/private-recording acceptance.
 
-Project-wide glossary management, range retention/pruning, original expiry, re-upload restoration and remote MCP OAuth are later milestones. Originals are retained in this version; nothing automatically deletes them. There is no idle-aware scheduler or general job-cancel endpoint yet. Failed recordings can be retried from their retained source without re-uploading. See [the plan](docs/PLAN.md) and [validation status](docs/STATUS.md).
+Project-wide glossary management, range retention/pruning, original expiry and re-upload restoration are later milestones. Originals are retained in this version; nothing automatically deletes them. There is no idle-aware scheduler or general job-cancel endpoint yet. Failed recordings can be retried from their retained source without re-uploading. See [the plan](docs/PLAN.md) and [validation status](docs/STATUS.md).
 
 ## Easy installation
 
@@ -64,7 +64,7 @@ docker run --rm --name argon-recordings-local \
 
 Open http://localhost:8000. `/?preview=1` shows synthetic example content, with uploads disabled. Stop the container to end the preview; the named volume retains your data. No service is installed automatically. Build-time resources are separate from run-time limits.
 
-The current coordinator has loopback-host and same-origin checks but **no user authentication**. Bind/publish only to loopback and do not expose it on a LAN, Tailscale, or the public internet. Worker authentication is separate; its endpoints are disabled unless `RECORDINGS_WORKER_TOKEN` is supplied privately to the coordinator. There is no generated or committed credential. Team access needs the later authorization milestone.
+The default local preview has loopback-host and same-origin checks but **no user authentication**. Bind/publish only to loopback and do not expose it on a LAN, Tailscale, or the public internet. Worker authentication is separate; its endpoints are disabled unless `RECORDINGS_WORKER_TOKEN` is supplied privately to the coordinator. There is no generated or committed credential. Team access and remote MCP require account mode.
 
 ## Search and corrections
 
