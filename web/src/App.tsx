@@ -643,10 +643,13 @@ function App() {
               {!!recordings.data?.length && (page === "library" || preview) && (
                 <div className="library-toolbar">
                   <span className="project-counter">
-                    {recordings.data.length}{" "}
-                    {recordings.data.length === 1 ? "recording" : "recordings"}
+                    {recordings.data.length === 1
+                      ? t("1 recording")
+                      : t("{count} recordings", { count: recordings.data.length })}
                     {totalReady < recordings.data.length &&
-                      t(" · {totalReady} ready", { totalReady })}
+                      (totalReady === 1
+                        ? t(" · 1 ready")
+                        : t(" · {totalReady} ready", { totalReady }))}
                   </span>
                   <div className="search-box">
                     <Search size={16} />
