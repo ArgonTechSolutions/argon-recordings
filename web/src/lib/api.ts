@@ -48,6 +48,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
       typeof error?.detail?.code === "string" ? error.detail.code : undefined
     )
   }
+  if (response.status === 204) return undefined as T
   return response.json()
 }
 

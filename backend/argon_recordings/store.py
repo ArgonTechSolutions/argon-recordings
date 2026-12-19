@@ -79,6 +79,8 @@ CREATE TABLE IF NOT EXISTS api_transcription_runs(job_id TEXT PRIMARY KEY REFERE
             # An interrupted upload can be retried. Completed source files are never pruned here.
             if recover_uploads:
                 db.execute("UPDATE recordings SET status='awaiting_upload' WHERE status='uploading'")
+            from .recording_deletion import SCHEMA as deletion_schema
+            db.executescript(deletion_schema)
             from .evidence import SCHEMA as evidence_schema
             db.executescript(evidence_schema)
             from .diarization import SCHEMA as diarization_schema

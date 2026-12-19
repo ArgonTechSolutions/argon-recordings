@@ -10,7 +10,7 @@ from test_workflow import client
 from test_reports import draft, save, unpack
 from test_accounts import team, login, invited
 from argon_recordings.report_generation import Generation, GenerateReport, strict_schema
-from argon_recordings.report_reading import READER_MODEL, WRITER_MODEL
+from argon_recordings.report_reading import READER_MODEL, WRITER_MODEL, EVIDENCE_BYTES, encode, writer_evidence
 from argon_recordings.report_contract import Report
 
 
@@ -490,6 +490,77 @@ def test_scope_expansion_preserves_requested_fractional_video_bounds(client,tmp_
     assert request['start']==.03 and request['end']==1.037
 
 
+def test_writer_receives_corrections_and_unselected_passages(client,tmp_path,monkeypatch):
+    rid,body,_=draft(client,tmp_path)
+    correction='Corrección: se aprobaron 8 500 soles por trimestre.'
+    agreement='Lucía enviará el contrato el viernes.'
+    with client.app.state.store.db() as db:
+        db.execute('UPDATE segments SET text=text || ? WHERE recording_id=?',(' Contexto.'*300+correction,rid))
+        db.execute('UPDATE recordings SET duration=6 WHERE id=?',(rid,))
+        for i in range(1,6):
+            db.execute('INSERT INTO segments(id,recording_id,start,end,text,words) VALUES(?,?,?,?,?,?)',
+                       (f'part-{i}',rid,i,i+1,agreement if i==5 else 'Una propuesta.', '[]'))
+        body['report']['reference']=client.app.state.generation.source(db,rid,GenerateReport())[0].model_dump()
+    body['report']['scope']['end']=6
+    jid=queue(client,rid,kind='report',start=.3,end=5.7)
+    sent=transport(monkeypatch,client,body,images=False)
+    client.portal.call(client.app.state.generation.run,jid)
+    reader,writer=sent
+    context=json.loads(writer['input'][0]['content'])
+    assert context['scope']=={'start':0,'end':6}
+    assert context['evidence_complete'] and len(context['evidence'])==6
+    assert correction not in encode(context['transcript_notes'])
+    assert 'part-5' not in encode(context['transcript_notes'])
+    assert context['evidence'][0]['text'].endswith(correction)
+    assert context['evidence'][5]['text']==agreement
+    assert not writer['tools']
+
+
+def test_repeated_reader_note_does_not_crowd_out_a_different_request():
+    from argon_recordings.report_reading import ReadingNote, distinct_notes
+    repeated=[ReadingNote(text='Check access.',segment_ids=[f'p{i}']) for i in range(8)]
+    constraint=ReadingNote(text='Check access only during the first 15 minutes.',segment_ids=['p9'])
+    notes=distinct_notes([*repeated,constraint])
+    assert len(notes)==2 and notes[1]==constraint
+    assert notes[0].segment_ids==['p0','p1','p6','p7']
+
+
+def test_fragmented_review_preserves_every_turn_and_its_citation_without_paging(client,tmp_path,monkeypatch):
+    rid,body,_=draft(client,tmp_path)
+    with client.app.state.store.db() as db:
+        db.execute('UPDATE recordings SET duration=3600 WHERE id=?',(rid,))
+        for i in range(1,1079):
+            text='A discussion about several proposed changes.'
+            if i==710:
+                text='Import exactly four digits, including leading zeroes.'
+            db.execute('INSERT INTO segments(id,recording_id,start,end,text,words) VALUES(?,?,?,?,?,?)',
+                       (f'{i:032x}',rid,i*3+.01,i*3+1.57,text,'[]'))
+        ref,_,source=client.app.state.generation.source(db,rid,GenerateReport())
+    body['report']['reference']=ref.model_dump()
+    body['report']['scope']['end']=3600
+    jid=queue(client,rid,kind='actions')
+    sent=transport(monkeypatch,client,body,images=False)
+    client.portal.call(client.app.state.generation.run,jid)
+    writer,=[p for p in sent if p['model']==WRITER_MODEL]
+    context=json.loads(writer['input'][0]['content'])
+    assert context['evidence_complete'] and not writer['tools']
+    assert 'leading zeroes' not in encode(context['transcript_notes'])
+    assert [dict(zip(context['evidence_columns'],row)) for row in context['evidence']]==source
+    assert len(encode(context['evidence']).encode())<=128*1024
+
+
+def test_writer_samples_literal_excerpts_from_long_passage_including_late_correction():
+    text='Revisión del proyecto. '*4500+'Corrijo: el presupuesto es de 8 500 soles.'+' Revisión del proyecto.'*4500+' Se suspende la entrega.'
+    passages=[{'id':'long','text':text,'start':0,'end':3600}]
+    evidence,complete=writer_evidence(passages,[],{'focus':'presupuesto'})
+    assert not complete and len(encode(evidence).encode())<=EVIDENCE_BYTES
+    assert '8 500 soles' in encode(evidence)
+    assert evidence[-1]['text'].endswith('Se suspende la entrega.')
+    for item in evidence:
+        assert item['offset']==0 and item['truncated']
+        assert item['text']==text[item['char_start']:item['char_start']+900]
+
+
 def test_hour_long_reading_is_batched_cached_and_never_pages_with_the_writer(client,tmp_path,monkeypatch):
     from argon_recordings.report_reading import price
     rid,body,_=draft(client,tmp_path)
@@ -508,7 +579,14 @@ def test_hour_long_reading_is_batched_cached_and_never_pages_with_the_writer(cli
     readers=[p for p in sent if p['model']==READER_MODEL]
     writers=[p for p in sent if p['model']==WRITER_MODEL]
     observed=[s['start'] for p in readers for s in json.loads(p['input'][0]['content']).get('passages',[])]
-    assert len(readers)>12 and len(writers)==1 and writers[0]['tools']==[]
+    assert len(readers)>12 and len(writers)==1
+    assert [tool['name'] for tool in writers[0]['tools']]==['read_transcript']
+    context=json.loads(writers[0]['input'][0]['content'])
+    assert not context['evidence_complete']
+    assert all(note['offsets']==[0 if not sid.startswith('source-') else int(sid[7:]) for sid in note['segment_ids']]
+               for note in context['transcript_notes'])
+    assert len(encode(context['evidence']).encode())<=EVIDENCE_BYTES
+    assert {s['offset']//100 for s in context['evidence']}==set(range(12))
     assert len(observed)==1200 and len(set(observed))==1200
     assert all(len(json.dumps(p['input']).encode())<35000 for p in readers)
     state=client.get(f'/api/recordings/{rid}/report-generation').json()
