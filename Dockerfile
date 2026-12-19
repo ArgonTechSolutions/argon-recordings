@@ -11,6 +11,7 @@ WORKDIR /app
 COPY backend/requirements.txt backend/requirements-embeddings.txt ./
 RUN pip install --no-cache-dir -r requirements.txt -r requirements-embeddings.txt && pip check
 COPY backend/argon_recordings ./argon_recordings
+COPY scripts/agent-integration/plugin/skills/recording-summary/SKILL.md scripts/agent-integration/plugin/skills/recording-summary/references/output-contract.md ./mcp-skill/
 COPY --from=web /web/dist ./static
 RUN mkdir -p /data && chown 10001:10001 /data
 USER 10001:10001

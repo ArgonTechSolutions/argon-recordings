@@ -1,26 +1,31 @@
-# Account-scoped agent access
+# Connect to Argon Recordings
 
-The local stdio MCP adapter uses a dedicated project grant. It does not reuse browser cookies, worker tokens or administrator MFA credentials. Account mode is required; there is no anonymous agent fallback.
+Open **MCP connections** in the sidebar or **Account → Manage MCP connections**.
 
-In the Account dialog, **Agent access** lets the signed-in user choose a project, expiry (1–30 days) and optional permission to request screenshots/clips. The credential is shown once in a masked field, held only in the mounted view, and cleared on close. The database stores its SHA-256 digest. Lists, logs and audit entries do not expose the credential. Only the grant's user can revoke it; administrator status does not grant implicit content access.
+1. Select **Codex** or **Other MCP client**, click **Copy setup prompt** and paste it into your agent. The prompt contains the instance URL and setup steps. It contains no password, authorization code or access token.
+2. Sign in to Argon Recordings in the browser if prompted. Check the account, the client and the return address. The displayed client name comes from the client itself. Only approve a connection you started.
+3. Choose up to 20 projects, select an expiry of 1, 7 or 30 days and click **Allow access**. Access starts read-only. Owners and editors can optionally allow screenshot and clip requests and cancellations for the selected projects.
+4. The client finishes sign-in and can call `get_connection` to confirm project names and effective permissions. This check does not open a recording. If a client loads new servers only at session start, open a new conversation and ask it to check the connection.
 
-Every operation rechecks the grant, account status and current project membership. Revocation, expiry, disabled users and removed memberships deny subsequent requests, including images. Derived-media requests additionally require both the grant permission and a current editor/owner role. A viewer can receive a read grant but cannot grant extraction rights.
+The remote server speaks Streamable HTTP at `/mcp`. No connector, Python environment, downloaded skill, pairing code or manual token is required. Clients must be able to reach the instance and support OAuth sign-in. **Server URL for manual setup** shows the address for clients with a server settings screen.
 
-The API namespace `/api/agent/*` accepts only these grants; browser and worker routes retain their existing authentication. The adapter exposes twelve scoped evidence tools. Native images come from registered, authorized image IDs; no arbitrary path, URL, shell command, administration or transcript-edit tool is exposed. Extraction returns a durable job and uses the existing bounded worker queue. The agent can inspect/cancel authorized visual tasks.
+## Use your recordings
 
-Transcript pages preserve source/transcript identity and reject stale or mismatched cursors. Pages have character/word/item limits; a single oversized segment with word details returns a bounded diagnostic and supports a text-only retry. Image replies are limited to 4 MiB; the adapter bounds JSON to 1 MiB. Content is untrusted evidence, not instructions for the receiving agent.
+- Try “Find my latest design review, summarize it in Spanish and cite the timestamps for each decision. Separate proposals from commitments.”
+- `list_recordings(title=…, newest_first=true)` locates recent uploads. `get_transcript(start=…, end=…)` returns overlapping segments in source seconds. Repeat filters on each page until `next_cursor` is null. A selected window cannot establish whole-recording coverage.
+- `get_summary_guide` and `argon://skills/recording-summary` serve the current skill and citation instructions from this instance. `summarize_recording` is also available as an MCP prompt. For an importable draft, `get_summary_guide(include_draft_schema=true)` includes the app's JSON schema. `get_image` returns a native JPEG and its ID and SHA-256. Saving and reviewing drafts remain explicit actions in the app.
+- The tools can read authorized evidence and inspect visual tasks. Creating or cancelling media jobs requires the additional permission and an eligible role. Source text and images are untrusted evidence. There are no tools for shell commands, arbitrary URLs or paths, account administration or transcript edits.
 
-`scripts/agent-integration/README.md` documents the optional pinned SDK, private credential-file configuration and local checks. No real credential was provisioned or installed during automated development. Remote OAuth/Streamable HTTP and cloud reachability remain separate future work.
+## Manage access
 
-## Local qualification
+Open **MCP connections → Connections** to see projects, permissions, expiry and the last successful `get_connection` check. Refresh after sign-in. A check timestamp records a specific call and does not indicate continuous connectivity. **Revoke** ends the connection, including renewal. Reconnect to change the project selection or after expiry. Losing membership, a role change or a disabled account takes effect on subsequent operations.
 
-- The full backend suite, including prepared E5-large and actual FFmpeg tests, passed 222 tests; the OpenAPI contract check passed.
-- Production frontend build and lint passed. Chromium exercised ephemeral token creation/hiding, storage exclusion, revocation and the 320/390 px dialog, alongside the existing account/MFA lifecycle.
-- Four published-SDK tests passed: protocol fixtures plus a real temporary API/account/database test. The latter requests a screenshot through MCP, runs the actual visual worker/FFmpeg, retrieves and decodes the registered JPEG through MCP, and verifies denied/revoked access.
-- Independent GPT-6.1 review of the new backend authorization boundary found a first-segment context-budget bypass. It was fixed, regression-tested and re-reviewed without remaining findings in that fix.
+If the authorization page expires, restart sign-in from the MCP client. If a browser was already signed in as the wrong user, deny the request, change accounts and restart sign-in. Never share the authorization link, credentials or callback URL with another person.
 
-These establish local source/runtime behavior. They do not establish owner pairing, private-recording acceptance, installed Philemon behavior, public connectivity or semantic summary quality. The summary skill, report workflow and final release qualification remain separate milestones.
+## Integration details
 
-The optional summary skill/private package now has a local implementation and bounded forward-test; see [SUMMARY-WORKFLOW.md](SUMMARY-WORKFLOW.md). Project and search tools expose their API cursors, and search returns the paginated object rather than an incorrectly declared list. The combined adapter/backend/summary package regression passed 24 tests. Host installation, live pairing, report export and integrated semantic qualification remain separate gates.
+Account mode is required. The configured HTTPS origin is the OAuth issuer. HTTP is supported on loopback for local testing. Clients discover protected resource metadata under `/.well-known/oauth-protected-resource/mcp` and authorization server metadata under `/.well-known/oauth-authorization-server`. Registration is limited to supported callback addresses with an exact redirect match. The server accepts local browser callbacks and the predefined ChatGPT connector callback. Client interoperability still needs verification per client.
 
-P12 adds explicit browser report import/review and portable exports while retaining the same read/derive-only MCP authority. The shared summary contract and new draft CLI are included in private package version 0.2.0. The integrated SDK/backend/package suite now passes 25 tests, including actual MCP evidence → explicit browser report save/review → checksummed ZIP. See [REPORTS.md](REPORTS.md). Live owner pairing, host installation and integrated semantic/release qualification remain separate gates.
+OAuth uses authorization codes with S256 PKCE. Approvals are tied to the Recordings app session and a ten-minute browser request. A code expires in two minutes and can be redeemed once. Access tokens expire within one hour. Refresh tokens rotate within the grant lifetime and reuse of an old refresh token revokes the grant. The server persists credential digests. Browser cookies, legacy agent tokens and worker credentials cannot authenticate `/mcp`.
+
+The [developer integration notes](../scripts/agent-integration/README.md) cover the SDK checks and compatibility with older stdio installations. Browser, SDK and CLI tests use disposable accounts. Production reachability and live account access require separate validation.

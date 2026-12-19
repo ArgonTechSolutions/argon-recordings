@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import dns from 'node:dns'
+import { createHash, randomBytes } from 'node:crypto'
 dns.setDefaultResultOrder('ipv4first')
 import fs from 'node:fs'
 import path from 'node:path'
@@ -151,37 +152,130 @@ try {
   // All credentials below belong to this disposable synthetic account only.
   await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click()
   await page.getByRole('button',{name:'Account',exact:true}).click()
-  const access=page.locator('.agent-access')
-  await access.locator('summary').first().click()
-  await access.getByText('Connection setup',{exact:true}).click()
-  assert.equal(await access.getByLabel('MCP API origin',{exact:true}).inputValue(),base)
-  await access.getByLabel('Agent name',{exact:true}).fill('Synthetic summary agent')
-  await access.getByRole('combobox',{name:'Agent project',exact:true}).click()
-  await page.getByRole('option',{name:'Private team project',exact:true}).click()
-  await access.getByRole('button',{name:'Create access',exact:true}).click()
-  const tokenField=access.getByLabel('New agent token',{exact:true})
-  await tokenField.waitFor()
-  const syntheticToken=await tokenField.inputValue()
-  assert.ok(syntheticToken.startsWith('rec_agent_'))
-  assert.equal(await tokenField.getAttribute('type'),'password')
-  const agentHeaders={Authorization:'Bearer '+syntheticToken}
-  assert.equal((await guest.request.get(base+'/api/agent/projects',{headers:agentHeaders})).status(),200)
-  const stored=await page.evaluate(()=>({local:{...localStorage},session:{...sessionStorage}}))
-  assert.ok(!JSON.stringify(stored).includes(syntheticToken))
-  await access.locator('summary').first().click()
-  await tokenField.waitFor({state:'detached'})
-  await access.locator('summary').first().click()
-  assert.equal(await access.getByLabel('New agent token',{exact:true}).count(),0)
-  for(const width of [390,320]) {
-    await page.setViewportSize({width,height:844})
-    await page.waitForTimeout(120)
-    const layout=await page.locator('.account-dialog').evaluate(el=>({left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right,top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom,scroll:el.scrollWidth,client:el.clientWidth}))
+  await page.getByRole('button',{name:'Manage MCP connections',exact:true}).click()
+  const access=page.getByRole('dialog',{name:'MCP connections',exact:true})
+  await access.getByText('owner@example.com',{exact:true}).waitFor()
+  const checkDialog=async (width,stage,view=page)=>{
+    await view.setViewportSize({width,height:844})
+    await view.waitForTimeout(200)
+    const layout=await view.locator('.agent-access').evaluate(el=>{
+      const box=el.getBoundingClientRect()
+      const body=el.querySelector('.agent-body')
+      return {left:box.left,right:box.right,top:box.top,bottom:box.bottom,scroll:body.scrollWidth,client:body.clientWidth}
+    })
     assert.ok(layout.left>=15&&layout.right<=width-15&&layout.top>=15&&layout.bottom<=829&&layout.scroll<=layout.client+1,JSON.stringify(layout))
+    assert.ok(Math.abs(width-layout.right-layout.left)<2)
+    await view.screenshot({path:path.join(evidence,`mcp-${stage}-${width}.png`)})
   }
+  await owner.grantPermissions(['clipboard-read','clipboard-write'],{origin:base})
+  const prompt=await access.getByLabel('Setup prompt').inputValue()
+  const add=`codex mcp add argon-recordings --url ${base}/mcp`
+  assert.ok(prompt.includes(add)&&!/(python|download|connect\.py|rec_agent_|rec_mcp_)/i.test(prompt))
+  await access.getByRole('button',{name:'Copy setup prompt'}).click()
+  await access.getByText('Copied',{exact:true}).waitFor()
+  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),prompt)
+  await access.getByRole('combobox',{name:'MCP client'}).click()
+  await page.getByRole('option',{name:'Other MCP client'}).click()
+  assert.ok((await access.getByLabel('Setup prompt').inputValue()).includes('Streamable HTTP'))
+  await access.getByRole('combobox',{name:'MCP client'}).click()
+  await page.getByRole('option',{name:'Codex',exact:true}).click()
+  for(const width of [1440,390,320]) await checkDialog(width,'setup')
+  await page.setViewportSize({width:1440,height:1000})
+
+  // Optional real client, strictly isolated from the user's Codex profile.
+  if(process.env.RECORDINGS_TEST_CODEX==='1'){
+    const home=fs.mkdtempSync('/tmp/recordings-codex-')
+    fs.mkdirSync(path.join(home,'.codex'),{mode:0o700})
+    const proc=spawn('codex',add.split(' ').slice(1),{cwd:home,env:{
+      PATH:process.env.PATH,HOME:home,CODEX_HOME:path.join(home,'.codex'),BROWSER:'/bin/false',
+    },stdio:['ignore','pipe','pipe']})
+    const done=new Promise(resolve=>proc.once('exit',resolve))
+    let cliOutput=''
+    for(const stream of [proc.stdout,proc.stderr])stream.on('data',chunk=>{cliOutput+=chunk})
+    try {
+      for(let i=0;i<200&&proc.exitCode===null&&!cliOutput.includes('/oauth/authorize?');i++)await new Promise(r=>setTimeout(r,100))
+      const url=cliOutput.split(/\s+/).find(part=>part.startsWith(base+'/oauth/authorize?'))
+      assert.ok(url,`Codex did not initiate remote sign-in (exit ${proc.exitCode})`)
+      const auth=await browser.newPage({viewport:{width:390,height:844}})
+      auth.on('pageerror',error=>errors.push(error.message))
+      await auth.goto(url)
+      await signIn(auth,'owner@example.com')
+      await auth.getByText('Codex',{exact:true}).waitFor()
+      const allow=auth.getByRole('button',{name:'Allow access',exact:true})
+      await allow.waitFor()
+      const projectBox=auth.getByRole('checkbox',{name:/Private team project/})
+      await projectBox.check()
+      await allow.click()
+      const callback=new URL(new URL(url).searchParams.get('redirect_uri'))
+      await auth.waitForURL(url=>url.origin===callback.origin&&url.pathname===callback.pathname)
+      assert.equal(await Promise.race([done,new Promise(resolve=>setTimeout(()=>resolve('timeout'),15000))]),0,'Codex could not complete the OAuth callback')
+      await auth.close()
+      await access.getByRole('button',{name:'Connections',exact:true}).click()
+      await access.getByText('Codex',{exact:true}).waitFor()
+      await access.getByRole('button',{name:'Revoke',exact:true}).click()
+      await access.getByRole('button',{name:'Confirm revoke',exact:true}).click()
+      await access.getByText('Active connections (0)',{exact:true}).waitFor()
+      console.log('Disposable Codex CLI completed discovery, browser sign-in, consent and token exchange')
+    } finally {
+      if(proc.exitCode===null)proc.kill('SIGTERM')
+      await done
+      fs.rmSync(home,{recursive:true,force:true})
+    }
+  }
+  // Independently exercise a public client and observe a real tool result.
+  const callback='http://127.0.0.1:41999/callback/test'
+  const verifier=randomBytes(48).toString('base64url')
+  const reg=await(await owner.request.post(base+'/oauth/register',{data:{
+    client_name:'Work laptop',redirect_uris:[callback],token_endpoint_auth_method:'none'
+  }})).json()
+  const client={client_id:reg.client_id,redirect_uri:callback,resource:base+'/mcp'}
+  const query=new URLSearchParams({...client,state:'browser-check',response_type:'code',scope:'recordings',
+    code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')})
+  const authorize=base+'/oauth/authorize?'+query
+  const consent=await owner.newPage()
+  consent.on('pageerror',error=>errors.push(error.message))
+  await consent.route(callback+'**',route=>route.fulfill({body:'Connected'}))
+  await consent.goto(authorize)
+  await consent.getByText('Work laptop',{exact:true}).waitFor()
+  await consent.getByText(callback,{exact:true}).waitFor()
+  await consent.getByRole('checkbox',{name:/Private team project/}).check()
+  assert.ok(!await consent.getByRole('checkbox',{name:/Allow screenshot/}).isChecked())
+  for(const width of [320,390,1440]) await checkDialog(width,'approve',consent)
+  await consent.getByRole('button',{name:'Allow access',exact:true}).click()
+  await consent.waitForURL(callback+'**')
+  const redirected=new URL(consent.url())
+  assert.equal(redirected.searchParams.get('state'),'browser-check')
+  const response=await owner.request.post(base+'/oauth/token',{form:{...client,
+    grant_type:'authorization_code',code:redirected.searchParams.get('code'),code_verifier:verifier}})
+  assert.equal(response.status(),200)
+  const credentials=await response.json()
+  await consent.close()
+  const call=()=>owner.request.post(base+'/mcp',{headers:{
+    'Authorization':'Bearer '+credentials.access_token,'Accept':'application/json, text/event-stream',
+    'MCP-Protocol-Version':'2025-11-25'},data:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'get_connection',arguments:{}}}})
+  const connection=await(await call()).json()
+  assert.equal(connection.result.structuredContent.projects[0].id,project.id)
+  await page.bringToFront()
+  await access.getByRole('button',{name:'Connections',exact:true}).click()
+  await access.getByText(/Last check /).waitFor()
+  for(const width of [1440,320,390]) await checkDialog(width,'connections')
   await access.getByRole('button',{name:'Revoke',exact:true}).click()
-  await access.getByText('Synthetic summary agent · Revoked',{exact:true}).waitFor()
-  assert.equal((await guest.request.get(base+'/api/agent/projects',{headers:agentHeaders})).status(),401)
-  await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click()
+  await access.getByRole('button',{name:'Confirm revoke',exact:true}).click()
+  await access.getByText('Active connections (0)',{exact:true}).waitFor()
+  assert.equal((await call()).status(),401)
+  const stored=await page.evaluate(()=>({local:{...localStorage},session:{...sessionStorage}}))
+  assert.ok(!JSON.stringify(stored).includes(credentials.access_token))
+  await access.getByRole('button',{name:'Close',exact:true}).click()
+  const viewerConsent=await guest.newPage()
+  await viewerConsent.route(callback+'**',route=>route.fulfill({body:'Denied'}))
+  await viewerConsent.goto(authorize)
+  await viewerConsent.getByRole('checkbox',{name:/Private team project/}).check()
+  assert.ok(await viewerConsent.getByRole('checkbox',{name:/Allow screenshot/}).isDisabled())
+  await viewerConsent.getByRole('button',{name:'Deny',exact:true}).click()
+  await viewerConsent.waitForURL(callback+'**')
+  assert.equal(new URL(viewerConsent.url()).searchParams.get('error'),'access_denied')
+  await viewerConsent.close()
+  assert.deepEqual(await(await guest.request.get(base+'/api/auth/agent-grants')).json(),[])
   await page.setViewportSize({width:1440,height:1000})
   const admin=(await(await owner.request.get(base+'/api/auth/session?audience=admin')).json())
   const adminHeaders={'X-CSRF-Token':admin.csrf,'X-Session-Audience':'admin'}
@@ -197,7 +291,7 @@ try {
   await page.getByRole('button',{name:'Sign out',exact:true}).click()
   await page.getByLabel('Email',{exact:true}).waitFor()
   assert.deepEqual(errors,[])
-  console.log(JSON.stringify({checks:['password-only admin blocked','terminal-authorized passkey enrollment','mobile recovery-code acknowledgment','real Chromium WebAuthn verification','one-time recovery sign-in','separate app/admin login','one-time invitation acceptance','private project isolation','owner membership UI','ephemeral agent token, project grant, revocation and mobile dialog','mobile viewer permissions','SSE suspension clears cached project data without reload','registration policy controls','admin logout'],console_errors:errors},null,2))
+  console.log(JSON.stringify({checks:['password-only admin blocked','terminal-authorized passkey enrollment','mobile recovery-code acknowledgment','real Chromium WebAuthn verification','one-time recovery sign-in','separate app/admin login','one-time invitation acceptance','private project isolation','owner membership UI','remote MCP prompt clipboard, OAuth approval, tool call, viewer limits, denial, revocation and centered 320/390/1440 views','mobile viewer permissions','SSE suspension clears cached project data without reload','registration policy controls','admin logout'],console_errors:errors},null,2))
 } finally {
   if(browser)await browser.close()
   server.kill('SIGTERM')

@@ -120,6 +120,7 @@ async def _published_sdk_stdio_calls_annotations_pagination_and_image(api_server
         tools = await client.list_tools()
         by_name = {tool.name: tool for tool in tools.tools}
         assert set(by_name) == {
+            "get_connection", "get_summary_guide",
             "list_projects", "list_recordings", "search_recordings", "get_recording",
             "get_transcript", "get_speakers", "list_marks", "list_visual_evidence",
             "get_image", "request_visual_evidence", "get_job", "cancel_visual_job",

@@ -121,7 +121,7 @@ def test_built_package_runs_real_stdio_and_contains_only_declared_files(tmp_path
     subprocess.run([sys.executable, str(ROOT / "build_plugin.py"), str(archive)], check=True, timeout=15)
     package = tmp_path / "unpacked"
     with zipfile.ZipFile(archive) as content:
-        assert set(content.namelist()) == {"plugin.json", "mcp.json", "server.py", "requirements.txt",
+        assert set(content.namelist()) == {"plugin.json", "mcp.json", "server.py", "mcp_tools.py", "requirements.txt",
             "skills/recording-summary/SKILL.md", "skills/recording-summary/agents/openai.yaml",
             "skills/recording-summary/references/output-contract.md", "skills/recording-summary/scripts/summary_contract.py",
             "skills/recording-summary/scripts/report_contract.py"}
@@ -136,7 +136,7 @@ def test_built_package_runs_real_stdio_and_contains_only_declared_files(tmp_path
         args = [arg.replace("${PLUGIN_ROOT}", str(package)) for arg in config["args"]]
         async with Client(StdioServerParameters(command=sys.executable, args=args,
                 cwd=config["cwd"].replace("${PLUGIN_ROOT}", str(package)), env=_client_env(api_server))) as client:
-            assert len((await client.list_tools()).tools) == 12
+            assert len((await client.list_tools()).tools) == 14
             assert not (await client.call_tool("list_projects", {})).is_error
     asyncio.run(run())
     schemas = subprocess.run([sys.executable, str(package / "skills/recording-summary/scripts/summary_contract.py"),

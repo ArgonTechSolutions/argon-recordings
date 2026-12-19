@@ -89,7 +89,8 @@ def create_app(settings=None):
         if hasattr(app.state, 'resume_openai_transcriptions'):
             app.state.resume_openai_transcriptions()
         try:
-            yield
+            async with remote_mcp.lifespan():
+                yield
         finally:
             await app.state.close_realtime()
             await app.state.meeting_captures.close()
@@ -149,15 +150,23 @@ def create_app(settings=None):
             allowed_origins.add(manager.public_url)
         if origin and origin not in allowed_origins:
             return JSONResponse({'detail': 'Cross-origin access denied'}, status_code=403)
-        if request.headers.get('sec-fetch-site') == 'cross-site' and not callback:
+        oauth_navigation = (request.method=='GET' and request.headers.get('sec-fetch-mode')=='navigate'
+                            and (request.scope['path']=='/oauth/authorize' or
+                                 (request.scope['path']=='/' and 'mcp' in request.query_params)))
+        if request.headers.get('sec-fetch-site') == 'cross-site' and not (callback or oauth_navigation):
             return JSONResponse({'detail': 'Cross-site access denied'}, status_code=403)
         public = {'/api/health', '/api/auth/session', '/api/auth/login', '/api/auth/accept-invitation',
                   '/api/auth/reset-password', '/api/auth/oidc/start', '/api/auth/oidc/callback'}
         path = request.scope['path']
         if path.startswith('/api/agent/'):
             try:
-                from .agent_grants import authenticate
-                await asyncio.to_thread(authenticate, manager, request)
+                from .agent_grants import Principal, authenticate
+                principal=request.scope.get('mcp_principal')
+                if isinstance(principal,Principal):
+                    request.state.agent=principal
+                    request.state.account={'id':principal.user_id}
+                else:
+                    await asyncio.to_thread(authenticate, manager, request)
             except HTTPException as exc:
                 return JSONResponse({'detail': exc.detail}, status_code=exc.status_code,
                                     headers={'Cache-Control':'no-store'})
@@ -179,7 +188,11 @@ def create_app(settings=None):
             try:
                 with app.state.store.db() as db:record(db,getattr(request.state,'worker_id',None) or 'legacy','errors','error','task-failed','Worker reported a task failure. Inspect the worker host log for details.')
             except Exception:pass
-        if manager.enabled and path.startswith('/api/'):
+        if path=='/' and 'mcp' in request.query_params:
+            response.headers['X-Frame-Options']='DENY'
+            response.headers['Referrer-Policy']='no-referrer'
+            response.headers['Cache-Control']='no-store'
+        if manager.enabled and (path.startswith('/api/') or path=='/mcp' or path.startswith('/oauth/')):
             response.headers['Cache-Control'] = 'no-store'
             response.headers['X-Content-Type-Options'] = 'nosniff'
         return response
@@ -623,6 +636,9 @@ def create_app(settings=None):
     install_agent_grants(app, lambda: app.state.accounts)
     from .agent_api import install as install_agent_api
     install_agent_api(app, lambda: app.state.accounts, view, bounded_agent_search, speaker_readers, visual_actions)
+
+    from .mcp_http import install as install_remote_mcp
+    remote_mcp = install_remote_mcp(app)
 
     static = os.environ.get('RECORDINGS_STATIC')
     if static:

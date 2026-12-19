@@ -1,5 +1,6 @@
 import time
 import httpx
+from test_workflow import forward_to_api
 import pytest
 from argon_recordings.api import Settings, create_app
 from argon_recordings.contracts import Segment
@@ -84,7 +85,7 @@ def test_actual_retry_protocol_with_hint_and_crop(c, tmp_path):
         db.execute('UPDATE segments SET start=.5 WHERE id=?', (sid,))
     queue(c, rid, sid)
     def forward(request):
-        return c.request(request.method, str(request.url), headers=dict(request.headers), content=request.read())
+        return forward_to_api(c, request)
     class Synthetic:
         def transcribe(self, audio, language, advance, hint=None):
             import wave

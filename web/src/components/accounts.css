@@ -25,10 +25,63 @@
 .account-dialog { max-height: calc(100dvh - 32px); overflow-y: auto; grid-template-columns: minmax(0, 1fr); }
 .account-dialog > *, .account-dialog .account-form, .account-dialog label { min-width: 0; }
 .account-dialog button { white-space: normal; }
-.agent-access summary { cursor: pointer; }
-.agent-access ul { list-style: none; padding: 0; display: grid; gap: 8px; }
-.agent-access li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.agent-access li span { overflow-wrap: anywhere; min-width: 0; }
+.agent-access.account-dialog {
+  width: min(580px, calc(100vw - 32px));
+  max-width: none;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  overflow: hidden;
+  gap: 16px;
+  padding: 24px 0 0;
+  overflow-wrap: anywhere;
+}
+.agent-access [data-slot="dialog-header"] { padding: 0 60px 0 24px; text-align: left; }
+.agent-access [data-slot="dialog-description"] { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.agent-access [data-slot="dialog-description"] svg { flex: none; }
+.agent-access nav { display: flex; padding-inline: 24px; gap: 24px; border-bottom: 1px solid var(--border); }
+.agent-access nav button { padding: 6px 0 10px; font-weight: 500; border-bottom: 2px solid transparent; color: var(--muted-foreground); }
+.agent-access nav button[aria-current], .agent-access nav button:hover { color: var(--foreground); border-color: currentColor; }
+.agent-access button, .agent-access a { cursor: pointer; font-size: 13px; letter-spacing: normal; text-transform: none; }
+.agent-access button:disabled { cursor: default; }
+.agent-body { overflow-y: auto; overscroll-behavior: contain; padding: 2px 24px 24px; }
+.agent-stack, .agent-grant, .agent-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.agent-stack > .agent-stack + .agent-stack { padding-top: 18px; margin-top: 6px; border-top: 1px solid var(--border); }
+.agent-access h3, .agent-access legend { font-size: 15px; font-weight: 600; }
+.agent-body p, .agent-grant span, .agent-access small { color: var(--muted-foreground); font-size: 13px; line-height: 1.55; }
+.agent-body [role="alert"] { color: var(--destructive); }
+.agent-row, .agent-next { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; justify-content: space-between; }
+.agent-next { border-top: 1px solid var(--border); padding-top: 16px; margin-top: 6px; }
+.agent-next p { flex: 1 1 215px; }
+.agent-next label { display: flex; gap: 10px; align-items: center; }
+.agent-access .agent-link { text-underline-offset: 3px; text-decoration: underline; }
+.agent-copy textarea { width: 100%; min-width: 0; border: 1px solid var(--border); background: var(--muted); font-size: 13px; line-height: 1.5; resize: vertical; padding: 12px; min-height: 90px; }
+.agent-copy button { justify-self: start; }
+.agent-projects { max-height: 170px; overflow-y: auto; border: 1px solid var(--border); margin-top: 8px; }
+.agent-projects label, .agent-check { display: flex; gap: 10px; align-items: center; cursor: pointer; padding: 10px; font-size: 13px; }
+.agent-projects label:hover, .agent-projects label:has(:checked), .agent-check { background: var(--muted); }
+.agent-projects small { margin-left: auto; }
+.agent-access input[type="checkbox"] { width: 16px; height: 16px; flex: none; accent-color: var(--primary); }
+.agent-grant { gap: 6px; border: 1px solid var(--border); padding: 14px; }
+.agent-hosted { display: flex; gap: 12px; padding: 14px; background: var(--muted); }
+.agent-hosted svg { flex: none; color: var(--primary); }
+.agent-hosted p, .agent-client p { margin: 4px 0; }
+.agent-consent { min-height: 100dvh; display: grid; place-items: center; padding: 16px; background: var(--muted); }
+.agent-consent .agent-access { display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--popover); border: 1px solid var(--border); box-shadow: 0 6px 28px #0001; font-size: 14px; }
+.agent-consent header { padding: 0 24px 16px; border-bottom: 1px solid var(--border); }
+.agent-consent header h1 { font-size: 19px; font-weight: 600; }
+.agent-consent header p { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--muted-foreground); }
+.agent-client code { display: block; background: var(--muted); padding: 8px; font-size: 12px; overflow-wrap: anywhere; }
+.agent-access .agent-copy textarea { min-height: 140px; }
+.agent-next button { padding-inline: 14px; }
+.agent-access summary { cursor: pointer; font-weight: 500; padding-block: 8px; }
+@media (max-width: 480px) {
+  .agent-access.account-dialog { padding-top: 20px; gap: 12px; }
+  .agent-access [data-slot="dialog-header"] { padding-left: 16px; }
+  .agent-access nav { gap: 12px; padding-inline: 16px; justify-content: space-between; }
+  .agent-body { padding: 2px 16px 16px; }
+  .agent-next > .agent-row, .agent-copy button { width: 100%; }
+  .agent-consent header { padding-inline: 16px; }
+  .agent-access [data-slot="dialog-title"] { font-size: 16px; }
+}
 
 .admin-ai-form { display: grid; gap: 16px; min-width: 0; }
 .admin-ai-limits { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }

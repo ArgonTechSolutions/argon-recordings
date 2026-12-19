@@ -10,7 +10,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { request, preview } from "@/lib/api"
 import { setSessionTransport, type AccountSession } from "@/lib/account-session"
-import { UserRound, LogOut, Shield, Menu, Layers3 } from "lucide-react"
+import { UserRound, LogOut, Shield, Menu, Layers3, Plug } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -25,7 +25,7 @@ import { AdminAI } from "./admin-ai"
 import { AdminBudgets, MonthlyUsage } from "./usage-budgets"
 import { AdminSystem } from "./admin-system"
 import { AdminLogs } from "./admin-logs"
-import { AgentAccess } from "./agent-access"
+import { AgentAccess, AgentConsent } from "./agent-access"
 import "./accounts.css"
 
 const Session = createContext<AccountSession | null>(null)
@@ -82,6 +82,8 @@ export function AuthGate({
     return () =>
       window.removeEventListener("recordings-access-changed", changed)
   }, [cache, refetchSession])
+  const pendingMcp = new URLSearchParams(location.search).get("mcp")
+  const mcpFlow = audience === "app" && pendingMcp && /^[a-f0-9]{32}$/.test(pendingMcp) ? pendingMcp : null
   const fragment = new URLSearchParams(location.hash.slice(1))
   const invitation = fragment.get("invite")
   const reset = fragment.get("reset")
@@ -119,7 +121,7 @@ export function AuthGate({
   if (value.user && !invitation && !reset)
     return (
       <Session.Provider key={`${userId}:${accessGeneration}`} value={value}>
-        {children}
+        {mcpFlow ? <AgentConsent flow={mcpFlow} account={value.user} /> : children}
       </Session.Provider>
     )
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -152,7 +154,7 @@ export function AuthGate({
             audience,
           }),
         })
-      history.replaceState(null, "", location.pathname)
+      if (!mcpFlow) history.replaceState(null, "", location.pathname)
       cache.removeQueries({
         predicate: (query) => query.queryKey[0] !== "account-session",
       })
@@ -171,6 +173,7 @@ export function AuthGate({
         method: "POST",
         body: JSON.stringify({ audience, invitation }),
       })
+      if (mcpFlow) sessionStorage.setItem("recordings-mcp-return", mcpFlow)
       location.assign(response.url)
     } catch (error) {
       setError(message(error))
@@ -189,6 +192,7 @@ export function AuthGate({
                 ? "Instance administration"
                 : "Sign in"}
         </h1>
+        {mcpFlow && <p>Sign in to review access for an MCP client. Only continue if you started this connection.</p>}
         {invitation && (
           <label>
             Name
@@ -249,6 +253,7 @@ export function AccountControls() {
   const session = useContext(Session)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState("")
+  const [mcpOpen, setMcpOpen] = useState(false)
   const [adminAccessError, setAdminAccessError] = useState("")
   const [checkingAdminAccess, setCheckingAdminAccess] = useState(false)
   if (!session?.user) return null
@@ -289,6 +294,12 @@ export function AccountControls() {
       <Button variant="ghost" onClick={() => setOpen(true)}>
         <UserRound size={16} /> Account
       </Button>
+      <Button variant="ghost" onClick={() => setMcpOpen(true)}>
+        <Plug size={16} /> MCP connections
+      </Button>
+      {mcpOpen && (
+        <AgentAccess key={session.user.id} account={session.user} onClose={() => setMcpOpen(false)} />
+      )}
       {!!session.user.admin && (
         <a
           href="/admin/"
@@ -376,7 +387,12 @@ export function AccountControls() {
           <Button variant="outline" onClick={() => logout(true)}>
             Sign out all devices
           </Button>
-          <AgentAccess />
+          <Button variant="outline" onClick={() => {
+            setOpen(false)
+            setMcpOpen(true)
+          }}>
+            <Plug /> Manage MCP connections
+          </Button>
           {error && <p role="alert">{error}</p>}
         </DialogContent>
       </Dialog>
