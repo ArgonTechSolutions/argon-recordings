@@ -36,7 +36,7 @@ def test_checker_uses_data_filesystem_and_cleans_only_scratch(tmp_path,monkeypat
         first=json.loads(payload['input'][0]['content'])
         segment=first['evidence'][0]
         report={'reference':first['reference'],'scope':first['scope'],'language':'en','coverage':'complete','limitations':[],
-                'citations':[{'id':'source','kind':'transcript','evidence_id':segment['id'],'interval':{'start':segment['start'],'end':segment['end']}}],
+                'citations':[{'id':'source','evidence_id':segment['id']}],
                 'items':[{'id':'summary','kind':'summary','basis':'explicit','text':'Review the mobile layout.','citation_ids':['source']}]}
         output=[{'type':'message','role':'assistant','content':[{'type':'output_text','text':json.dumps(report)}]}]
         return httpx.Response(200,json={'status':'completed','output':output,'usage':{'input_tokens':100,'output_tokens':100}})
