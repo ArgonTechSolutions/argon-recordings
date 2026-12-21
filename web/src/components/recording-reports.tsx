@@ -46,6 +46,18 @@ const reportFormats = [
 const passageLabels: Record<string, Message> = {
   summary: "Summary", action: "Action", chapter: "Chapter", question: "Open question", decision: "Decision",
 }
+
+function ReportEstimate({ estimate }: { estimate: Estimate }) {
+  const t = useTranslation()
+  return (
+    <>
+      <strong>{t("Estimated cost: $")}{estimate.estimated_cost_usd.toFixed(3)}</strong>
+      <span className="muted"> {t("· Estimated range $")}{estimate.low_usd.toFixed(3)}–${estimate.high_usd.toFixed(3)}</span>
+      <p className="muted">{t("Checking sources and correcting drafts can add cost. This range is not a cap.")}</p>
+    </>
+  )
+}
+
 function ReportEditPanel({
   target,
   dirty,
@@ -1365,11 +1377,7 @@ export function RecordingReports({
           t("Estimating cost…")
         ) : estimate.data ? (
           <>
-            <strong>
-              {t("Estimated cost: $")}
-              {estimate.data.estimated_cost_usd.toFixed(3)}
-            </strong>
-            <span className="muted"> {t("· Typical range $")}{estimate.data.low_usd.toFixed(3)}–${estimate.data.high_usd.toFixed(3)}</span>
+            <ReportEstimate estimate={estimate.data} />
             {estimate.data.cached_batches > 0 && (
               <p className="muted">
                 {t("Reusing saved transcript readings to reduce cost.")}
@@ -1863,7 +1871,7 @@ export function RecordingReports({
                         {estimatingGuidance || estimate.isFetching
                           ? t("Estimating cost…")
                           : estimate.data
-                            ? t("Estimated cost: ${value}. Actual usage may vary.", { value: estimate.data.estimated_cost_usd.toFixed(3) })
+                            ? <ReportEstimate estimate={estimate.data} />
                             : estimate.error
                               ? t("Cost estimate unavailable. Actual usage will be shown.")
                               : t("Enter the requested changes to estimate cost.")}

@@ -37,6 +37,7 @@ try {
  }
  await selectLanguage('Español')
  await page.getByRole('heading',{name:'Crear informe',exact:true}).waitFor()
+ await page.getByText(/Rango estimado/).waitFor()
  assert.ok(await page.getByRole('radio',{name:'Detallado',exact:true}).isChecked())
  await page.getByRole('button',{name:'Generar borrador',exact:true}).waitFor()
  assert.equal(await page.getByLabel('Preguntas, cifras o comentarios').inputValue(),'Keep this text · 12')
@@ -58,6 +59,7 @@ try {
  assert.ok(iconAlignment.offset<1,JSON.stringify(iconAlignment))
  assert.equal(iconAlignment.marginBottom,'0px')
  await page.getByText(/Estimated cost:/).waitFor()
+ await page.getByText(/Estimated range/).waitFor()
  await page.screenshot({path:path.join(evidence,'empty-mobile.png'),fullPage:true})
  for(const width of [320,1440,390]) {
   await page.setViewportSize({width,height:844})

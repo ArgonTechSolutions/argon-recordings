@@ -69,6 +69,7 @@ async def synthetic_response(request):
             else:
                 report['blocks']=[{'id':'overview','kind':'actions' if first['kind']=='actions' else 'key_points',
                                   'title':'Next steps' if first['kind']=='actions' else 'Overview','item_ids':['main']}]
+        report['citations']=[{'id':c['id'],'evidence_id':c['evidence_id']} for c in report['citations']]
         output=[{'type':'message','role':'assistant','content':[{'type':'output_text','text':json.dumps(report)}]}]
     return httpx.Response(200,json={'status':'completed','output':output,'usage':{'input_tokens':100,'output_tokens':100}})
 

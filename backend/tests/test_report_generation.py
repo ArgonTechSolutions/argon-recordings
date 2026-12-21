@@ -42,6 +42,14 @@ def reading_response(payload):
                                     'usage':{'input_tokens':100,'output_tokens':80}})
 
 
+def writer_output(report):
+    value=copy.deepcopy(report)
+    for c in value['citations']:
+        if c.pop('kind')=='transcript': c['evidence_id']='p0'
+        c.pop('interval')
+    return json.dumps(value)
+
+
 def transport(monkeypatch,client,body,*,images=True,alter=None,hook=None):
     original=httpx.AsyncClient; sent=[]
     def respond(request):
@@ -50,7 +58,7 @@ def transport(monkeypatch,client,body,*,images=True,alter=None,hook=None):
         if payload['model']==READER_MODEL: return reading_response(payload)
         index=sum(p['model']==WRITER_MODEL for p in sent)
         if images and index==1:
-            output=[{'type':'function_call','call_id':'read','name':'read_transcript','arguments':'{"offset":0}'}]
+            output=[{'type':'function_call','call_id':'read','name':'list_visuals','arguments':'{"offset":0}'}]
         elif images and index==2:
             output=[{'type':'function_call','call_id':'pixels','name':'inspect_image','arguments':'{"image_id":"frame:frame-0000.jpg"}'}]
         else:
@@ -60,7 +68,7 @@ def transport(monkeypatch,client,body,*,images=True,alter=None,hook=None):
                 report['items'][0]['citation_ids']=['speech']
             if alter: alter(report)
             if hook: hook()
-            output=[{'type':'message','role':'assistant','content':[{'type':'output_text','text':json.dumps(report)}]}]
+            output=[{'type':'message','role':'assistant','content':[{'type':'output_text','text':writer_output(report)}]}]
         return httpx.Response(200,json={'status':'completed','output':output,'usage':{'input_tokens':100,'output_tokens':80}})
     monkeypatch.setattr(httpx,'AsyncClient',lambda **kwargs: original(**kwargs,transport=httpx.MockTransport(respond)))
     return sent
@@ -81,7 +89,7 @@ def test_generation_uses_real_pixels_and_saves_unreviewed_cited_draft(client,tmp
     assert image['type']=='input_image' and image['image_url'].startswith('data:image/jpeg;base64,')
     with client.app.state.store.db() as db:
         trace=json.loads(db.execute('SELECT trace FROM report_generation WHERE id=?',(jid,)).fetchone()[0])
-    assert [x['tool'] for x in trace]==['read_transcript','inspect_image']
+    assert [x['tool'] for x in trace]==['list_visuals','inspect_image']
     unpack(client,rid,job['report_id'])
 
 
@@ -240,7 +248,7 @@ def test_update_existing_generates_persisted_proposal_then_applies_idempotently(
     assert context['kind']=='custom'
     assert context['editorial_comments'][0]['text']=='Please clarify the deadline from the transcript.'
     assert context['editorial_comments'][0]['id']==comment.json()['id']
-    assert context['evidence'][0]['id']==body['report']['citations'][0]['evidence_id']
+    assert context['evidence'][0]['id']==context['previous_report']['citations'][0]['evidence_id']=='p0'
     applied=client.post(proposal_url+'/apply')
     assert applied.status_code==200,applied.text
     assert applied.json()['id']==previous['id'] and applied.json()['content_version']==2
@@ -283,9 +291,9 @@ def test_update_proposal_can_add_new_registered_image_while_preserving_old_one(c
         payload=json.loads(request.content);calls.append(payload)
         if payload['model']==READER_MODEL:return reading_response(payload)
         writers+=1
-        if writers==1:output=[{'type':'function_call','call_id':'read','name':'read_transcript','arguments':'{"offset":0}'}]
+        if writers==1:output=[{'type':'function_call','call_id':'read','name':'list_visuals','arguments':'{"offset":0}'}]
         elif writers==2:output=[{'type':'function_call','call_id':'new-image','name':'inspect_image','arguments':json.dumps({'image_id':image_id})}]
-        else:output=[{'type':'message','role':'assistant','content':[{'type':'output_text','text':json.dumps(changed)}]}]
+        else:output=[{'type':'message','role':'assistant','content':[{'type':'output_text','text':writer_output(changed)}]}]
         return httpx.Response(200,json={'status':'completed','output':output,'usage':{'input_tokens':100,'output_tokens':80}})
     monkeypatch.setattr(httpx,'AsyncClient',lambda **kwargs:original(**kwargs,transport=httpx.MockTransport(respond)))
     client.portal.call(client.app.state.generation.run,jid)
@@ -319,12 +327,10 @@ def test_open_comments_guide_reader_cache_and_retry_keeps_original_snapshot(clie
             writer_context=json.loads(payload['input'][0]['content'])
             assert 'USD 300 por mes' in writer_context['transcript_notes'][0]['text']
             assert writer_context['editorial_comments'][0]['text']==original_text
-            if writer_calls%2==1:
-                output=[{'type':'function_call','call_id':'read','name':'read_transcript','arguments':'{"offset":0}'}]
-            else:
-                report=copy.deepcopy(body['report']);report['citations']=[c for c in report['citations'] if c['kind']=='transcript']
-                report['items'][0]['citation_ids']=['speech']
-                output=[{'type':'message','role':'assistant','content':[{'type':'output_text','text':json.dumps(report)}]}]
+            assert not payload['tools']
+            report=copy.deepcopy(body['report']);report['citations']=[c for c in report['citations'] if c['kind']=='transcript']
+            report['items'][0]['citation_ids']=['speech']
+            output=[{'type':'message','role':'assistant','content':[{'type':'output_text','text':writer_output(report)}]}]
         return httpx.Response(200,json={'status':'completed','output':output,'usage':{'input_tokens':100,'output_tokens':80}})
     monkeypatch.setattr(httpx,'AsyncClient',lambda **kwargs:original(**kwargs,transport=httpx.MockTransport(respond)))
     client.portal.call(client.app.state.generation.run,jid)
@@ -371,6 +377,11 @@ def test_literal_assignment_correction_is_bounded_and_preserves_validation(clien
     with pytest.raises(HTTPException) as exc: client.portal.call(client.app.state.generation.run,jid)
     assert exc.value.status_code==422 and len(sent)==4
     assert 'Correct the report' in sent[-1]['input'][-1]['content']
+    assert len(sent[-1]['input'])==len(sent[-2]['input'])==3
+    with client.app.state.store.db() as db:
+        trace=json.loads(db.execute('SELECT trace FROM report_generation WHERE id=?',(jid,)).fetchone()[0])
+    assert [entry['attempt'] for entry in trace if entry['tool']=='writer_validation']==[1,2,3]
+    assert 'Alice' not in encode(trace)
     assert client.get(f'/api/recordings/{rid}/reports').json()['reports']==[]
 
 
@@ -415,7 +426,7 @@ def test_visual_request_reuses_real_worker_queue_and_inspects_registered_result(
         payload=json.loads(request.content);requests.append(payload)
         if payload['model']==READER_MODEL: return reading_response(payload)
         count=sum(p['model']==WRITER_MODEL for p in requests)
-        if count==1: output=[{'type':'function_call','call_id':'read','name':'read_transcript','arguments':'{"offset":0}'}]
+        if count==1: output=[{'type':'function_call','call_id':'read','name':'list_visuals','arguments':'{"offset":0}'}]
         elif count==2: output=[{'type':'function_call','call_id':'extract','name':'request_visual','arguments':'{"kind":"image","start":0,"end":0}'}]
         elif count==3:
             data=json.loads(payload['input'][-1]['output'])
@@ -425,7 +436,7 @@ def test_visual_request_reuses_real_worker_queue_and_inspects_registered_result(
             report['reference']=json.loads(payload['instructions'].split('\nCurrent reference: ')[1].split('\nScope: ')[0])
             image=json.loads(payload['input'][-1]['output'][0]['text'])
             report['citations'][1]['evidence_id']=image['id']
-            output=[{'type':'message','role':'assistant','content':[{'type':'output_text','text':json.dumps(report)}]}]
+            output=[{'type':'message','role':'assistant','content':[{'type':'output_text','text':writer_output(report)}]}]
         return httpx.Response(200,json={'status':'completed','output':output,'usage':{'input_tokens':100,'output_tokens':100}})
     monkeypatch.setattr(httpx,'AsyncClient',lambda **kwargs: original(**kwargs,transport=httpx.MockTransport(respond)))
     client.portal.call(g.run,jid)
@@ -471,7 +482,7 @@ def test_custom_request_requires_a_task_and_focus_is_separate(client,tmp_path,mo
         payload = json.loads(call['input'][0]['content'])
         assert payload['request'] == guidance['instruction']
         assert payload['focus'] == guidance['focus']
-    assert [tool['name'] for tool in writer['tools']] == ['read_transcript']
+    assert not writer['tools']
     assert payload['evidence'][0]['offset'] == 0
     assert client.get(base).json()['jobs'][0]['state']=='completed'
     for request, expected in [(guidance, 1), ({**guidance, 'focus':'What were the final head counts?'}, 0), ({}, 0)]:
@@ -510,7 +521,7 @@ def test_writer_receives_corrections_and_unselected_passages(client,tmp_path,mon
     assert context['scope']=={'start':0,'end':6}
     assert context['evidence_complete'] and len(context['evidence'])==6
     assert correction not in encode(context['transcript_notes'])
-    assert 'part-5' not in encode(context['transcript_notes'])
+    assert 'p5' not in encode(context['transcript_notes'])
     assert context['evidence'][0]['text'].endswith(correction)
     assert context['evidence'][5]['text']==agreement
     assert not writer['tools']
@@ -545,8 +556,83 @@ def test_fragmented_review_preserves_every_turn_and_its_citation_without_paging(
     context=json.loads(writer['input'][0]['content'])
     assert context['evidence_complete'] and not writer['tools']
     assert 'leading zeroes' not in encode(context['transcript_notes'])
-    assert [dict(zip(context['evidence_columns'],row)) for row in context['evidence']]==source
+    assert [dict(zip(context['evidence_columns'],row)) for row in context['evidence']]==[dict(p,id=f'p{i}') for i,p in enumerate(source)]
     assert len(encode(context['evidence']).encode())<=128*1024
+    old=[[s['id'],s['start'],s['end'],s['text']] for s in source]
+    assert len(encode(context['evidence'])) < .8*len(encode(old))
+
+
+def test_writer_resolves_only_visible_sources_and_rejects_name_alone(client,tmp_path):
+    from argon_recordings.report_generation import WriterReport
+    from argon_recordings.report_contract import ContractError,Segment
+    rid,body,_=draft(client,tmp_path)
+    report=body['report']
+    report['citations']=report['citations'][:1]
+    report['items'][0]['citation_ids']=['speech']
+    raw=writer_output(report)
+    writer=WriterReport.model_validate_json(raw)
+    with pytest.raises(ContractError,match='Unknown passage'):
+        writer.expand({}, {})
+    sid=report['citations'][0]['evidence_id']
+    source={'p0':Segment(id=sid,start=0,end=1,text='Alice: I will send the patch by Friday.')}
+    assert writer.expand(source,{}).model_dump()==Report.model_validate(report).model_dump()
+    writer.items[0].owner.quote='Alice'
+    with pytest.raises(ContractError,match='name alone'):
+        writer.expand(source,{})
+
+
+def test_estimate_accounts_for_tools_edits_and_repair_rounds(client,tmp_path):
+    rid,body,_=draft(client,tmp_path)
+    previous=save(client,rid,body)
+    def estimate(**kwargs):
+        response=client.post(f'/api/recordings/{rid}/report-generation/estimate',json={'kind':'report',**kwargs})
+        assert response.status_code==200,response.text
+        result=response.json()
+        assert 0<result['low_usd']<result['estimated_cost_usd']<result['high_usd']
+        return result
+    base=estimate()
+    visual=estimate(visuals=True)
+    edit=estimate(visuals=True,previous_report_id=previous['id'])
+    assert base['estimated_cost_usd']<visual['estimated_cost_usd']<edit['estimated_cost_usd']
+    assert visual['high_usd']>3*base['low_usd']
+
+
+def test_long_source_page_is_citable_with_canonical_id_and_time(client,tmp_path,monkeypatch):
+    rid,body,_=draft(client,tmp_path)
+    with client.app.state.store.db() as db:
+        db.execute('UPDATE recordings SET duration=201 WHERE id=?',(rid,))
+        for i in range(1,201):
+            db.execute('INSERT INTO segments(id,recording_id,start,end,text,words) VALUES(?,?,?,?,?,?)',
+                       (f'canonical-{i}',rid,i,i+1,'General discussion. '*42,'[]'))
+        ref,_,_=client.app.state.generation.source(db,rid,GenerateReport())
+    jid=queue(client,rid)
+    original=httpx.AsyncClient
+    requested=[]
+    def respond(request):
+        payload=json.loads(request.content)
+        if payload['model']==READER_MODEL: return reading_response(payload)
+        context=json.loads(payload['input'][0]['content'])
+        assert not context['evidence_complete']
+        if not requested:
+            visible={s['offset'] for s in context['evidence']}
+            requested.append(next(i for i in range(1,201) if i not in visible))
+            output=[{'type':'function_call','call_id':'read','name':'read_transcript','arguments':encode({'offset':requested[0]})}]
+        else:
+            row=json.loads(payload['input'][-1]['output'])['items'][0]
+            assert row['id']==f'p{requested[0]}'
+            value={'reference':ref.model_dump(),'scope':context['scope'],'language':'en','coverage':'complete',
+                   'citations':[{'id':'example','evidence_id':row['id']}],
+                   'items':[{'id':'result','kind':'summary','basis':'explicit','text':row['text'],'citation_ids':['example']}]}
+            output=[{'type':'message','content':[{'type':'output_text','text':encode(value)}]}]
+        return httpx.Response(200,json={'status':'completed','output':output,'usage':{'input_tokens':100,'output_tokens':80}})
+    monkeypatch.setattr(httpx,'AsyncClient',lambda **kw: original(**kw,transport=httpx.MockTransport(respond)))
+    client.portal.call(client.app.state.generation.run,jid)
+    with client.app.state.store.db() as db:
+        row=db.execute('SELECT trace,payload FROM report_generation g JOIN reports p ON g.report_id=p.id WHERE g.id=?',(jid,)).fetchone()
+    offset=requested[0]
+    assert json.loads(row['trace'])[-1]['segment_ids'][0]==f'canonical-{offset}'
+    assert json.loads(row['payload'])['citations']==[{'id':'example','kind':'transcript','evidence_id':f'canonical-{offset}',
+                                                     'interval':{'start':offset,'end':offset+1}}]
 
 
 def test_writer_samples_literal_excerpts_from_long_passage_including_late_correction():
@@ -559,6 +645,20 @@ def test_writer_samples_literal_excerpts_from_long_passage_including_late_correc
     for item in evidence:
         assert item['offset']==0 and item['truncated']
         assert item['text']==text[item['char_start']:item['char_start']+900]
+
+
+def test_long_review_retains_client_exceptions_missing_inputs_and_delivery_channel():
+    turns=[{'id':f'p{i}','start':i,'end':i+1,'text':'Seguimiento 12. '*45} for i in range(360)]
+    cases={57:'Para este cliente la fecha es opcional.',
+           149:'Si falta el nombre, editarlo en la ficha antes de guardar.',
+           293:'Enviar el acceso por separado y evitar el enlace público.'}
+    for i,text in cases.items():
+        turns[i]['text']=text
+    selected,complete=writer_evidence(turns,[],{})
+    assert not complete
+    literal={p['offset']:p['text'] for p in selected}
+    assert all(literal.get(i)==text for i,text in cases.items())
+    assert len(encode(selected).encode())<=EVIDENCE_BYTES
 
 
 def test_hour_long_reading_is_batched_cached_and_never_pages_with_the_writer(client,tmp_path,monkeypatch):
@@ -583,7 +683,7 @@ def test_hour_long_reading_is_batched_cached_and_never_pages_with_the_writer(cli
     assert [tool['name'] for tool in writers[0]['tools']]==['read_transcript']
     context=json.loads(writers[0]['input'][0]['content'])
     assert not context['evidence_complete']
-    assert all(note['offsets']==[0 if not sid.startswith('source-') else int(sid[7:]) for sid in note['segment_ids']]
+    assert all(note['offsets']==[int(sid[1:]) for sid in note['segment_ids']]
                for note in context['transcript_notes'])
     assert len(encode(context['evidence']).encode())<=EVIDENCE_BYTES
     assert {s['offset']//100 for s in context['evidence']}==set(range(12))
@@ -625,11 +725,11 @@ def test_optional_tool_rounds_finalize_instead_of_failing_on_step_limit(client,t
         payload=json.loads(request.content);sent.append(payload)
         if payload['model']==READER_MODEL:return reading_response(payload)
         if payload['tools']:
-            output=[{'type':'function_call','call_id':f'read-{len(sent)}','name':'read_transcript','arguments':'{"offset":0}'}]
+            output=[{'type':'function_call','call_id':f'read-{len(sent)}','name':'list_visuals','arguments':'{"offset":0}'}]
         else:
             report=copy.deepcopy(body['report']);report['citations']=report['citations'][:1]
             report['items'][0]['citation_ids']=['speech']
-            output=[{'type':'message','role':'assistant','content':[{'type':'output_text','text':json.dumps(report)}]}]
+            output=[{'type':'message','role':'assistant','content':[{'type':'output_text','text':writer_output(report)}]}]
         return httpx.Response(200,json={'status':'completed','output':output,'usage':{'input_tokens':100,'output_tokens':100}})
     monkeypatch.setattr(httpx,'AsyncClient',lambda **kwargs: original(**kwargs,transport=httpx.MockTransport(respond)))
     client.portal.call(client.app.state.generation.run,jid)
