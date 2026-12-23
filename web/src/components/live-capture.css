@@ -410,3 +410,26 @@
 }
 .file-drop.has-file .upload-icon { display: none; }
 .dialog-form .upload-dialog-footer button:only-child { width: 100%; }
+
+.screen-selection {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: var(--muted);
+  font-size: 14px;
+}
+.screen-selection .capture-preview {
+  width: 100%;
+  max-height: 20dvh;
+}
+.screen-selection > *,
+.screen-selection button {
+  min-width: 0;
+  max-width: 100%;
+}
+.screen-selection button {
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 8px;
+}
