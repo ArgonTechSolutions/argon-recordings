@@ -1,8 +1,12 @@
 import {
   ArrowLeft,
+  Save,
   ChevronRight,
   ChevronLeft,
   UserRoundPen,
+  AudioLines,
+  Check,
+  LoaderCircle,
   MessageCircle,
   UserPlus,
   Play,
@@ -13,6 +17,7 @@ import {
 import { useTranslation } from "@/lib/i18n"
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { PromiseButton } from "@/components/ui/promise-button"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -63,7 +68,7 @@ function SampleButton({
 
 export function SpeakerReview({
   recording,
-  state,
+  state: incomingState,
   canEdit,
   time,
   seek,
@@ -85,14 +90,22 @@ export function SpeakerReview({
   segments: components["schemas"]["Transcript"]["segments"]
 }) {
   const t = useTranslation()
-  type Screen = "menu" | "voices" | "name" | "assign" | "new"
+  // A refreshed list can remove a reviewed clip before its confirmation is shown.
+  const [heldState, setHeldState] = useState<Speakers>()
+  const state = heldState ?? incomingState
+  const holdEditor = (running: boolean) =>
+    setHeldState(running ? state : undefined)
+  type Screen = "review" | "menu" | "voices" | "name" | "assign" | "new"
   const [screen, setScreen] = useState<Screen>("menu")
+  const [reviewFrom, setReviewFrom] = useState<"menu" | "voices">("menu")
   const [voice, setVoice] = useState("")
   const [addingFrom, setAddingFrom] = useState<Screen>("menu")
   const [message, setMessage] = useState("")
   const [editorOpen, setEditorOpen] = useState(false)
   const previewAudio = useRef<HTMLAudioElement | null>(null)
   const stopTimer = useRef<number | null>(null)
+  const [buffering, setBuffering] = useState(false)
+  const [audioFailed, setAudioFailed] = useState(false)
   const [previewing, setPreviewing] = useState<string | null>(null)
   useEffect(
     () => () => {
@@ -108,6 +121,8 @@ export function SpeakerReview({
     previewAudio.current?.pause()
     previewAudio.current = null
     setPreviewing(null)
+    setBuffering(false)
+    setAudioFailed(false)
   }
   const playSample = (speakerId: string, start: number, end: number) => {
     stopPreview()
@@ -115,24 +130,36 @@ export function SpeakerReview({
     const audio = new Audio(base + "/media/audio.wav")
     previewAudio.current = audio
     setPreviewing(speakerId)
+    setBuffering(true)
     const finish = () => {
       if (previewAudio.current === audio) stopPreview()
+    }
+    const fail = () => {
+      if (previewAudio.current !== audio) return
+      stopPreview()
+      setAudioFailed(true)
     }
     audio.addEventListener(
       "loadedmetadata",
       () => {
         if (previewAudio.current !== audio) return
         audio.currentTime = start
-        void audio.play().catch(finish)
-        stopTimer.current = window.setTimeout(
-          finish,
-          Math.min(5000, Math.max(1, (end - start) * 1000))
-        )
+        void audio
+          .play()
+          .then(() => {
+            if (previewAudio.current !== audio) return
+            setBuffering(false)
+            stopTimer.current = window.setTimeout(
+              finish,
+              Math.min(5000, Math.max(1, (end - start) * 1000))
+            )
+          })
+          .catch(fail)
       },
       { once: true }
     )
     audio.addEventListener("ended", finish, { once: true })
-    audio.addEventListener("error", finish, { once: true })
+    audio.addEventListener("error", fail, { once: true })
   }
   const cache = useQueryClient()
   const base = `/api/recordings/${recording.id}`
@@ -241,28 +268,13 @@ export function SpeakerReview({
         }),
       })
     },
-    onSuccess: (_, variables) => {
-      if (["assign", "rename", "create", "undo"].includes(variables.action)) {
-        stopPreview()
-        setRenames({})
-        setMessage(
-          variables.action === "undo"
-            ? t("Last change undone")
-            : variables.action === "create"
-              ? t("Speaker added")
-              : t("Changes saved")
-        )
-        setScreen(
-          variables.action === "rename"
-            ? "voices"
-            : variables.action === "create"
-              ? addingFrom
-              : "menu"
-        )
-      }
+    onSuccess: async (_, variables) => {
       if (variables.action !== "more") {
-        void cache.invalidateQueries({ queryKey: ["speakers", recording.id] })
-        void cache.invalidateQueries({ queryKey: ["evidence", recording.id] })
+        await Promise.all(
+          ["speakers", "evidence"].map((key) =>
+            cache.invalidateQueries({ queryKey: [key, recording.id] })
+          )
+        )
         void cache.invalidateQueries({
           queryKey: ["recordings", recording.project_id],
         })
@@ -273,7 +285,37 @@ export function SpeakerReview({
       void cache.invalidateQueries({ queryKey: ["evidence", recording.id] })
     },
   })
-  const busy = change.isPending || !state || !evidence.data?.source_sha256
+  const saving = !!heldState || change.isPending
+  const finishChange = (action: "assign" | "rename" | "create" | "undo") => {
+    stopPreview()
+    setRenames({})
+    setMessage(
+      action === "undo"
+        ? t("Last change undone")
+        : action === "create"
+          ? t("Speaker added")
+          : t("Changes saved")
+    )
+    if (screen === "review") {
+      setTarget("")
+      return
+    }
+    setScreen(
+      action === "rename" ? "voices" : action === "create" ? addingFrom : "menu"
+    )
+  }
+  const busy = saving || !state || !evidence.data?.source_sha256
+  const undoButton = (compact = false) => (
+    <PromiseButton
+      icon={Undo2}
+      label={compact ? t("Undo") : t("Undo speaker edit")}
+      aria-label={t("Undo speaker edit")}
+      disabled={busy}
+      action={() => change.mutateAsync({ action: "undo" })}
+      onBusyChange={holdEditor}
+      onSuccess={() => finishChange("undo")}
+    />
+  )
   const job = recording.speaker_job
   const active = job?.state === "queued" || job?.state === "running"
 
@@ -293,19 +335,57 @@ export function SpeakerReview({
       turns,
       duration,
       brief,
+      named: !number,
     }
   })
   const names = stats.sort(
     (a, b) => Number(a.brief) - Number(b.brief) || b.duration - a.duration
   )
   const main = names.filter((s) => !s.brief)
-  const brief = names.filter((s) => s.brief)
+  // Automatic turns are immutable. Never offer a manually reviewed range again.
+  const clips = names
+    .flatMap((s) =>
+      s.brief
+        ? s.turns.flatMap((turn) => {
+            const covered = state?.overrides.some(
+              ({ interval }) =>
+                interval.start < turn.end && interval.end > turn.start
+            )
+            return covered ? [] : [{ ...turn, label: s.label }]
+          })
+        : []
+    )
+    .sort((a, b) => a.start - b.start)
+  const clipIndex = clips.findIndex(
+    (clip) => clip.start === start && clip.end === end && clip.speaker === voice
+  )
+  const clip = clips[clipIndex]
   const show = (next: Screen) => {
     stopPreview()
     setMessage("")
     change.reset()
     setScreen(next)
   }
+  const reviewClip = (index: number) => {
+    const next = clips[index]
+    if (!next) return
+    if (screen === "voices" || screen === "menu") setReviewFrom(screen)
+    setVoice(next.speaker)
+    setStart(next.start)
+    setEnd(next.end)
+    setTarget("")
+    show("review")
+  }
+  const reviewChoice = clips.length > 0 && (
+    <button className="guide-choice" onClick={() => reviewClip(0)}>
+      <AudioLines />
+      <span>
+        <b>{t("Review short clips ({count})", { count: clips.length })}</b>
+        <small>{t("Listen and match each clip to a speaker.")}</small>
+      </span>
+      <ChevronRight />
+    </button>
+  )
   const add = () => {
     setNewName("")
     setAddingFrom(screen)
@@ -361,20 +441,19 @@ export function SpeakerReview({
             }
           />
         )}
-        {s.brief &&
-          s.turns.map((turn) => (
-            <button
-              key={turn.start}
-              onClick={() => chooseTurn(turn.start, turn.end)}
-            >
-              {t("Correct at {time}", { time: stamp(turn.start) })}
-            </button>
-          ))}
       </div>
     )
   }
   const back = () =>
-    show(screen === "name" ? "voices" : screen === "new" ? addingFrom : "menu")
+    show(
+      screen === "review"
+        ? reviewFrom
+        : screen === "name"
+          ? "voices"
+          : screen === "new"
+            ? addingFrom
+            : "menu"
+    )
   const proposedName =
     screen === "new" ? newName : (renames[voice] ?? current?.label ?? "")
   const goToPassage = () => {
@@ -430,7 +509,7 @@ export function SpeakerReview({
         <Dialog
           open={editorOpen}
           onOpenChange={(v) => {
-            if (change.isPending) return
+            if (saving) return
             if (!v) stopPreview()
             setEditorOpen(v)
           }}
@@ -449,13 +528,33 @@ export function SpeakerReview({
           </Button>
           <DialogContent
             className="speaker-dialog guided"
-            showCloseButton={!change.isPending}
+            showCloseButton={!saving}
             aria-describedby={undefined}
           >
             <DialogHeader>
-              <DialogTitle>{t("Edit speakers")}</DialogTitle>
+              <DialogTitle>
+                {screen === "review"
+                  ? t("Review short clips")
+                  : t("Edit speakers")}
+              </DialogTitle>
+              {buffering || evidence.isLoading || !state ? (
+                <span className="work-status" role="status">
+                  <LoaderCircle className="spin" />
+                  {t("Loading…")}
+                </span>
+              ) : null}
+              {audioFailed && (
+                <p role="alert">
+                  {t("Could not play this sample. Try again.")}
+                </p>
+              )}
+              {evidence.isError && <p role="alert">{evidence.error.message}</p>}
             </DialogHeader>
-            <div className="guide-body" key={screen}>
+            <div
+              className="guide-body"
+              key={screen === "review" ? screen + start : screen}
+              inert={saving}
+            >
               {message && (
                 <p className="guide-success" role="status">
                   {message}
@@ -464,6 +563,7 @@ export function SpeakerReview({
               {screen === "menu" && (
                 <>
                   <h3>{t("What would you like to do?")}</h3>
+                  {reviewChoice}
                   {names.length > 0 && (
                     <button
                       className="guide-choice"
@@ -503,15 +603,7 @@ export function SpeakerReview({
                   </button>
                   <details className="speaker-editor-advanced">
                     <summary>{t("More tools")}</summary>
-                    {!message && (
-                      <button
-                        disabled={busy}
-                        onClick={() => change.mutate({ action: "undo" })}
-                      >
-                        <Undo2 />
-                        {t("Undo speaker edit")}
-                      </button>
-                    )}
+                    {!message && undoButton()}
                     <h4>{t("Automatic speaker analysis")}</h4>
                     <div className="speaker-actions">
                       <label>
@@ -548,6 +640,10 @@ export function SpeakerReview({
                           max < min ||
                           max > 32
                         }
+                        aria-busy={
+                          change.isPending &&
+                          change.variables.action === "analyze"
+                        }
                         onClick={() => change.mutate({ action: "analyze" })}
                       >
                         {t("Analyze speakers")}
@@ -557,6 +653,10 @@ export function SpeakerReview({
                           size="sm"
                           variant="outline"
                           disabled={busy}
+                          aria-busy={
+                            change.isPending &&
+                            change.variables.action === "cancel"
+                          }
                           onClick={() => change.mutate({ action: "cancel" })}
                         >
                           {t("Cancel analysis")}
@@ -573,21 +673,143 @@ export function SpeakerReview({
                 <>
                   <h3>{t("Which voice do you recognize?")}</h3>
                   <p>{t("Listen first. Choose a name to edit it.")}</p>
+                  {reviewChoice}
                   {main.map(voiceRow)}
-                  {!!brief.length && (
+                  {names.some((s) => s.brief) && (
                     <details>
-                      <summary>
-                        {t("Brief labels to review ({count})", {
-                          count: brief.length,
-                        })}
-                      </summary>
+                      <summary>{t("Rename speakers with short clips")}</summary>
+                      {names.filter((s) => s.brief).map(voiceRow)}
+                    </details>
+                  )}
+                </>
+              )}
+              {screen === "review" && (
+                <>
+                  {clip ? (
+                    <>
+                      {clips.length > 1 && (
+                        <div className="guide-nav clip-nav">
+                          <button
+                            aria-label={t("Previous")}
+                            disabled={!clipIndex}
+                            onClick={() => reviewClip(clipIndex - 1)}
+                          >
+                            <ChevronLeft />
+                          </button>
+                          <b>
+                            {t("Clip {number} of {total}", {
+                              number: clipIndex + 1,
+                              total: clips.length,
+                            })}
+                          </b>
+                          <button
+                            aria-label={t("Next")}
+                            disabled={clipIndex + 1 >= clips.length}
+                            onClick={() => reviewClip(clipIndex + 1)}
+                          >
+                            <ChevronRight />
+                          </button>
+                        </div>
+                      )}
+                      <div className="guide-quote clip-audio">
+                        <small>
+                          {clip.label} · {stamp(start)}.
+                          {String(Math.floor(start * 1000) % 1000).padStart(
+                            3,
+                            "0"
+                          )}{" "}
+                          ·{" "}
+                          {t("{ms} ms", {
+                            ms: Math.round((end - start) * 1000),
+                          })}
+                        </small>
+                        {passage && <p>{passage.text}</p>}
+                        <SampleButton
+                          playing={previewing === "clip"}
+                          onStop={stopPreview}
+                          onPlay={() =>
+                            playSample("clip", Math.max(0, start - 2), end + 2)
+                          }
+                        />
+                      </div>
+                      <h3>{t("Who said this?")}</h3>
                       <p>
                         {t(
-                          "Each label has under two seconds of speech in sub-second turns. Listen in context before assigning a turn."
+                          "Only this clip will change. The surrounding audio is for context."
                         )}
                       </p>
-                      {brief.map(voiceRow)}
-                    </details>
+                      <div className="clip-choices">
+                        {names
+                          .filter(
+                            (s) => s.id !== voice && (!s.brief || s.named)
+                          )
+                          .map((s) => (
+                            <button
+                              key={s.id}
+                              aria-pressed={target === s.id}
+                              onClick={() => setTarget(s.id)}
+                            >
+                              {s.label}
+                              {target === s.id && <Check />}
+                            </button>
+                          ))}
+                        <button
+                          aria-pressed={target === voice}
+                          onClick={() => setTarget(voice)}
+                        >
+                          {t("Keep {label} as a separate speaker", {
+                            label: clip.label,
+                          })}
+                          {target === voice && <Check />}
+                        </button>
+                      </div>
+                      <details>
+                        <summary>{t("Other speakers")}</summary>
+                        <ValueSelect
+                          label={t("Assign speaker")}
+                          value={target || "pick"}
+                          onChange={(id) => setTarget(id === "pick" ? "" : id)}
+                          items={[
+                            { value: "pick", label: t("Select a person") },
+                            ...names.map(({ id, label }) => ({
+                              value: id,
+                              label,
+                            })),
+                          ]}
+                        />
+                        <button onClick={add}>
+                          <UserPlus />
+                          {t("New speaker")}
+                        </button>
+                      </details>
+                    </>
+                  ) : (
+                    <>
+                      <h3>
+                        {clips.length
+                          ? t("Clip reviewed")
+                          : t("All short clips reviewed")}
+                      </h3>
+                      {!!clips.length && (
+                        <button
+                          className="guide-choice"
+                          onClick={() =>
+                            reviewClip(
+                              Math.max(
+                                0,
+                                clips.findIndex((c) => c.start >= start)
+                              )
+                            )
+                          }
+                        >
+                          {t("Review next clip ({count} left)", {
+                            count: clips.length,
+                          })}
+                          <ChevronRight />
+                        </button>
+                      )}
+                      {message && undoButton()}
+                    </>
                   )}
                 </>
               )}
@@ -759,24 +981,37 @@ export function SpeakerReview({
             {(screen !== "menu" || message) && (
               <footer>
                 {screen !== "menu" && (
-                  <button disabled={change.isPending} onClick={back}>
+                  <button disabled={saving} onClick={back}>
                     <ArrowLeft />
                     {t("Back")}
                   </button>
                 )}
-                {screen === "menu" && (
-                  <button
-                    aria-label={t("Undo speaker edit")}
-                    disabled={busy}
-                    onClick={() => change.mutate({ action: "undo" })}
-                  >
-                    <Undo2 />
-                    {t("Undo")}
-                  </button>
+                {screen === "menu" && undoButton(true)}
+                {(screen === "assign" || (screen === "review" && clip)) && (
+                  <PromiseButton
+                    className="guide-primary"
+                    icon={Save}
+                    disabled={busy || !target || !rangeValid}
+                    action={() => change.mutateAsync({ action: "assign" })}
+                    onBusyChange={holdEditor}
+                    onSuccess={() => finishChange("assign")}
+                    pendingLabel={t("Saving…")}
+                    label={
+                      screen === "review" && target && target !== voice
+                        ? t("Assign to {name}", {
+                            name:
+                              names.find((s) => s.id === target)?.label ?? "",
+                          })
+                        : t("Save speaker")
+                    }
+                  />
                 )}
-                {(screen === "menu" || screen === "voices") && (
+                {(screen === "menu" ||
+                  screen === "voices" ||
+                  (screen === "review" && !clip)) && (
                   <button
                     className="guide-primary"
+                    disabled={saving}
                     onClick={() => {
                       stopPreview()
                       setEditorOpen(false)
@@ -785,17 +1020,14 @@ export function SpeakerReview({
                     {t("Done")}
                   </button>
                 )}
-                {screen === "assign" && (
-                  <button
-                    className="guide-primary"
-                    disabled={busy || !rangeValid || !target}
-                    onClick={() => change.mutate({ action: "assign" })}
-                  >
-                    {t("Save speaker")}
-                  </button>
-                )}
                 {(screen === "name" || screen === "new") && (
-                  <button
+                  <PromiseButton
+                    icon={screen === "name" ? Save : UserPlus}
+                    pendingLabel={t("Saving…")}
+                    onBusyChange={holdEditor}
+                    onSuccess={() =>
+                      finishChange(screen === "name" ? "rename" : "create")
+                    }
                     className="guide-primary"
                     disabled={
                       busy ||
@@ -803,16 +1035,17 @@ export function SpeakerReview({
                       (screen === "name" &&
                         (!current || current.label === proposedName.trim()))
                     }
-                    onClick={() =>
-                      change.mutate(
+                    action={() =>
+                      change.mutateAsync(
                         screen === "name"
                           ? { action: "rename", id: voice }
                           : { action: "create" }
                       )
                     }
-                  >
-                    {screen === "name" ? t("Save name") : t("Add speaker")}
-                  </button>
+                    label={
+                      screen === "name" ? t("Save name") : t("Add speaker")
+                    }
+                  />
                 )}
               </footer>
             )}
@@ -820,26 +1053,32 @@ export function SpeakerReview({
         </Dialog>
       )}
       {!!state?.overrides.length && (
-        <ul>
-          {state.overrides.slice(-100).map((o) => (
-            <li key={o.id}>
-              <button onClick={() => seek(o.interval.start)}>
-                {stamp(o.interval.start)}–{stamp(o.interval.end)} ·{" "}
-                {names.find((s) => s.id === o.speaker)?.label ?? t("Unknown")}
-              </button>
-              {canEdit && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => change.mutate({ action: "reset", id: o.id })}
-                >
-                  {t("Reset range")}
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+        <details className="speaker-history">
+          <summary>
+            {t("Speaker edits ({count})", { count: state.overrides.length })}
+          </summary>
+          <ul>
+            {state.overrides.slice(-100).map((o) => (
+              <li key={o.id}>
+                <button onClick={() => seek(o.interval.start)}>
+                  {stamp(o.interval.start)}–{stamp(o.interval.end)} ·{" "}
+                  {names.find((s) => s.id === o.speaker)?.label ?? t("Unknown")}
+                </button>
+                {canEdit && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    aria-busy={saving && change.variables?.id === o.id}
+                    onClick={() => change.mutate({ action: "reset", id: o.id })}
+                  >
+                    {t("Reset range")}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {(state?.next_passage_offset !== null ||
         state?.next_turn_offset !== null) &&
@@ -848,6 +1087,7 @@ export function SpeakerReview({
             size="sm"
             variant="outline"
             disabled={busy}
+            aria-busy={saving && change.variables?.action === "more"}
             onClick={() => change.mutate({ action: "more" })}
           >
             {t("Load more speaker data")}

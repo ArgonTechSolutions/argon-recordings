@@ -328,3 +328,42 @@
 .guided .guide-quote .guide-play {
   margin-top: 10px;
 }
+
+.guided .clip-nav button { min-width: 44px; }
+.guided .clip-nav b { font-size: 14px; font-weight: 550; }
+.guided .clip-audio p {
+  color: var(--foreground);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  margin-top: 6px;
+}
+.guided .clip-audio .guide-play { width: 100%; }
+.clip-choices {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+.guided .clip-choices button:last-child {
+  grid-column: 1 / -1;
+  background: var(--popover);
+  font-weight: 450;
+}
+.guided .clip-choices button[aria-pressed="true"] {
+  background: var(--guide-fill);
+  box-shadow: inset 0 0 0 2px var(--primary);
+  color: var(--foreground);
+  font-weight: 600;
+}
+.guided .guide-body[inert] { opacity: .7; }
+.guided .guide-body details .voice-row { margin-top: 12px; }
+.guided footer button.guide-primary { overflow-wrap: anywhere; }
+.speaker-history summary {
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+  padding-block: 10px;
+}
+.speaker-history li { justify-content: space-between; }
+.speaker-history li button:first-child { text-align: left; overflow-wrap: anywhere; }

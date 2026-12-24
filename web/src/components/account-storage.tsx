@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/loading-state"
 import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Archive, HardDrive, RotateCcw, Trash2 } from "lucide-react"
@@ -125,7 +126,7 @@ export function AccountStorage({
         </div>
       </div>
       {query.isPending ? (
-        <p>{t("Loading storage…")}</p>
+        <LoadingState label={t("Loading storage…")} />
       ) : query.isError ? (
         <p role="alert">{query.error.message}</p>
       ) : (
@@ -253,6 +254,7 @@ export function AccountStorage({
                   </Button>
                   <Button
                     variant="destructive"
+                    aria-busy={release.isPending}
                     disabled={release.isPending || !chosen.length}
                     onClick={() => release.mutate()}
                   >
@@ -316,6 +318,7 @@ function ProjectRow({
   locked: boolean
   archive: {
     isPending: boolean
+    variables?: { id: string }
     mutate: (args: { id: string; archived: boolean }) => void
   }
   t: ReturnType<typeof useTranslation>
@@ -339,6 +342,7 @@ function ProjectRow({
         <Button
           size="sm"
           variant="outline"
+          aria-busy={archive.isPending && archive.variables?.id === item.project_id}
           disabled={locked || archive.isPending}
           onClick={() => {
             if (

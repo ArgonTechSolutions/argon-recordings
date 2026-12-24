@@ -260,6 +260,7 @@ export function VisualEvidence({
               <Button
                 type="submit"
                 size="sm"
+                aria-busy={mutation.isPending && !mutation.variables}
                 disabled={
                   mutation.isPending || !evidence.data?.source_available
                 }
@@ -281,6 +282,7 @@ export function VisualEvidence({
             <Button
               size="sm"
               variant="ghost"
+              aria-busy={mutation.isPending && mutation.variables === job.id}
               disabled={mutation.isPending}
               onClick={() => mutation.mutate(job.id)}
             >

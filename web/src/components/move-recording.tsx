@@ -1,7 +1,8 @@
 import { useTranslation } from "@/lib/i18n"
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { Button } from "@/components/ui/button"
+import { FolderInput } from "lucide-react"
+import { PromiseButton } from "@/components/ui/promise-button"
 import {
   Dialog,
   DialogContent,
@@ -25,6 +26,7 @@ export function MoveRecording({
   const t = useTranslation()
   const cache = useQueryClient()
   const [destination, setDestination] = useState("")
+  const [moving, setMoving] = useState(false)
   const choices = projects.filter(
     (p) => p.id !== recording.project_id && p.role !== "viewer"
   )
@@ -36,25 +38,25 @@ export function MoveRecording({
         body: JSON.stringify({ project_id: destination }),
       }),
     retry: false,
-    onSuccess: (moved) => {
-      cache.setQueryData<Recording[]>(
-        ["recordings", moved.project_id],
-        (rows) => [moved, ...(rows ?? []).filter((row) => row.id !== moved.id)]
-      )
-      onMoved(moved)
-      close()
-      for (const key of ["projects", "recordings", "search"])
-        void cache.invalidateQueries({ queryKey: [key] })
-    },
   })
+  const finishMove = (moved: Recording) => {
+    cache.setQueryData<Recording[]>(
+      ["recordings", moved.project_id],
+      (rows) => [moved, ...(rows ?? []).filter((row) => row.id !== moved.id)]
+    )
+    onMoved(moved)
+    close()
+    for (const key of ["projects", "recordings", "search"])
+      void cache.invalidateQueries({ queryKey: [key] })
+  }
   return (
     <Dialog
       open
       onOpenChange={(next) => {
-        if (!next && !move.isPending) close()
+        if (!next && !moving) close()
       }}
     >
-      <DialogContent aria-describedby={undefined}>
+      <DialogContent showCloseButton={!moving} aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{t("Move recording")}</DialogTitle>
         </DialogHeader>
@@ -72,7 +74,7 @@ export function MoveRecording({
                     { value: "", label: t("Choose a project") },
                     ...choices.map((p) => ({ value: p.id, label: p.name })),
                   ]}
-                  disabled={move.isPending}
+                  disabled={moving}
                   onChange={(id) => {
                     move.reset()
                     setDestination(id)
@@ -80,19 +82,26 @@ export function MoveRecording({
                 />
               </label>
               <p>
-                {t("The recording, transcript and reports will use the destination project's access permissions. Members of the original project may lose access.")}
+                {t(
+                  "The recording, transcript and reports will use the destination project's access permissions. Members of the original project may lose access."
+                )}
               </p>
-              <Button
-                disabled={!target || move.isPending}
-                onClick={() => move.mutate()}
-              >
-                {move.isPending ? t("Moving…") : t("Move recording")}
-              </Button>
+              <PromiseButton
+                icon={FolderInput}
+                label={t("Move recording")}
+                pendingLabel={t("Moving…")}
+                disabled={!target || moving}
+                action={() => move.mutateAsync()}
+                onBusyChange={setMoving}
+                onSuccess={finishMove}
+              />
               {move.isError && <p role="alert">{move.error.message}</p>}
             </>
           ) : (
             <p>
-              {t("Create another project or ask for editing access to the destination project.")}
+              {t(
+                "Create another project or ask for editing access to the destination project."
+              )}
             </p>
           )}
         </div>

@@ -98,7 +98,8 @@ export function UploadDialog({
   const [addMicrophone, setAddMicrophone] = useState(true)
   const [recording, setRecording] = useState(false)
   const [captureHasAudio, setCaptureHasAudio] = useState<boolean | null>(null)
-  const [capturePending, setCapturePending] = useState(false)
+  const [pendingAction, setPendingAction] = useState<"inputs" | "test" | "record" | null>(null)
+  const capturePending = pendingAction !== null
   const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([])
   const [audioDeviceId, setAudioDeviceId] = useState("__default__")
   const [microphoneMuted, setMicrophoneMuted] = useState(false)
@@ -235,7 +236,7 @@ export function UploadDialog({
   const revealMicrophones = async () => {
     if (capturePending) return
     const token = ++captureRequestToken.current
-    setCapturePending(true)
+    setPendingAction("inputs")
     setCaptureError(null)
     try {
       const input = microphoneStream.current
@@ -259,7 +260,7 @@ export function UploadDialog({
     } catch {
       setCaptureError(t("Allow microphone access to list your devices."))
     } finally {
-      setCapturePending(false)
+      setPendingAction(null)
     }
   }
 
@@ -521,7 +522,7 @@ export function UploadDialog({
     if (recording) return
     captureRequestToken.current++
     releaseCapture()
-    setCapturePending(false)
+    setPendingAction(null)
     setCaptureMessage(null)
   }
 
@@ -621,7 +622,7 @@ export function UploadDialog({
     setSharedSignal("idle")
     setCaptureError(null)
     setCaptureMessage(null)
-    setCapturePending(true)
+    setPendingAction("test")
     const requestToken = ++captureRequestToken.current
     const requestIsCurrent = () =>
       requestToken === captureRequestToken.current && open
@@ -683,7 +684,7 @@ export function UploadDialog({
               : t("Could not test audio. Check your browser permissions and try again.")
         )
     } finally {
-      setCapturePending(false)
+      setPendingAction(null)
     }
   }
 
@@ -711,7 +712,7 @@ export function UploadDialog({
     }
     captureStartPending.current = true
     discardCapture.current = false
-    setCapturePending(true)
+    setPendingAction("record")
     const requestToken = ++captureRequestToken.current
     const requestIsCurrent = () =>
       requestToken === captureRequestToken.current && open
@@ -1091,7 +1092,7 @@ export function UploadDialog({
         )
     } finally {
       captureStartPending.current = false
-      setCapturePending(false)
+      setPendingAction(null)
     }
   }
   const setup = source === "live" && !file && !recording
@@ -1232,7 +1233,7 @@ export function UploadDialog({
               type="button"
               variant="outline"
               disabled={capturePending}
-              onClick={() => void revealMicrophones()}
+              aria-busy={pendingAction === "inputs"} onClick={() => void revealMicrophones()}
             >
               {t("Show audio inputs")}
             </Button>
@@ -1284,7 +1285,7 @@ export function UploadDialog({
                 type="button"
                 variant="outline"
                 disabled={capturePending}
-                onClick={() => void revealMicrophones()}
+                aria-busy={pendingAction === "inputs"} onClick={() => void revealMicrophones()}
               >
                 <Mic size={15} /> {t("Enable microphone selection")}
               </Button>
@@ -1461,6 +1462,7 @@ export function UploadDialog({
                       disabled={
                         capturePending || needsScreenAudio || !audioEnabled || duplicateInput
                       }
+                      aria-busy={pendingAction === "test"}
                       onClick={() => void testAudio()}
                     >
                       <AudioLines size={14} /> {t("Test audio")}
@@ -1517,11 +1519,12 @@ export function UploadDialog({
             <Button
               type="button"
               disabled={capturePending || needsScreenAudio || duplicateInput}
+              aria-busy={pendingAction === "record"}
               className="start-recording"
               onClick={() => void startCapture()}
             >
-              <Circle size={14} fill="currentColor" />{" "}
-              {capturePending ? t("Connecting…") : t("Start recording")}
+              {pendingAction !== "record" && <Circle size={14} fill="currentColor" />}{" "}
+              {pendingAction === "record" ? t("Connecting…") : t("Start recording")}
             </Button>
           )}
           {filePreviewUrl &&
