@@ -52,7 +52,7 @@ def csrf(token):
 
 
 class Accounts:
-    def __init__(self, store, mode='local', public_url='', allow_totp=False):
+    def __init__(self, store, mode='local', public_url='', allow_totp=False, private_admin=False):
         if mode not in {'local', 'accounts'}:
             raise ValueError('auth.mode must be local or accounts')
         self.store, self.enabled = store, mode == 'accounts'
@@ -63,6 +63,11 @@ class Accounts:
                 raise ValueError('auth.public_url must be an HTTPS origin without a path')
             if not self.enabled:
                 raise ValueError('Public origin requires account mode')
+        self.admin_url = ''
+        if private_admin:
+            if not self.public_url or not re.fullmatch(r'https://[a-z0-9-]+(?:[.][a-z0-9-]+)+', self.public_url):
+                raise ValueError('Private administration requires an HTTPS domain without a port')
+            self.admin_url = 'https://admin.' + urlsplit(self.public_url).hostname
         self.allow_totp = allow_totp
         self.secure = bool(self.public_url)
         self.hashes = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)

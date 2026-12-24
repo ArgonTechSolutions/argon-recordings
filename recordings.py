@@ -23,7 +23,7 @@ def load_config(path):
     path = path.resolve()
     data = tomllib.loads(path.read_text())
     allowed = {'app': {'port', 'name', 'max_upload_mb'}, 'models': {'transcription', 'embedding', 'turbo_path', 'diarization'},
-               'resources': {'cpus', 'memory_gib', 'job_timeout_seconds'}, 'docker': {'sudo'}, 'auth': {'mode', 'public_url', 'allow_totp'},
+               'resources': {'cpus', 'memory_gib', 'job_timeout_seconds'}, 'docker': {'sudo'}, 'auth': {'mode', 'public_url', 'allow_totp', 'private_admin'},
                'workers': {'count', 'chunk_seconds', 'overlap_seconds', 'api_cpus', 'api_memory_gib'},
                'deployment': {'mode'}, 'ai': {'key_file', 'budget_usd'},
                'meeting_bot': {'provider','origin','media_origin','key_file','use_login','calendar_id','project_id','invite_address','organizer'},
@@ -68,6 +68,9 @@ def load_config(path):
     from urllib.parse import urlsplit
     if auth_mode not in {'local', 'accounts'} or not isinstance(public_url, str):
         raise ValueError('auth.mode must be local or accounts')
+    private_admin = auth.get('private_admin', False)
+    if type(private_admin) is not bool or (private_admin and not public_url):
+        raise ValueError('auth.private_admin requires an HTTPS public URL and a boolean')
     allow_totp = auth.get('allow_totp', False)
     if type(allow_totp) is not bool or (allow_totp and auth_mode != 'accounts'):
         raise ValueError('auth.allow_totp must be a boolean and requires account mode')
@@ -105,7 +108,7 @@ def load_config(path):
     from backend.argon_recordings.meeting_config import configuration as meeting_configuration
     meeting_bot = meeting_configuration(data.get('meeting_bot',{}), home, mode)
     turbo = (home / external).resolve() if external else home / 'models' / 'turbo'
-    return dict(ai_key_file=ai_key_file, ai_budget=budget, mode=mode, transport=transport, workers=count, chunk_seconds=chunk_seconds, overlap_seconds=overlap, api_cpus=api_cpus, api_memory=api_memory, allow_totp=allow_totp, auth_mode=auth_mode, public_url=public_url.rstrip('/'), config_path=path, max_upload_mb=max_upload_mb, timeout=timeout, port=port, name=name, embedding=embedding, cpus=cpus, memory=memory, sudo=sudo,
+    return dict(ai_key_file=ai_key_file, ai_budget=budget, mode=mode, transport=transport, workers=count, chunk_seconds=chunk_seconds, overlap_seconds=overlap, api_cpus=api_cpus, api_memory=api_memory, private_admin=private_admin, allow_totp=allow_totp, auth_mode=auth_mode, public_url=public_url.rstrip('/'), config_path=path, max_upload_mb=max_upload_mb, timeout=timeout, port=port, name=name, embedding=embedding, cpus=cpus, memory=memory, sudo=sudo,
                 meeting_bot=meeting_bot, home=home, turbo=turbo, diarization=diarization, external=bool(external), identity=hashlib.sha256(str(home).encode()).hexdigest()[:16])
 
 

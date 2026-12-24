@@ -87,8 +87,8 @@ def install(app, get_accounts):
         if passkey and user['mfa_method'] != 'passkey':
             raise HTTPException(403, 'Verify a passkey before replacing recovery codes')
         # Never derive the public RP from forwarded/client-controlled headers.
-        origin = manager.public_url or str(request.base_url).rstrip('/')
-        rp = urlsplit(origin).hostname
+        origin = manager.admin_url or manager.public_url or str(request.base_url).rstrip('/')
+        rp = urlsplit(manager.public_url or origin).hostname
         if not manager.public_url and rp != 'localhost':
             raise HTTPException(409, 'Use http://localhost through your SSH tunnel to enroll or verify administrator MFA')
         return manager, user, digest(request.cookies.get(cookie('admin'), '')), origin, rp

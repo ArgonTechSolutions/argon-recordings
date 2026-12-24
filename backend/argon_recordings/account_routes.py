@@ -96,6 +96,11 @@ def install(app, get_accounts):
         if not valid and not (valid_session and hmac.compare_digest(request.headers.get('x-csrf-token', ''), csrf(session_token))):
             raise HTTPException(403, 'Refresh the sign-in page before trying again')
 
+    def sign_in_origin(manager, request, audience):
+        if manager.admin_url and request.state.private_admin != (audience == 'admin'):
+            raise HTTPException(403, 'Wrong sign-in origin')
+        return manager.admin_url if manager.admin_url and audience == 'admin' else manager.public_url
+
     def signed_in(manager, uid, audience):
         token = manager.new_session(uid, audience)
         response = JSONResponse({'ok': True})
@@ -117,6 +122,7 @@ def install(app, get_accounts):
         login_token = request.cookies.get('recordings_login') or secrets.token_urlsafe(32)
         response = JSONResponse({'enabled': True, 'user': user, 'csrf': csrf(token if user else login_token),
                                  'oidc': manager.oidc_config() is not None, 'registration': manager.policy(),
+                                 **({'admin_url': manager.admin_url, 'library_url': manager.public_url} if manager.admin_url and user and user['admin'] else {}),
                                  'mfa_verified': bool(user and user['mfa_at'])})
         response.set_cookie('recordings_login', login_token, httponly=True, secure=manager.secure, samesite='lax', max_age=3600)
         response.headers['Cache-Control'] = 'no-store'
@@ -126,6 +132,7 @@ def install(app, get_accounts):
     def login(body: Login, request: Request):
         preflight(request)
         manager = auth()
+        sign_in_origin(manager, request, body.audience)
         address = email(body.email)
         manager.limit('login-email:' + address)
         manager.limit('login-ip:' + (request.client.host if request.client else ''), maximum=100)
@@ -307,6 +314,7 @@ def install(app, get_accounts):
     @app.post('/api/auth/oidc/start')
     async def oidc_start(body: OIDCStart, request: Request):
         manager = auth()
+        origin = sign_in_origin(manager, request, body.audience)
         if body.link:
             manager.authorize(request)
             if time.time() - request.state.account['created'] > 900:
@@ -322,7 +330,7 @@ def install(app, get_accounts):
         if not verified_metadata(metadata, config['issuer']):
             raise HTTPException(503, 'Identity provider metadata must match the issuer and use HTTPS')
         verifier, nonce, browser = (secrets.token_urlsafe(48) for _ in range(3))
-        result = await client.create_authorization_url(manager.public_url + '/api/auth/oidc/callback', nonce=nonce, code_verifier=verifier)
+        result = await client.create_authorization_url(origin + '/api/auth/oidc/callback', nonce=nonce, code_verifier=verifier)
         with manager.store.db() as db:
             db.execute('DELETE FROM oidc_flows WHERE expires<?', (time.time(),))
             db.execute('INSERT INTO oidc_flows VALUES(?,?,?,?,?,?,?,?)',
@@ -354,7 +362,7 @@ def install(app, get_accounts):
             if not algorithms:
                 raise ValueError('unsupported signing algorithm')
             metadata['id_token_signing_alg_values_supported'] = algorithms
-            token = await client.fetch_access_token(redirect_uri=manager.public_url + '/api/auth/oidc/callback', code=code, code_verifier=flow['verifier'])
+            token = await client.fetch_access_token(redirect_uri=sign_in_origin(manager, request, flow['audience']) + '/api/auth/oidc/callback', code=code, code_verifier=flow['verifier'])
             claims = await client.parse_id_token(token, nonce=flow['nonce'], claims_options={'iss': {'essential': True, 'value': config['issuer']}, 'sub': {'essential': True}}, leeway=30)
             if not claims or not claims.get('sub'):
                 raise ValueError('missing identity')

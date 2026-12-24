@@ -192,3 +192,36 @@ def test_duplicate_host_is_rejected_before_authentication(team):
     app, client, manager, uid = team
     result = client.get('/api/admin/users', headers=[('Host', 'localhost'), ('Host', 'localhost/api/worker')])
     assert result.status_code == 403
+
+
+def test_existing_passkey_on_private_admin_subdomain(tmp_path):
+    public = 'https://recordings.example.org'
+    private = 'https://admin.recordings.example.org'
+    settings = Settings(tmp_path, auth_mode='accounts', public_url=public, reserve=0)
+    key = Authenticator()
+    with TestClient(create_app(settings), base_url=public) as client:
+        manager = client.app.state.accounts
+        manager.bootstrap('owner@example.com', 'Owner', PASSWORD)
+        h = password_login(client)
+        code = enrollment_ticket(manager, 'owner@example.com')
+        options = client.post('/api/auth/mfa/register/options', json={'code': code}, headers=h).json()
+        registered = key.registration(options, origin=public)
+        assert client.post('/api/auth/mfa/register/verify', json={'credential': registered}, headers=h).status_code == 200
+
+    settings.private_admin = True
+    with TestClient(create_app(settings), base_url=private) as client:
+        h = dict(password_login(client), Origin=private)
+        assert client.get('/api/admin/users', headers=h).status_code == 403
+        for origin in (public, 'https://other.recordings.example.org', private):
+            opts = client.post('/api/auth/mfa/authenticate/options', headers=h).json()
+            assert opts['rpId'] == 'recordings.example.org'
+            response = client.post('/api/auth/mfa/authenticate/verify',
+                                   json={'credential': key.authentication(opts, origin)}, headers=h)
+            assert response.status_code == (200 if origin == private else 400)
+        assert client.get('/api/admin/users', headers=headers(client)).status_code == 200
+        assert client.get('/api/auth/session?audience=admin').json()['library_url'] == public
+        assert client.get('/api/admin/users', headers={'Origin': public}).status_code == 403
+        assert client.get(public + '/api/admin/users').status_code == 404
+        assert client.get(public + '/admin/').status_code == 404
+        assert client.get(public + '/api/auth/session?audience=admin').json()['user'] is None
+        assert client.get(public + '/api/health').status_code == 200

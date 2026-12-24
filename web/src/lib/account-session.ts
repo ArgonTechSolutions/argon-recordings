@@ -1,5 +1,7 @@
 export type Account = { id: string; email: string; name: string; admin: number }
 export type AccountSession = {
+  admin_url?: string
+  library_url?: string
   enabled: boolean
   user: Account | null
   csrf: string | null

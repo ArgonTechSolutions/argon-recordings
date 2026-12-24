@@ -276,6 +276,7 @@ export function AccountControls() {
       setError(message(error))
     }
   }
+  const adminHref = session.admin_url ? `${session.admin_url}/admin/` : "/admin/"
   async function openAdministration() {
     if (checkingAdminAccess) return
     setCheckingAdminAccess(true)
@@ -309,9 +310,9 @@ export function AccountControls() {
       )}
       {!!session.user.admin && (
         <a
-          href="/admin/"
+          href={adminHref}
           onClick={(event) => {
-            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+            if (session.admin_url || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
             event.preventDefault()
             void openAdministration()
           }}
@@ -331,7 +332,7 @@ export function AccountControls() {
             </p>
             <label className="grid gap-2">
               {t("Administration address")}
-              <Input readOnly value={new URL("/admin/", location.origin).href}
+              <Input readOnly value={new URL(adminHref, location.origin).href}
                 onFocus={(event) => event.currentTarget.select()} />
             </label>
             <p className="text-sm text-muted-foreground">
@@ -493,7 +494,7 @@ export function AdminPanel() {
       })
       if (result.token)
         setLink(
-          `${location.origin}/#${path.endsWith("/reset") ? "reset" : "invite"}=${result.token}`
+          `${session?.library_url || location.origin}/#${path.endsWith("/reset") ? "reset" : "invite"}=${result.token}`
         )
       await cache.invalidateQueries({
         predicate: (q) => String(q.queryKey[0]).startsWith("admin-"),
@@ -518,11 +519,11 @@ export function AdminPanel() {
           <span className="admin-desktop-control">{t("Instance administration")}</span>
           <span className="admin-mobile-title">{t("Administration")}</span>
         </h1>
-        <a href="/" className="admin-desktop-control">
+        <a href={session?.library_url || "/"} className="admin-desktop-control">
           {t("Recordings")}
         </a>
         <a
-          href="/"
+          href={session?.library_url || "/"}
           className="admin-mobile-brand"
           aria-label="Argon Recordings"
         >
@@ -601,7 +602,7 @@ export function AdminPanel() {
               <LanguageSelect />
               <strong>{session?.user?.name}</strong>
               <span>{session?.user?.email}</span>
-              <a href="/">{t("Back to recordings")}</a>
+              <a href={session?.library_url || "/"}>{t("Back to recordings")}</a>
               <Button
                 variant="outline"
                 onClick={async () => {
