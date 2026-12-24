@@ -1,3 +1,4 @@
+import { Toast } from "@base-ui/react/toast"
 import {
   ArrowLeft,
   Save,
@@ -35,6 +36,35 @@ export type Speakers = components["schemas"]["SpeakersSnapshot"]
 type Evidence = components["schemas"]["EvidenceSnapshot"]
 const stamp = (t: number) =>
   `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`
+
+function SavedClipToast({
+  onUndo,
+  busy,
+}: {
+  onUndo: () => void
+  busy: boolean
+}) {
+  const t = useTranslation()
+  const { add, toasts } = Toast.useToastManager()
+  useEffect(() => {
+    add({ id: "clip-saved", timeout: 5000 })
+  }, [add])
+  return (
+    <Toast.Viewport className="clip-toast-viewport" aria-label={t("Notifications")}>
+      {toasts.map((toast) => (
+        <Toast.Root key={toast.id} toast={toast} className="clip-toast">
+          <Toast.Title>
+            <Check aria-hidden="true" />
+            {t("Saved")}
+          </Toast.Title>
+          <Toast.Action disabled={busy} aria-busy={busy} onClick={onUndo}>
+            {t("Undo")}
+          </Toast.Action>
+        </Toast.Root>
+      ))}
+    </Toast.Viewport>
+  )
+}
 
 function SampleButton({
   playing,
@@ -170,6 +200,12 @@ export function SpeakerReview({
   })
   const [start, setStart] = useState(0),
     [end, setEnd] = useState(0)
+  const [savedClip, setSavedClip] = useState<{
+    revision: number
+    start: number
+    end: number
+    speaker: string
+  } | null>(null)
   const [target, setTarget] = useState("")
   const [min, setMin] = useState(1),
     [max, setMax] = useState(16)
@@ -298,7 +334,9 @@ export function SpeakerReview({
     },
     onSuccess: async (_, variables) => {
       if (variables.action !== "more") {
-        const speakers = cache.invalidateQueries({ queryKey: ["speakers", recording.id] })
+        const speakers = cache.invalidateQueries({
+          queryKey: ["speakers", recording.id],
+        })
         void cache.invalidateQueries({ queryKey: ["evidence", recording.id] })
         void cache.invalidateQueries({
           queryKey: ["recordings", recording.project_id],
@@ -417,14 +455,15 @@ export function SpeakerReview({
     clip &&
     (clips.find((c) => c.start >= end) ?? clips.find((c) => c.end <= start))
   const finishAssignment = () => {
-    if (screen === "review" && nextClip) {
+    if (screen === "review" && nextClip && state) {
       reviewClip(clips.indexOf(nextClip))
-      setMessage(t("Changes saved"))
+      setSavedClip({ revision: state.revision + 1, start, end, speaker: voice })
     } else finishChange("assign")
   }
   const show = (next: Screen) => {
     stopPreview()
     setMessage("")
+    setSavedClip(null)
     change.reset()
     setScreen(next)
   }
@@ -660,6 +699,30 @@ export function SpeakerReview({
                   ? t("Review short clips")
                   : t("Edit speakers")}
               </DialogTitle>
+              {savedClip && state?.revision === savedClip.revision && (
+                <Toast.Provider key={savedClip.revision}>
+                  <SavedClipToast
+                    busy={saving}
+                    onUndo={() => {
+                      stopPreview()
+                      change.mutate(
+                        { action: "undo" },
+                        {
+                          onSuccess: () => {
+                            setVoice(savedClip.speaker)
+                            setStart(savedClip.start)
+                            setEnd(savedClip.end)
+                            setTarget("")
+                            setSavedClip(null)
+                            setMessage(t("Last change undone"))
+                          },
+                          onError: () => setSavedClip(null),
+                        }
+                      )
+                    }}
+                  />
+                </Toast.Provider>
+              )}
               {buffering || evidence.isLoading || !state ? (
                 <span className="work-status" role="status">
                   <LoaderCircle className="spin" />
@@ -1124,9 +1187,13 @@ export function SpeakerReview({
                     key={screen === "review" ? start : "assign"}
                     icon={Save}
                     disabled={busy || !target || !rangeValid}
-                    action={() => change.mutateAsync({ action: "assign" })}
+                    action={() => {
+                      setSavedClip(null)
+                      return change.mutateAsync({ action: "assign" })
+                    }}
                     onBusyChange={holdEditor}
-                    successDuration={screen === "review" && nextClip ? 0 : 300}
+                    waitForSuccess={screen !== "review" || !nextClip}
+                    successDuration={screen === "review" ? 600 : undefined}
                     onSuccess={finishAssignment}
                     pendingLabel={t("Saving…")}
                     label={

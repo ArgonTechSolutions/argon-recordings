@@ -1,5 +1,7 @@
 // English source messages are the keys. Keep interpolation names unchanged.
 export const es = {
+  "Saved": "Guardado",
+  "Notifications": "Notificaciones",
   "Queue for self-hosted transcription": "Dejar en cola para el servidor propio",
   "No worker is online. Transcription will start when one connects.": "No hay procesadores conectados. La transcripción empezará cuando se conecte uno.",
   "Choose an available method or queue this recording.": "Elige un método disponible o deja la grabación en cola.",
