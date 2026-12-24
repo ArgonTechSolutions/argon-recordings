@@ -41,7 +41,7 @@ def test_openai_transcription_uses_coordinator_key_and_publishes_diarization(tmp
         assert timeout.read == 300
         assert trust_env is False and follow_redirects is False
         calls.append((dict(data),files['file'][0],files['file'][2],files['file'][1].read()))
-        return Response({'segments':[{'start':.25,'end':1.5,'text':'API transcript','speaker':'speaker_0'}]})
+        return Response({'segments':[{'start':0,'end':0,'text':''},{'start':.25,'end':1.5,'text':'API transcript','speaker':'speaker_0'}]})
 
     monkeypatch.setattr('argon_recordings.chunk_tasks.httpx.post',openai_post)
     with TestClient(app) as client:
@@ -93,7 +93,14 @@ def test_openai_transcription_uses_coordinator_key_and_publishes_diarization(tmp
         assert speakers['turns']==[{'start':.25,'end':1.5,'speaker':'speaker-0'}]
 
 
-def test_openai_full_audio_retry_reuses_persisted_mode(tmp_path, monkeypatch):
+@pytest.mark.parametrize("local_failure",[False,True])
+def test_openai_full_audio_retry_reuses_persisted_mode(tmp_path, monkeypatch, local_failure):
+    from argon_recordings import chunk_tasks
+    original = chunk_tasks.api_passages
+    if local_failure:
+        def fail(*args):
+            raise ValueError("interrupted validation")
+        monkeypatch.setattr(chunk_tasks,"api_passages",fail)
     monkeypatch.setenv('OPENAI_API_KEY','synthetic-transcription-key')
     app=create_app(Settings(tmp_path/'data',worker_tokens=TOKENS,reserve=0))
     requests=[]
@@ -104,7 +111,7 @@ def test_openai_full_audio_retry_reuses_persisted_mode(tmp_path, monkeypatch):
         def json(self): return {'segments':[{'start':.1,'end':.3,'text':'retry evidence','speaker':'speaker_0'}]}
     def openai_post(url, *, headers, data, files, timeout, trust_env, follow_redirects):
         requests.append(files['file'][1].read())
-        return Response(error=len(requests)==1)
+        return Response(error=not local_failure and len(requests)==1)
     monkeypatch.setattr('argon_recordings.chunk_tasks.httpx.post',openai_post)
     with TestClient(app) as client:
         pid=project(client)
@@ -122,10 +129,17 @@ def test_openai_full_audio_retry_reuses_persisted_mode(tmp_path, monkeypatch):
         with app.state.store.db() as db:
             mode=db.execute('SELECT openai_audio_mode FROM preparations WHERE job_id=(SELECT id FROM jobs WHERE recording_id=?)',(rid,)).fetchone()[0]
         assert mode=='full'
+        monkeypatch.setattr(chunk_tasks,"api_passages",original)
         retried=client.post(f'/api/recordings/{rid}/retry',params={'confirm_openai_charges':'true'})
         assert retried.status_code==200,retried.text
         assert client.get(f'/api/recordings/{rid}').json()['status']=='ready'
-        assert len(requests)==2 and requests[0]==requests[1]
+        if local_failure:
+            assert len(requests)==1
+            with app.state.store.db() as db:
+                assert db.execute('SELECT count(*) FROM audio_call_costs').fetchone()[0]==1
+                assert '_openai_response' not in db.execute('SELECT result FROM chunks').fetchone()[0]
+        else:
+            assert len(requests)==2 and requests[0]==requests[1]
         with app.state.store.db() as db:
             assert db.execute('SELECT openai_audio_mode FROM preparations WHERE job_id=(SELECT id FROM jobs WHERE recording_id=?)',(rid,)).fetchone()[0]=='full'
 
@@ -566,3 +580,13 @@ def test_preparation_preserves_disk_reserve(tmp_path):
                     run_once(transport,None,tmp_path,preparation_only=True)
         assert (app.state.store.root/'sources'/rid).is_file()
         assert client.get('/api/recordings/'+rid).json()['status']=='failed'
+
+
+def test_long_openai_turn_preserves_text_and_bounded_seek_points():
+    from argon_recordings.chunk_tasks import api_passages
+    text = 'una palabra ' * 1000
+    parts = list(api_passages(10, 120, text))
+    assert ''.join(p['text'] for p in parts) == text
+    assert parts[0]['start']==10 and parts[-1]['end']==120
+    assert all(0<p['end']-p['start']<=15 for p in parts)
+    assert all(a['end']==b['start'] for a,b in zip(parts, parts[1:]))
