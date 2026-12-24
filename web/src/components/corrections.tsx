@@ -133,11 +133,14 @@ export function Corrections({
             variant="ghost"
             onClick={() => setShowHistory(!showHistory)}
           >
-            {t("Corrections")}{pending.length ? ` (${pending.length})` : ""}
+            {t("Corrections")}
+            {pending.length ? ` (${pending.length})` : ""}
           </Button>
         )}
       </div>
-      {history.isError && <p role="alert">{t("Corrections could not be loaded.")}</p>}
+      {history.isError && (
+        <p role="alert">{t("Corrections could not be loaded.")}</p>
+      )}
       {showHistory && (
         <div className="correction-history">
           {history.data?.map((c) => (
@@ -222,9 +225,28 @@ export function Corrections({
               {t("Next passage")}
             </Button>
           </div>
-          <p className="correction-source">
-            {segments.find((s) => s.id === segmentId)?.text}
-          </p>
+          <div className="correction-context">
+            <strong>{t("Original passage")}</strong>
+            <p
+              className="correction-source"
+              onMouseUp={(event) => {
+                const selection = window.getSelection()
+                if (
+                  !selection ||
+                  !event.currentTarget.contains(selection.anchorNode) ||
+                  !event.currentTarget.contains(selection.focusNode)
+                )
+                  return
+                const value = selection.toString().trim()
+                if (value && value.length <= 150) {
+                  setPhrase(value)
+                  resetCandidates()
+                }
+              }}
+            >
+              {segments.find((s) => s.id === segmentId)?.text}
+            </p>
+          </div>
           <label>
             {t("Misheard text")}
             <Input
@@ -255,6 +277,31 @@ export function Corrections({
           </Button>
           {candidates && (
             <>
+              <div className="correction-match-heading">
+                <strong>{t("Review matching passages")}</strong>
+                <span>
+                  {candidates.length === 1
+                    ? t("1 match")
+                    : t("{count} matches", { count: candidates.length })}
+                </span>
+                {candidates.length > 1 && candidates.length <= 10 && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      setSelected(
+                        selected.length === candidates.length
+                          ? []
+                          : candidates.map((c) => c.id)
+                      )
+                    }
+                  >
+                    {selected.length === candidates.length
+                      ? t("Clear selection")
+                      : t("Select all matches")}
+                  </Button>
+                )}
+              </div>
               <div className="correction-candidates">
                 {candidates.map((c) => (
                   <label key={c.id}>
@@ -275,7 +322,11 @@ export function Corrections({
                   </label>
                 ))}
               </div>
+              {selected.length > 10 && (
+                <p role="status">{t("Choose up to 10 passages.")}</p>
+              )}
               <Button
+                className="correction-submit"
                 disabled={
                   !selected.length || selected.length > 10 || queue.isPending
                 }
@@ -283,7 +334,9 @@ export function Corrections({
               >
                 {queue.isPending
                   ? t("Queuing…")
-                  : t("Retranscribe selected ({length})", { length: selected.length })}
+                  : t("Retranscribe selected ({length})", {
+                      length: selected.length,
+                    })}
               </Button>
             </>
           )}

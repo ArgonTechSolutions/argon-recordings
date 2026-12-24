@@ -19,7 +19,7 @@ from .accounts import Accounts, AccountRequestBudget
 from .account_routes import install as install_accounts
 
 from .contracts import (ClaimRequest, Completion, Failure, Heartbeat, Project, ProjectCreate,
-                        Recording, RecordingCreate, RecordingRename, SearchHit, Transcript, Strict)
+                        Recording, RecordingCreate, RecordingRename, LibraryHit, SearchHit, Transcript, Strict)
 from .embeddings import Embeddings
 from .corrections import install as install_corrections
 from .recording_deletion import cleanup_media, remove_recording
@@ -484,6 +484,31 @@ def create_app(settings=None):
         if not row:
             raise HTTPException(404, 'Artifact not available')
         return FileResponse(row['path'], media_type='audio/wav' if row['kind'] == 'audio' else 'image/jpeg', headers={'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff'})
+
+    @app.get('/api/library', response_model=list[LibraryHit])
+    def library(request: Request, q: str = ''):
+        query = q.strip()[:150]
+        terms = re.findall(r'\w+', query)[:12]
+        scope = """ WHERE NOT EXISTS
+                    (SELECT 1 FROM archived_projects a WHERE a.project_id=r.project_id)"""
+        params = []
+        if app.state.accounts.enabled:
+            scope += " AND EXISTS (SELECT 1 FROM memberships m WHERE m.project_id=r.project_id AND m.user_id=?)"
+            params.append(request.state.account['id'])
+        with store().db() as db:
+            db.create_function('fold', 1, str.casefold)
+            db.execute('BEGIN')
+            fields = "r.project_id,r.id AS recording_id,r.title"
+            titles = db.execute(f"SELECT {fields},NULL AS start,NULL AS excerpt FROM recordings r" + scope +
+                " AND instr(fold(r.title),?) ORDER BY r.created DESC LIMIT 30", (*params,query.casefold())).fetchall()
+            if not terms:
+                return list(map(dict,titles))
+            match = ' AND '.join('"' + term + '"*' for term in terms)
+            speech = db.execute(f"""SELECT {fields},s.start,snippet(segment_search,0,'','','…',18) AS excerpt
+                FROM segment_search JOIN segments s ON s.id=segment_search.segment_id
+                JOIN recordings r ON r.id=s.recording_id """ + scope +
+                " AND segment_search MATCH ? ORDER BY bm25(segment_search) LIMIT 30", (*params,match)).fetchall()
+            return list(map(dict,[*titles,*speech]))
 
     def perform_search(project_id: str, q: str, mode: str = 'hybrid'):
         project_or_404(project_id)

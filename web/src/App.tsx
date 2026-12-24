@@ -6,7 +6,7 @@ import {
   useAccountSession,
 } from "@/components/accounts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowLeft,
   ArrowRight,
@@ -62,6 +62,7 @@ import {
   RemoveRecordingSource,
   RecordingActions,
 } from "@/components/recording-actions"
+import { LibrarySearch } from "@/components/library-search"
 import { AccountStorage } from "@/components/account-storage"
 import { MoveRecording } from "@/components/move-recording"
 import { UploadDialog } from "@/components/upload-recording"
@@ -126,6 +127,7 @@ function App() {
   const [moving, setMoving] = useState<Recording>()
   const [deleting, setDeleting] = useState<Recording>()
   const [removingSource, setRemovingSource] = useState<Recording>()
+  const cleaning = useIsMutating({ mutationKey:["clean-originals"] }) > 0
   const [storageOpen, setStorageOpen] = useState(false)
   const [title, setTitle] = useState("")
   const [visualTool, setVisualTool] = useState<"evidence" | "marks" | null>(
@@ -463,6 +465,21 @@ function App() {
             argon<span className="brand-subtitle">RECORDINGS</span>
           </span>
         </a>
+        {!preview && <LibrarySearch projects={projects.data ?? []}
+          openProject={goToLibrary}
+          openRecording={hit => {
+            goToLibrary(hit.project_id)
+            chooseRecording(hit.recording_id, hit.start ?? 0)
+            history.replaceState(null, "", "?" + new URLSearchParams({
+              project: hit.project_id, recording: hit.recording_id, at: String(hit.start ?? 0)
+            }))
+          }} />}
+        {account?.enabled && !preview && (
+          <button className="nav-item" onClick={() => { setMobileMenu(false); setStorageOpen(true) }}>
+            <HardDrive size={16} />
+            <span>{t("Storage")}</span>
+          </button>
+        )}
         <div className="section-label">
           {t("Projects")}{" "}
           <button
@@ -473,12 +490,6 @@ function App() {
             <Plus size={15} />
           </button>
         </div>
-        {account?.enabled && !preview && (
-          <button className="nav-item" onClick={() => { setMobileMenu(false); setStorageOpen(true) }}>
-            <HardDrive size={16} />
-            <span>{t("Storage")}</span>
-          </button>
-        )}
         <nav aria-label={t("Projects")} className="project-nav">
           {projects.data?.map((p) => (
             <button
@@ -1190,6 +1201,7 @@ function App() {
                               filter={speakerFilter}
                               setFilter={setSpeakerFilter}
                               health={health.data}
+                              pausePlayback={() => audio.current?.pause()}
                             />
                           )}
                         </div>
@@ -1458,8 +1470,8 @@ function App() {
           }}
         />
       )}
-      <Dialog open={storageOpen} onOpenChange={setStorageOpen}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <Dialog open={storageOpen} onOpenChange={v => { if(!cleaning) setStorageOpen(v) }}>
+        <DialogContent className="storage-dialog" showCloseButton={!cleaning}>
           <AccountStorage onChange={(id, archived) => {
             setStorageOpen(false)
             if (!archived) goToLibrary(id)

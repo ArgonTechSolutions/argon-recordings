@@ -36,5 +36,5 @@ with TestClient(create_app(Settings(root, worker_token='synthetic-browser-only')
     assert response.status_code == 200, response.text
     task = c.post('/api/worker/diarization/claim', headers=auth).json()
     response = c.post(f'/api/worker/diarization/{task["id"]}/complete', headers={**auth,'X-Lease-Id':task['lease_id']},
-                      json={'model':MODEL,'turns':[{'start':0,'end':10,'speaker':'speaker-0'}, {'start':10,'end':31,'speaker':'speaker-1'}]})
+                      json={'model':MODEL,'turns':[{'start':0,'end':10,'speaker':'speaker-0'}, {'start':10,'end':30.75,'speaker':'speaker-1'}, {'start':30.75,'end':31,'speaker':'speaker-2'}]})
     assert response.status_code == 200, response.text

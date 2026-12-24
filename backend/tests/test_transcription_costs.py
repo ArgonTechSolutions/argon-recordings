@@ -88,4 +88,10 @@ def test_diarized_token_usage_uncertain_and_rejected_attempts(client):
         assert generation.month_cost(db) == uncertain
         paid = reserve_audio_call(db, generation, 'chunk', rid, DIARIZED_MODEL, 10)
         settle_audio_call(db, paid, {'type':'tokens','input_tokens':100,'output_tokens':20})
-        assert generation.month_cost(db) == pytest.approx(uncertain + .00045)
+        assert generation.month_cost(db) == pytest.approx(uncertain + .0008)
+        assert db.execute("SELECT status FROM audio_call_costs WHERE id=?", (paid,)).fetchone()[0]=='estimated'
+        detailed = reserve_audio_call(db,generation,'another',rid,DIARIZED_MODEL,10)
+        settle_audio_call(db,detailed,{'type':'tokens','input_tokens':100,'output_tokens':20,
+                                      'input_token_details':{'audio_tokens':80,'text_tokens':20}})
+        assert tuple(db.execute('SELECT * FROM audio_token_usage WHERE call_id=?',(detailed,)).fetchone())==(detailed,100,80,20,20)
+        assert generation.month_cost(db)==pytest.approx(uncertain+.0008+.00073)

@@ -349,6 +349,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Library */
+        get: operations["library_api_library_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recordings/{rid}/correction-candidates": {
         parameters: {
             query?: never;
@@ -3827,6 +3844,19 @@ export interface components {
             /** Updated At */
             updated_at?: number | null;
         };
+        /** LibraryHit */
+        LibraryHit: {
+            /** Project Id */
+            project_id: string;
+            /** Recording Id */
+            recording_id: string;
+            /** Title */
+            title: string;
+            /** Start */
+            start: number | null;
+            /** Excerpt */
+            excerpt: string | null;
+        };
         /** LiveResult */
         LiveResult: {
             /** Text */
@@ -5855,6 +5885,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    library_api_library_get: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryHit"][];
                 };
             };
             /** @description Validation Error */

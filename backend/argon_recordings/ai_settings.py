@@ -25,6 +25,9 @@ CREATE INDEX IF NOT EXISTS archived_report_month ON archived_report_costs(period
 CREATE TABLE IF NOT EXISTS audio_call_costs(
  id TEXT PRIMARY KEY,chunk_id TEXT NOT NULL,recording_id TEXT NOT NULL,requester TEXT,
  period TEXT NOT NULL,model TEXT NOT NULL,seconds REAL NOT NULL,cost REAL NOT NULL,status TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audio_token_usage(
+ call_id TEXT PRIMARY KEY REFERENCES audio_call_costs(id) ON DELETE CASCADE,
+ input_tokens INTEGER NOT NULL, audio_tokens INTEGER, text_tokens INTEGER, output_tokens INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS audio_call_month ON audio_call_costs(period,requester);
 CREATE TABLE IF NOT EXISTS ai_user_caps(user_id TEXT PRIMARY KEY REFERENCES users(id),cap REAL);
 CREATE TABLE IF NOT EXISTS ai_user_defaults(id INTEGER PRIMARY KEY CHECK(id=1),cap REAL);
