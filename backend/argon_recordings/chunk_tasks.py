@@ -123,6 +123,20 @@ def build_diarization_mp3(wav_path, output_path, duration):
         temporary.unlink(missing_ok=True)
 
 
+def api_passages(start, end, text):
+    # Speakers can talk longer than the segment contract allows. Preserve
+    # every character and bound the estimated seek points to their turn.
+    while text:
+        cut = len(text)
+        if cut > 8192 or (end-start > 15 and len(text) > 80):
+            target = min(8192, max(1, round(len(text)*12/max(end-start, 12))))
+            space = text.rfind(' ', target//2, target)
+            cut = space+1 if space >= 0 else target
+        stop = end if cut == len(text) else start + (end-start)*cut/len(text)
+        yield Segment(start=start,end=stop,text=text[:cut],words=[]).model_dump()
+        start, text = stop, text[cut:]
+
+
 def run_openai_transcription(app, jid):
     store = app.state.store
     logger = logging.getLogger(__name__)
@@ -193,51 +207,60 @@ def run_openai_transcription(app, jid):
                     role = app.state.accounts.role(job['transcription_requester'], job['project_id'])
                     if role not in {'owner','editor'}:
                         raise HTTPException(403,'Access to this recording was removed before transcription')
-                from .transcription_costs import reserve_audio_call
-                call_id = reserve_audio_call(db, app.state.generation, row['id'], job['rid'],
-                                             'gpt-4o-transcribe-diarize' if job['diarize'] else 'gpt-transcribe',
-                                             row['end']-row['start'])
+                cached = json.loads(row['result']) if row['result'] else None
+                if cached is None:
+                    from .transcription_costs import reserve_audio_call
+                    call_id = reserve_audio_call(db, app.state.generation, row['id'], job['rid'],
+                                                 'gpt-4o-transcribe-diarize' if job['diarize'] else 'gpt-transcribe',
+                                                 row['end']-row['start'])
                 db.execute("UPDATE chunks SET state='running',worker='openai-api',attempts=attempts+1,lease_until=? WHERE id=?", (time.time()+360,row['id']))
                 completed_seconds = db.execute("SELECT coalesce(sum(core_end-core_start),0) FROM chunks WHERE job_id=? AND state='completed' AND boundary=0",(jid,)).fetchone()[0]
                 db.execute("UPDATE jobs SET stage=?,progress=? WHERE id=?", ('Transcribing with OpenAI',.1+.8*completed_seconds/prep['duration'],jid))
-            with app.state.generation._key_lock:
-                api_key = app.state.generation.key
-            if not api_key:
-                from .transcription_costs import release_audio_call
-                with store.db() as db:
-                    release_audio_call(db,call_id)
-                call_id=None
-                from .transcription_costs import AudioAdmissionError
-                raise AudioAdmissionError('OpenAI transcription is disabled or has no API key configured.')
-            model = 'gpt-4o-transcribe-diarize' if job['diarize'] else 'gpt-transcribe'
-            fields = {'model': model}
-            if job['diarize']:
-                fields.update(response_format='diarized_json',chunking_strategy='auto')
-                if job['language'] != 'auto':
-                    fields['language'] = job['language']
+            if cached is not None:
+                result = cached['_openai_response']
             else:
-                fields['response_format'] = 'json'
-                if job['language'] != 'auto':
-                    fields['languages[]'] = job['language']
-            media_type = 'audio/mpeg' if full_audio_path else 'audio/wav'
-            upload_name = 'audio.mp3' if full_audio_path else 'audio.wav'
-            with path.open('rb') as audio:
-                response = httpx.post('https://api.openai.com/v1/audio/transcriptions',
-                    headers={'Authorization':'Bearer '+api_key},
-                    data=fields, files={'file':(upload_name,audio,media_type)},
-                    timeout=httpx.Timeout(connect=10,read=300,write=60,pool=10),
-                    trust_env=False,follow_redirects=False)
-            if not 200 <= response.status_code < 300:
-                if 300 <= response.status_code < 400 or 400 <= response.status_code < 500 and response.status_code != 408:
+                with app.state.generation._key_lock:
+                    api_key = app.state.generation.key
+                if not api_key:
                     from .transcription_costs import release_audio_call
                     with store.db() as db:
-                        release_audio_call(db, call_id)
-                    call_id = None
-                raise RuntimeError(f'OpenAI transcription failed (HTTP {response.status_code}); the request was not retried')
-            result = response.json()
-            from .transcription_costs import settle_audio_call
-            with store.db() as db:
-                settle_audio_call(db, call_id, result.get('usage'))
+                        release_audio_call(db,call_id)
+                    call_id=None
+                    from .transcription_costs import AudioAdmissionError
+                    raise AudioAdmissionError('OpenAI transcription is disabled or has no API key configured.')
+                model = 'gpt-4o-transcribe-diarize' if job['diarize'] else 'gpt-transcribe'
+                fields = {'model': model}
+                if job['diarize']:
+                    fields.update(response_format='diarized_json',chunking_strategy='auto')
+                    if job['language'] != 'auto':
+                        fields['language'] = job['language']
+                else:
+                    fields['response_format'] = 'json'
+                    if job['language'] != 'auto':
+                        fields['languages[]'] = job['language']
+                media_type = 'audio/mpeg' if full_audio_path else 'audio/wav'
+                upload_name = 'audio.mp3' if full_audio_path else 'audio.wav'
+                with path.open('rb') as audio:
+                    response = httpx.post('https://api.openai.com/v1/audio/transcriptions',
+                        headers={'Authorization':'Bearer '+api_key},
+                        data=fields, files={'file':(upload_name,audio,media_type)},
+                        timeout=httpx.Timeout(connect=10,read=300,write=60,pool=10),
+                        trust_env=False,follow_redirects=False)
+                if not 200 <= response.status_code < 300:
+                    if 300 <= response.status_code < 400 or 400 <= response.status_code < 500 and response.status_code != 408:
+                        from .transcription_costs import release_audio_call
+                        with store.db() as db:
+                            release_audio_call(db, call_id)
+                        call_id = None
+                    raise RuntimeError(f'OpenAI transcription failed (HTTP {response.status_code}); the request was not retried')
+                result = response.json()
+                from .transcription_costs import settle_audio_call
+                with store.db() as db:
+                    settle_audio_call(db, call_id, result.get('usage'))
+                    # Persist the paid response before validating passages. Retry
+                    # replaces this checkpoint with the normalized chunk result.
+                    db.execute("UPDATE chunks SET result=? WHERE id=? AND state='running'",
+                               (json.dumps({'_openai_response':result}),row['id']))
             call_id = None
             segment_values, speaker_turns = [], []
             if job['diarize']:
@@ -245,17 +268,24 @@ def run_openai_transcription(app, jid):
                 for item in result.get('segments', []):
                     start, end, text = item.get('start'), item.get('end'), item.get('text', '')
                     label = item.get('speaker')
+                    if isinstance(text,str) and not text.strip():
+                        continue
                     if (type(start) not in (int,float) or type(end) not in (int,float) or
                             not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start or
-                            end > row['end']-row['start']+.01 or not isinstance(text,str)):
+                            end > row['end']-row['start']+.1 or not isinstance(text,str)):
                         raise RuntimeError('OpenAI returned an invalid diarized timeline')
-                    segment_values.append(Segment(start=start,end=end,text=text,words=[]).model_dump())
+                    end = min(end, row['end']-row['start'])
+                    if start >= end:
+                        raise RuntimeError('OpenAI returned an invalid diarized timeline')
+                    segment_values.extend(api_passages(start,end,text))
                     if isinstance(label,str) and label:
                         if label not in labels:
                             labels[label] = f'speaker-{speaker_sequence}'
                             speaker_sequence += 1
                         speaker = labels[label]
                         speaker_turns.append({'start':start,'end':end,'speaker':speaker})
+                if not segment_values and str(result.get('text') or '').strip():
+                    raise RuntimeError('OpenAI returned text without a diarized timeline')
             else:
                 text = result.get('text')
                 if not isinstance(text,str):
@@ -313,7 +343,8 @@ def run_openai_transcription(app, jid):
             db.execute("UPDATE api_transcription_runs SET state='failed',error=? WHERE job_id=?", (safe_message,jid))
             db.execute("UPDATE jobs SET state='failed',stage='OpenAI transcription failed' WHERE id=?", (jid,))
             db.execute("UPDATE recordings SET status='failed',error=? WHERE id=(SELECT recording_id FROM jobs WHERE id=?)", (safe_message,jid))
-        logger.warning('OpenAI transcription failed job=%s reason=%s', jid, safe_message)
+        logger.warning('OpenAI transcription failed job=%s reason=%s type=%s line=%s', jid, safe_message,
+                       type(exc).__name__, exc.__traceback__.tb_lineno)
 
 
 def recover_openai_transcriptions(app):
