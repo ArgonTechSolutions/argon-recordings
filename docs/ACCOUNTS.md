@@ -139,3 +139,15 @@ Keep provider endpoints HTTPS and use a confidential OIDC client supporting auth
 Tests cover local login/logout, CSRF, hashed storage, one-time invitation/reset replay, rate limiting, account suspension, ownership protection, cross-project access to search/media/corrections/uploads/events, actual Authlib signed-token checks, and live SSE revocation. Disposable browser tests exercise separate app/admin login, invitation acceptance, project-membership UI, viewer restrictions, policy changes, suspension without reloading, and mobile layouts. These are local test results, not a public deployment or a live-provider interoperability claim.
 
 The account/admin JSON request budget is 64 KiB. Verification is bounded to one Argon2 operation at a time. Session retention is bounded per user/audience; expired challenge/rate-limit entries are pruned. The current account flow uses manually shared links; it does not send email or require an SMTP account. Account role changes are audited without recording passwords, session tokens, invitation tokens or OIDC client secrets. Keep one API process: the shared in-memory event broker cannot relay writes from multiple API replicas.
+
+### Private administration hostname
+
+For an HTTPS deployment, set `private_admin = true` in `[auth]` only after
+provisioning private DNS, TLS and the proxy for `admin.<public hostname>`.
+Keep `public_url` unchanged. The panel lives at `/admin/` on the new host.
+Preserve Host at each proxy, restrict the new listener to authorized private
+peers, and block administrative routes on the public edge. If OIDC is enabled,
+register the additional HTTPS callback at `/api/auth/oidc/callback` on the new
+host. Existing passkeys keep the original RP ID. Administrators sign in again
+with host-only cookies. Invitations and password resets use the public site.
+To revert, turn the option off and restart before removing private DNS.

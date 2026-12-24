@@ -34,7 +34,7 @@ class WorkerCapabilities(Strict):
 
 
 class Settings:
-    def __init__(self, data=None, worker_token=None, max_upload=None, reserve=1024**3, embeddings=None, auth_mode=None, public_url=None, allow_totp=None, worker_tokens=None, worker_limit=1, chunk_seconds=180, overlap_seconds=2):
+    def __init__(self, data=None, worker_token=None, max_upload=None, reserve=1024**3, embeddings=None, auth_mode=None, public_url=None, allow_totp=None, worker_tokens=None, worker_limit=1, chunk_seconds=180, overlap_seconds=2, private_admin=None):
         value = os.environ.get('RECORDINGS_ALLOW_TOTP', 'false') if allow_totp is None else allow_totp
         if type(value) is not bool and (not isinstance(value, str) or value not in {'true', 'false'}):
             raise ValueError('RECORDINGS_ALLOW_TOTP must be true or false')
@@ -46,6 +46,7 @@ class Settings:
             raise ValueError('Invalid bounded chunk configuration')
         self.worker_limit, self.chunk_seconds, self.overlap_seconds = worker_limit, chunk_seconds, overlap_seconds
         self.auth_mode = auth_mode or os.environ.get("RECORDINGS_AUTH_MODE", "local")
+        self.private_admin = private_admin if private_admin is not None else os.environ.get("RECORDINGS_PRIVATE_ADMIN") == "true"
         self.public_url = public_url if public_url is not None else os.environ.get("RECORDINGS_PUBLIC_URL", "")
         from .remote_embeddings import RemoteEmbeddings
         profile = os.environ.get('RECORDINGS_EMBEDDING_PROFILE', 'large')
@@ -78,7 +79,7 @@ def create_app(settings=None):
         app.state.worker_capabilities = {}
         from .operational_logs import record
         with app.state.store.db() as db:record(db,'app','system','info','app-started','Main application started; worker contact state is being rebuilt.')
-        app.state.accounts = Accounts(app.state.store, settings.auth_mode, settings.public_url, settings.allow_totp)
+        app.state.accounts = Accounts(app.state.store, settings.auth_mode, settings.public_url, settings.allow_totp, settings.private_admin)
         if app.state.accounts.enabled:
             app.state.accounts.oidc_config()
         app.state.upload_lock = asyncio.Lock()
@@ -134,6 +135,8 @@ def create_app(settings=None):
             hosts.add('api')
         if manager.public_url:
             hosts.add(urlsplit(manager.public_url).hostname)
+        if manager.admin_url:
+            hosts.add(urlsplit(manager.admin_url).hostname)
         raw_hosts = [value.decode('latin-1') for key, value in request.scope['headers'] if key.lower() == b'host']
         try:
             raw_host = raw_hosts[0] if len(raw_hosts) == 1 else ''
@@ -152,6 +155,14 @@ def create_app(settings=None):
         allowed_origins = {str(request.base_url).rstrip('/')}
         if manager.public_url:
             allowed_origins.add(manager.public_url)
+        if manager.admin_url:
+            admin_host = urlsplit(manager.admin_url).netloc
+            private = raw_host.lower() in {admin_host, admin_host + ':443'}
+            request.state.private_admin = private
+            allowed_origins = {manager.admin_url if private else manager.public_url}
+            path = request.scope['path']
+            if not private and any(path == root or path.startswith(root + '/') for root in ('/admin', '/api/admin', '/api/auth/mfa')):
+                return JSONResponse({'detail': 'Not found'}, status_code=404)
         if origin and origin not in allowed_origins:
             return JSONResponse({'detail': 'Cross-origin access denied'}, status_code=403)
         oauth_navigation = (request.method=='GET' and request.headers.get('sec-fetch-mode')=='navigate'

@@ -34,6 +34,7 @@ def api_args(config, installed, label=None):
     args = common(config, config['name'], 'api', config['api_cpus'], config['api_memory'] * 1024**3)
     args += ['-p', f"127.0.0.1:{config['port']}:8000", '-v', prefix(config) + '-data:/data',
              '-e', 'RECORDINGS_AUTH_MODE=' + config['auth_mode'], '-e', 'RECORDINGS_PUBLIC_URL=' + config['public_url'],
+             '-e', 'RECORDINGS_PRIVATE_ADMIN=' + str(config.get('private_admin', False)).lower(),
              '-e', 'RECORDINGS_ALLOW_TOTP=' + str(config['allow_totp']).lower(),
              '-e', 'RECORDINGS_MAX_UPLOAD_MB=' + str(config['max_upload_mb']),
              '-e', 'RECORDINGS_WORKER_COUNT=' + str(config['workers']),
