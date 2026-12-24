@@ -511,8 +511,11 @@ function App() {
           <X size={18} />
         </button>
         <a href={preview ? "?preview=1" : "/"} className="brand">
+          <span className="brand-mark">
+            <Layers3 size={21} />
+          </span>
           <span>
-            <img src="/argon-blanco.png" alt="Argon" width="116" height="32" />
+            <img src="/argon-blanco.png" alt="Argon" width="94" height="26" />
             <span className="brand-subtitle">RECORDINGS</span>
           </span>
         </a>
