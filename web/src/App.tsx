@@ -564,11 +564,11 @@ function App() {
             >
               <Menu size={20} />
             </button>
-            <span>{t("Projects")}</span>
-            <ChevronRight size={14} />
-            <strong>
-              {page === "library" ? t("Recording library") : activeProject?.name}
-            </strong>
+            {page === "library" ? (
+              <h1>{t("Recording library")}</h1>
+            ) : (
+              <strong>{activeProject?.name}</strong>
+            )}
           </div>
           {page !== "library" && (
             <div className="top-actions">
@@ -596,11 +596,17 @@ function App() {
         <div className="content-shell">
           {page === "library" ? (
             <>
-              <section className="page-heading">
-                <h1>{activeProject?.name ?? t("Recordings")}</h1>
-                {account?.enabled && activeProject?.role === "owner" &&
-                  !preview && <ProjectMembers projectId={activeProject.id} />}
-              </section>
+              {activeProject && (
+                <section className="page-heading">
+                  <div className="project-context">
+                    <Folder size={18} />
+                    <span>{t("Current project")}</span>
+                    <h2>{activeProject.name}</h2>
+                  </div>
+                  {account?.enabled && activeProject.role === "owner" &&
+                    !preview && <ProjectMembers projectId={activeProject.id} />}
+                </section>
+              )}
               {projects.isSuccess && (activeProject || !projectId) && (
                 <div className="library-start">
                   <button disabled={preview || !canEdit} onClick={() => start("live")}
@@ -627,7 +633,7 @@ function App() {
             <>
               <div className="recording-nav">
                 <button className="library-back" onClick={() => goToLibrary()}>
-                  <ArrowLeft size={16} /> {t("All recordings")}
+                  <ArrowLeft size={16} /> {t("Back to library")}
                 </button>
                 {current && recordings.data && recordings.data.length > 1 && (
                   <ValueSelect

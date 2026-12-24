@@ -43,22 +43,53 @@
   font-weight: 620;
   box-shadow: inset 3px 0 var(--highlight);
 }
-.is-library .topbar {
-  height: 58px;
-}
-.is-library .breadcrumbs {
-  font-size: 14px;
-}
-.is-library .breadcrumbs strong {
-  display: block;
-  font-size: 14px;
-  max-width: none;
-}
+.is-library .topbar,
 .is-library .content-shell {
   max-width: 1200px;
+  margin-inline: auto;
 }
-.is-library .page-heading h1 {
+.is-library .topbar {
+  height: auto;
+  border: 0;
+  padding-top: 26px;
+}
+.is-library .breadcrumbs h1 {
+  margin: 0;
+  color: var(--foreground);
   font-weight: 610;
+  font-size: clamp(23px, 2.4vw, 34px);
+  letter-spacing: -0.03em;
+}
+.is-library .content-shell {
+  padding-top: 14px;
+}
+.is-library .page-heading {
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.project-context {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: var(--ink);
+  font-size: 14px;
+  min-width: 0;
+}
+.project-context h2 {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .is-library .topbar {
+    padding: 12px 16px 0;
+  }
+  .is-library .breadcrumbs h1 {
+    font-size: clamp(18px, 5.5vw, 23px);
+  }
 }
 .is-library .page-heading button,
 .is-library .first-project button,

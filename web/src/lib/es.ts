@@ -142,6 +142,7 @@ export const es = {
   "An open-source project by": "Un proyecto de código abierto de",
   "Dismiss navigation overlay": "Cerrar menú de navegación",
   "Open navigation": "Abrir navegación",
+  "Current project": "Proyecto actual",
   "Recording library": "Biblioteca de grabaciones",
   "Record live": "Grabar en vivo",
   "Upload file": "Subir archivo",
