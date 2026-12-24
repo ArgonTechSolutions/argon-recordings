@@ -4994,6 +4994,53 @@
         }
       }
     },
+    "/api/recordings/{rid}/speakers/merge": {
+      "post": {
+        "summary": "Merge Speakers",
+        "operationId": "merge_speakers_api_recordings__rid__speakers_merge_post",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeSpeakers"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recordings/{rid}/speakers/{sid}": {
       "put": {
         "summary": "Rename",
@@ -12366,6 +12413,39 @@
           "role"
         ],
         "title": "Member"
+      },
+      "MergeSpeakers": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Revision"
+          },
+          "expected_source_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Source Sha256"
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^speaker-[0-9]{1,9}$",
+            "title": "Source"
+          },
+          "destination": {
+            "type": "string",
+            "pattern": "^speaker-[0-9]{1,9}$",
+            "title": "Destination"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision",
+          "expected_source_sha256",
+          "source",
+          "destination"
+        ],
+        "title": "MergeSpeakers"
       },
       "MonthlyUsage": {
         "properties": {

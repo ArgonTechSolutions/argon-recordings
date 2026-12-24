@@ -35,6 +35,28 @@ class RenameSpeaker(MarkMutation):
     label: str = Field(min_length=1, max_length=80, pattern=r'\S')
 
 
+class MergeSpeakers(MarkMutation):
+    source: str = Field(pattern=r'^speaker-[0-9]{1,9}$')
+    destination: str = Field(pattern=r'^speaker-[0-9]{1,9}$')
+
+
+def speaker_aliases(db, rid):
+    # Newer merges resolve first, so A → B → C takes one pass. Undo leaves
+    # the automatic turns and the original manual assignments intact.
+    aliases = {}
+    for source, destination in db.execute(
+            "SELECT target,previous FROM speaker_edit_history WHERE recording_id=? "
+            "AND kind='merge' AND undone=0 ORDER BY revision DESC", (rid,)):
+        aliases[source] = aliases.get(destination, destination)
+    return aliases
+
+
+def apply_aliases(aliases, items):
+    for item in items:
+        if item['speaker'] in aliases:
+            item['speaker'] = aliases[item['speaker']]
+
+
 class OverrideInput(Strict):
     interval: TimelineRange
     speaker: str | None = Field(default=None, pattern=r'^speaker-[0-9]{1,9}$')
@@ -116,10 +138,14 @@ def stable_turns(db, rid, turns):
 
 
 def review_projection(db, rid, turns, offset=0, limit=500):
-    overrides = [OverrideView(id=r['id'], **json.loads(r['payload'])) for r in db.execute(
+    aliases = speaker_aliases(db, rid)
+    apply_aliases(aliases, turns)
+    overrides = [dict(id=r['id'], **json.loads(r['payload'])) for r in db.execute(
         'SELECT id,payload FROM speaker_overrides WHERE recording_id=? AND deleted=0 ORDER BY revision', (rid,))]
+    apply_aliases(aliases, overrides)
+    overrides = [OverrideView(**o) for o in overrides]
     names = [SpeakerName(id=r['id'], label=r['label'] or f'Speaker {int(r["id"].split("-")[1])+1}')
-             for r in db.execute('SELECT id,label FROM speaker_identities WHERE recording_id=? ORDER BY id', (rid,))]
+             for r in db.execute('SELECT id,label FROM speaker_identities WHERE recording_id=? ORDER BY id', (rid,)) if r['id'] not in aliases]
     raw = {}
     for turn in turns:
         raw.setdefault(turn['speaker'], []).append((turn['start'], turn['end']))
@@ -217,13 +243,26 @@ def install(app, get_store):
             history(db,rid,'create',sid,None,state.versions.speakers+1)
         return SpeakerName(id=sid,label=label)
 
+    @app.post('/api/recordings/{rid}/speakers/merge')
+    def merge_speakers(rid: str, body: MergeSpeakers):
+        store = get_store()
+        with store.db() as db:
+            db.execute('BEGIN IMMEDIATE'); state = check(db,store,rid,body)
+            pair = {body.source, body.destination}
+            rows = db.execute('SELECT id FROM speaker_identities WHERE recording_id=? AND id IN (?,?)',
+                              (rid, body.source, body.destination)).fetchall()
+            if len(rows) != 2 or pair.intersection(speaker_aliases(db, rid)):
+                raise HTTPException(409, 'Choose two different current speakers')
+            history(db, rid, 'merge', body.source, body.destination, state.versions.speakers+1)
+        return {'ok': True}
+
     @app.put('/api/recordings/{rid}/speakers/{sid}')
     def rename(rid: str, sid: str, body: RenameSpeaker):
         store = get_store()
         with store.db() as db:
             db.execute('BEGIN IMMEDIATE'); state = check(db,store,rid,body)
             row = db.execute('SELECT label FROM speaker_identities WHERE recording_id=? AND id=?', (rid,sid)).fetchone()
-            if not row: raise HTTPException(404, 'Speaker not found')
+            if not row or sid in speaker_aliases(db, rid): raise HTTPException(404, 'Speaker not found')
             history(db,rid,'rename',sid,row['label'],state.versions.speakers+1)
             db.execute('UPDATE speaker_identities SET label=? WHERE recording_id=? AND id=?', (body.label.strip(),rid,sid))
         return {'ok': True}
@@ -238,7 +277,7 @@ def install(app, get_store):
             except ValueError as exc: raise HTTPException(422, str(exc)) from exc
             if body.override.interval.end <= body.override.interval.start:
                 raise HTTPException(422, 'Speaker assignment requires a non-empty range')
-            if body.override.speaker and not db.execute('SELECT 1 FROM speaker_identities WHERE recording_id=? AND id=?', (rid,body.override.speaker)).fetchone():
+            if body.override.speaker and (body.override.speaker in speaker_aliases(db, rid) or not db.execute('SELECT 1 FROM speaker_identities WHERE recording_id=? AND id=?', (rid,body.override.speaker)).fetchone()):
                 raise HTTPException(404, 'Speaker not found')
             oid = identity(); revision = state.versions.speakers+1
             db.execute('INSERT INTO speaker_overrides VALUES(?,?,?,?,0)', (oid,rid,body.override.model_dump_json(),revision))
@@ -275,7 +314,7 @@ def install(app, get_store):
                         json.loads(o['payload'])['speaker'] == event['target'] for o in overrides):
                     raise HTTPException(409, 'Speaker is in use; undo its range edits first')
                 db.execute('DELETE FROM speaker_identities WHERE recording_id=? AND id=?', (rid,event['target']))
-            else:
+            elif event['kind'] in ('reset', 'override'):
                 db.execute('UPDATE speaker_overrides SET deleted=? WHERE id=?', (0 if event['kind']=='reset' else 1,event['target']))
             db.execute('UPDATE speaker_edit_history SET undone=1 WHERE id=?', (event['id'],))
             db.execute('UPDATE evidence_versions SET speakers=? WHERE recording_id=?', (state.versions.speakers+1,rid))

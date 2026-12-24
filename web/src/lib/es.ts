@@ -1,5 +1,14 @@
 // English source messages are the keys. Keep interpolation names unchanged.
 export const es = {
+  "Same person? {name}": "¿Es la misma persona? {name}",
+  "{name} · Voice {number}": "{name} · Voz {number}",
+  "Listen to both voices. Merging assigns all their passages to one person in this recording. You can undo it.": "Escucha las voces antes de unirlas. Todos sus fragmentos se asignarán a una sola persona en esta grabación. Puedes deshacerlo.",
+  "Merge both voices": "Unir ambas voces",
+  "Merge voice {number} with voice 1": "Unir la voz {number} con la voz 1",
+  "Voices merged": "Voces unidas",
+  "Choose two different current speakers": "Elige dos hablantes distintos de la lista actual.",
+  "Speaker not found": "No se encontró al hablante.",
+  "Speaker annotations changed; refresh before editing": "Los hablantes cambiaron. Actualiza antes de editar.",
   "Speaker edits ({count})": "Cambios de hablante ({count})",
   "Review short clips": "Revisar fragmentos breves",
   "Review short clips ({count})": "Revisar fragmentos breves ({count})",

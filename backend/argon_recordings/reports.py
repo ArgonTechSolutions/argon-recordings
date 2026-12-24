@@ -208,6 +208,7 @@ def checked_image(path):
 
 
 def speaker_snapshot(db,rid,reference,scope):
+    from .speaker_review import apply_aliases, speaker_aliases
     raw=db.execute('SELECT * FROM diarization_results WHERE recording_id=?',(rid,)).fetchone()
     stale=bool(raw and (raw['source_sha256']!=reference.source_sha256 or raw['transcript_version']!=reference.versions.transcript))
     turns=[t for t in json.loads(raw['turns']) if t['start']<scope.end and t['end']>scope.start] if raw and not stale else []
@@ -216,6 +217,9 @@ def speaker_snapshot(db,rid,reference,scope):
         item=json.loads(row['payload']);interval=item['interval']
         if interval['start']<scope.end and interval['end']>scope.start:
             overrides.append({'id':row['id'],**item})
+    aliases = speaker_aliases(db, rid)
+    apply_aliases(aliases, turns)
+    apply_aliases(aliases, overrides)
     ids={t['speaker'] for t in turns}|{o['speaker'] for o in overrides if o['speaker']}
     names=[dict(row) for row in db.execute('SELECT id,label FROM speaker_identities WHERE recording_id=? ORDER BY id',(rid,)) if row['id'] in ids]
     return {'model':raw['model'] if raw else None,'automatic_stale':stale,'labels_are_user_assertions':True,

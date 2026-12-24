@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   Save,
+  Merge,
   ChevronRight,
   ChevronLeft,
   UserRoundPen,
@@ -178,8 +179,10 @@ export function SpeakerReview({
     mutationFn: async ({
       action,
       id,
+      destination,
     }: {
       action:
+        | "merge"
         | "create"
         | "rename"
         | "assign"
@@ -189,6 +192,7 @@ export function SpeakerReview({
         | "cancel"
         | "more"
       id?: string
+      destination?: string
     }) => {
       if (action === "more") {
         const query = new URLSearchParams({
@@ -210,6 +214,40 @@ export function SpeakerReview({
       const expected = {
         expected_revision: state?.revision ?? 0,
         expected_source_sha256: evidence.data?.source_sha256,
+      }
+      if (action === "merge") {
+        stopPreview()
+        return request(base + "/speakers/merge", {
+          method: "POST",
+          body: JSON.stringify({ ...expected, source: id, destination }),
+        })
+      }
+      if (action === "assign") {
+        const override = {
+          interval: { start, end },
+          speaker: target === "unknown" ? null : target,
+        }
+        const saved = await request<{ id: string }>(
+          base + "/speaker-overrides",
+          {
+            method: "POST",
+            body: JSON.stringify({ ...expected, override }),
+          }
+        )
+        // The server increments the revision once per accepted assignment.
+        // Keep a newer event-stream snapshot if another edit already arrived.
+        const queryKey = ["speakers", recording.id]
+        await cache.cancelQueries({ queryKey })
+        cache.setQueryData<Speakers>(queryKey, (previous) => {
+          if (!previous || previous.revision !== expected.expected_revision)
+            return previous
+          return {
+            ...previous,
+            revision: previous.revision + 1,
+            overrides: [...previous.overrides, { ...override, id: saved.id }],
+          }
+        })
+        return
       }
       if (action === "create") {
         const speaker = await request<{ id: string }>(base + "/speakers", {
@@ -241,11 +279,9 @@ export function SpeakerReview({
       const path =
         action === "rename"
           ? `/speakers/${id}`
-          : action === "assign"
-            ? "/speaker-overrides"
-            : action === "reset"
-              ? `/speaker-overrides/${id}/reset`
-              : "/speakers/undo"
+          : action === "reset"
+            ? `/speaker-overrides/${id}/reset`
+            : "/speakers/undo"
       return request(base + path, {
         method: action === "rename" ? "PUT" : "POST",
         body: JSON.stringify({
@@ -257,24 +293,17 @@ export function SpeakerReview({
                   state!.speakers.find((s) => s.id === id)!.label,
               }
             : {}),
-          ...(action === "assign"
-            ? {
-                override: {
-                  interval: { start, end },
-                  speaker: target === "unknown" ? null : target,
-                },
-              }
-            : {}),
         }),
       })
     },
     onSuccess: async (_, variables) => {
       if (variables.action !== "more") {
-        await Promise.all(
+        const refresh = Promise.all(
           ["speakers", "evidence"].map((key) =>
             cache.invalidateQueries({ queryKey: [key, recording.id] })
           )
         )
+        if (variables.action !== "assign") await refresh
         void cache.invalidateQueries({
           queryKey: ["recordings", recording.project_id],
         })
@@ -296,7 +325,7 @@ export function SpeakerReview({
           ? t("Speaker added")
           : t("Changes saved")
     )
-    if (screen === "review") {
+    if (screen === "review" || (screen === "voices" && action === "undo")) {
       setTarget("")
       return
     }
@@ -338,9 +367,36 @@ export function SpeakerReview({
       named: !number,
     }
   })
-  const names = stats.sort(
-    (a, b) => Number(a.brief) - Number(b.brief) || b.duration - a.duration
-  )
+  const groups = new Map<string, typeof stats>()
+  for (const person of stats) {
+    if (!person.named) continue
+    const key = person.label
+      .normalize("NFC")
+      .trim()
+      .replace(/\s+/g, " ")
+      .toLowerCase()
+    const group = groups.get(key) ?? []
+    group.push(person)
+    groups.set(key, group)
+  }
+  const duplicates = [...groups.values()].filter((group) => group.length > 1)
+  const displayNames = new Map<string, string>()
+  for (const group of duplicates) {
+    group.forEach((person, index) =>
+      displayNames.set(
+        person.id,
+        t("{name} · Voice {number}", { name: person.label, number: index + 1 })
+      )
+    )
+  }
+  const names = stats
+    .map((person) => ({
+      ...person,
+      display: displayNames.get(person.id) ?? person.label,
+    }))
+    .sort(
+      (a, b) => Number(a.brief) - Number(b.brief) || b.duration - a.duration
+    )
   const main = names.filter((s) => !s.brief)
   // Automatic turns are immutable. Never offer a manually reviewed range again.
   const clips = names
@@ -351,7 +407,7 @@ export function SpeakerReview({
               ({ interval }) =>
                 interval.start < turn.end && interval.end > turn.start
             )
-            return covered ? [] : [{ ...turn, label: s.label }]
+            return covered ? [] : [{ ...turn, label: s.display }]
           })
         : []
     )
@@ -360,6 +416,15 @@ export function SpeakerReview({
     (clip) => clip.start === start && clip.end === end && clip.speaker === voice
   )
   const clip = clips[clipIndex]
+  const nextClip =
+    clip &&
+    (clips.find((c) => c.start >= end) ?? clips.find((c) => c.end <= start))
+  const finishAssignment = () => {
+    if (screen === "review" && nextClip) {
+      reviewClip(clips.indexOf(nextClip))
+      setMessage(t("Changes saved"))
+    } else finishChange("assign")
+  }
   const show = (next: Screen) => {
     stopPreview()
     setMessage("")
@@ -376,6 +441,67 @@ export function SpeakerReview({
     setTarget("")
     show("review")
   }
+  const mergeRow = (person: (typeof stats)[number]) => {
+    const sample =
+      person.turns[0] ??
+      state?.overrides.find((o) => o.speaker === person.id)?.interval
+    return (
+      <div className="voice-row" key={person.id}>
+        <strong>{displayNames.get(person.id)}</strong>
+        {sample && (
+          <SampleButton
+            playing={previewing === person.id}
+            onStop={stopPreview}
+            onPlay={() =>
+              playSample(
+                person.id,
+                Math.max(0, sample.start - 1),
+                sample.end + 1
+              )
+            }
+          />
+        )}
+      </div>
+    )
+  }
+  const mergeChoices = duplicates.map(([keep, ...others]) => (
+    <details key={keep.id} className="speaker-merge">
+      <summary>{t("Same person? {name}", { name: keep.label })}</summary>
+      <p>
+        {t(
+          "Listen to both voices. Merging assigns all their passages to one person in this recording. You can undo it."
+        )}
+      </p>
+      {[keep, ...others].map(mergeRow)}
+      {others.map((source, index) => (
+        <PromiseButton
+          key={source.id}
+          icon={Merge}
+          label={
+            others.length === 1
+              ? t("Merge both voices")
+              : t("Merge voice {number} with voice 1", { number: index + 2 })
+          }
+          disabled={busy}
+          pendingLabel={t("Saving…")}
+          action={() =>
+            change.mutateAsync({
+              action: "merge",
+              id: source.id,
+              destination: keep.id,
+            })
+          }
+          onBusyChange={holdEditor}
+          onSuccess={() => {
+            if (filter === source.id) setFilter(keep.id)
+            if (target === source.id) setTarget(keep.id)
+            if (voice === source.id) setVoice(keep.id)
+            setMessage(t("Voices merged"))
+          }}
+        />
+      ))}
+    </details>
+  ))
   const reviewChoice = clips.length > 0 && (
     <button className="guide-choice" onClick={() => reviewClip(0)}>
       <AudioLines />
@@ -423,7 +549,7 @@ export function SpeakerReview({
           }}
         >
           <span>
-            <b>{s.label}</b>
+            <b>{s.display}</b>
             <small>{t("Change name")}</small>
           </span>
           <ChevronRight />
@@ -475,7 +601,7 @@ export function SpeakerReview({
           items={[
             { value: "all", label: t("All speakers") },
             { value: "unknown", label: t("Unknown") },
-            ...names.map((s) => ({ value: s.id, label: s.label })),
+            ...names.map((s) => ({ value: s.id, label: s.display })),
           ]}
           onChange={setFilter}
         />
@@ -556,13 +682,16 @@ export function SpeakerReview({
               inert={saving}
             >
               {message && (
-                <p className="guide-success" role="status">
-                  {message}
-                </p>
+                <div className="guide-success">
+                  <span role="status">{message}</span>
+                  {(screen === "voices" || (screen === "review" && clip)) &&
+                    undoButton(true)}
+                </div>
               )}
               {screen === "menu" && (
                 <>
                   <h3>{t("What would you like to do?")}</h3>
+                  {mergeChoices}
                   {reviewChoice}
                   {names.length > 0 && (
                     <button
@@ -673,6 +802,7 @@ export function SpeakerReview({
                 <>
                   <h3>{t("Which voice do you recognize?")}</h3>
                   <p>{t("Listen first. Choose a name to edit it.")}</p>
+                  {mergeChoices}
                   {reviewChoice}
                   {main.map(voiceRow)}
                   {names.some((s) => s.brief) && (
@@ -749,7 +879,7 @@ export function SpeakerReview({
                               aria-pressed={target === s.id}
                               onClick={() => setTarget(s.id)}
                             >
-                              {s.label}
+                              {s.display}
                               {target === s.id && <Check />}
                             </button>
                           ))}
@@ -763,6 +893,7 @@ export function SpeakerReview({
                           {target === voice && <Check />}
                         </button>
                       </div>
+                      {mergeChoices}
                       <details>
                         <summary>{t("Other speakers")}</summary>
                         <ValueSelect
@@ -771,7 +902,7 @@ export function SpeakerReview({
                           onChange={(id) => setTarget(id === "pick" ? "" : id)}
                           items={[
                             { value: "pick", label: t("Select a person") },
-                            ...names.map(({ id, label }) => ({
+                            ...names.map(({ id, display: label }) => ({
                               value: id,
                               label,
                             })),
@@ -901,7 +1032,7 @@ export function SpeakerReview({
                         aria-pressed={target === s.id}
                         onClick={() => setTarget(s.id)}
                       >
-                        {s.label}
+                        {s.display}
                       </button>
                     ))}
                     <button onClick={add}>
@@ -918,7 +1049,10 @@ export function SpeakerReview({
                       items={[
                         { value: "pick", label: t("Select a person") },
                         { value: "unknown", label: t("Unknown") },
-                        ...names.map((s) => ({ value: s.id, label: s.label })),
+                        ...names.map((s) => ({
+                          value: s.id,
+                          label: s.display,
+                        })),
                       ]}
                     />
                     <div className="speaker-actions">
@@ -990,17 +1124,19 @@ export function SpeakerReview({
                 {(screen === "assign" || (screen === "review" && clip)) && (
                   <PromiseButton
                     className="guide-primary"
+                    key={screen === "review" ? start : "assign"}
                     icon={Save}
                     disabled={busy || !target || !rangeValid}
                     action={() => change.mutateAsync({ action: "assign" })}
                     onBusyChange={holdEditor}
-                    onSuccess={() => finishChange("assign")}
+                    successDuration={screen === "review" && nextClip ? 0 : 300}
+                    onSuccess={finishAssignment}
                     pendingLabel={t("Saving…")}
                     label={
                       screen === "review" && target && target !== voice
                         ? t("Assign to {name}", {
                             name:
-                              names.find((s) => s.id === target)?.label ?? "",
+                              names.find((s) => s.id === target)?.display ?? "",
                           })
                         : t("Save speaker")
                     }

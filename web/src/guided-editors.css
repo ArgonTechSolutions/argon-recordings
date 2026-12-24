@@ -257,6 +257,10 @@
   outline-offset: 2px;
 }
 .guided .guide-success {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 10px;
   background: var(--guide-fill);
   color: var(--foreground);
@@ -329,6 +333,8 @@
   margin-top: 10px;
 }
 
+.guided .speaker-merge .voice-row { justify-content: space-between; flex-wrap: wrap; }
+.guided .speaker-merge > button.promise-button { width: 100%; background: var(--primary); color: var(--primary-foreground); }
 .guided .clip-nav button { min-width: 44px; }
 .guided .clip-nav b { font-size: 14px; font-weight: 550; }
 .guided .clip-audio p {
