@@ -1,3 +1,4 @@
+import { OfflineQueue, useOfflineQueue } from "@/components/offline-queue"
 import { translate, useTranslation } from "@/lib/i18n"
 import { useAccountSession } from "@/components/accounts"
 import { transcribeOnDevice } from "@/lib/device-transcript"
@@ -98,6 +99,9 @@ export function UploadDialog({
   const [addMicrophone, setAddMicrophone] = useState(true)
   const [recording, setRecording] = useState(false)
   const [captureHasAudio, setCaptureHasAudio] = useState<boolean | null>(null)
+  const queue = useOfflineQueue(inferenceOffline && captureHasAudio !== false ? file : null)
+  const blocked = inferenceOffline && captureHasAudio !== false &&
+    transcriptionProvider === "local" && !queue.checked
   const [pendingAction, setPendingAction] = useState<"inputs" | "test" | "record" | null>(null)
   const capturePending = pendingAction !== null
   const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([])
@@ -1129,7 +1133,7 @@ export function UploadDialog({
       className={source === "live" ? "live-capture-form" : "dialog-form"}
       onSubmit={(e) => {
         e.preventDefault()
-        if (captureMode !== "meet" && file && !mutation.isPending)
+        if (captureMode !== "meet" && file && !blocked && !mutation.isPending)
           mutation.mutate()
       }}
     >
@@ -1296,6 +1300,7 @@ export function UploadDialog({
         <MeetingCapture
           key={project.id}
           project={project}
+          inferenceOffline={inferenceOffline}
           apiAvailable={transcriptionApiAvailable}
           diarizationAvailable={diarizationAvailable}
           openRecording={onComplete}
@@ -1510,6 +1515,7 @@ export function UploadDialog({
               projectId={project.id}
               debugId={debugId}
               stream={transcriptStream}
+              inferenceOffline={inferenceOffline}
               apiAvailable={transcriptionApiAvailable}
               setup={setup}
               pending={capturePending}
@@ -1569,11 +1575,6 @@ export function UploadDialog({
                 disabled={mutation.isPending || uploadDraftActive}
                 onChange={(e) => setTitle(e.target.value)}
               />
-              {!workerOffline && inferenceOffline && transcriptionProvider === "local" && captureHasAudio !== false && (
-                <p className="capture-message" role="status">
-                  {t("The self-hosted server is offline. You can save now and wait, or choose another transcription method.")}
-                </p>
-              )}
               {workerOffline && (
                 <p className="capture-message" role="status">
                   {t("No processor is online. You can save now, but server preparation will wait for a connection.")}
@@ -1600,8 +1601,10 @@ export function UploadDialog({
                           type="radio"
                           name="final-engine"
                           value={value}
-                          checked={transcriptionProvider === value}
+                          disabled={value === "local" && inferenceOffline}
+                          checked={!blocked && transcriptionProvider === value}
                           onChange={() => {
+                            queue.onChange(false)
                             setTranscriptionProvider(value)
                             if (
                               value === "device" ||
@@ -1615,7 +1618,7 @@ export function UploadDialog({
                     ))}
                   </div>
                   <p>
-                    {transcriptionProvider === "device"
+                    {blocked ? t("Choose an available method or queue this recording.") : transcriptionProvider === "device"
                       ? t("Cohere Nano Q4 runs here (~300 MB on first use). Saving uploads the recording and transcript to this project. No speaker detection.")
                       : transcriptionProvider === "openai"
                         ? t("OpenAI processes the recording and bills this workspace.")
@@ -1623,7 +1626,20 @@ export function UploadDialog({
                   </p>
                 </fieldset>
               )}
-              {captureHasAudio !== false &&
+              {inferenceOffline && captureHasAudio !== false && (
+                <OfflineQueue
+                  checked={queue.checked}
+                  disabled={mutation.isPending || (uploadDraftActive && transcriptionProvider !== "local")}
+                  onChange={(checked) => {
+                    queue.onChange(checked)
+                    if (checked) {
+                      setTranscriptionProvider("local")
+                      setDiarize(false)
+                    }
+                  }}
+                />
+              )}
+              {captureHasAudio !== false && !blocked &&
                 transcriptionProvider !== "device" && (
                   <label className="priority-option">
                     <input
@@ -1731,7 +1747,7 @@ export function UploadDialog({
                   <Button
                     type="submit"
                     disabled={
-                      !file || !title.trim() || !maxUploadBytes || preview
+                      !file || !title.trim() || !maxUploadBytes || preview || blocked
                     }
                   >
                     {captureHasAudio === false || source === "live"

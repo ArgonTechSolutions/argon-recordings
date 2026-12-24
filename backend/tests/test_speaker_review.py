@@ -177,3 +177,49 @@ def test_merged_cluster_does_not_silently_inherit_a_persons_name(client):
     new_id=state['turns'][0]['speaker']
     assert new_id!=first
     assert next(n['label'] for n in state['speakers'] if n['id']==new_id).startswith('Speaker ')
+
+
+def test_merge_preserves_assignments_and_supports_chained_undo(client):
+    from argon_recordings.evidence import snapshot
+    from argon_recordings.reports import speaker_snapshot
+    from argon_recordings.timeline import TimelineRange
+
+    rid, _ = reviewed(client)
+    base = f'/api/recordings/{rid}'
+    def speakers():
+        return client.get(base+'/speakers').json()
+    def merge(source, destination, expected=None):
+        return client.post(base+'/speakers/merge', json={
+            **(expected or mutation(client,rid)), 'source': source, 'destination': destination})
+
+    first, second = [t['speaker'] for t in speakers()['turns']]
+    for sid in (first, second):
+        assert client.put(base+'/speakers/'+sid, json={**mutation(client,rid),'label':'Alex'}).is_success
+    third = client.post(base+'/speakers',json={**mutation(client,rid),'label':'Third'}).json()['id']
+    override = {'interval':{'start':.75,'end':1},'speaker':first}
+    assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':override}).is_success
+    before = speakers()
+    stale = mutation(client,rid)
+    assert merge(first, first).status_code == 409
+    assert merge(first, 'speaker-999').status_code == 409
+    assert merge(first, second).is_success
+    assert merge(second, third, stale).status_code == 409
+    assert merge(second, first).status_code == 409
+    assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':override}).status_code == 404
+    assert merge(second, third).is_success
+    merged = speakers()
+    assert [s['id'] for s in merged['speakers']] == [third]
+    assert [t['speaker'] for t in merged['turns']] == [third,third]
+    assert merged['overrides'][0]['speaker'] == third
+    assert merged['passages'][0]['speaker_ids'] == [third]
+    store = client.app.state.store
+    with store.db() as db:
+        evidence = speaker_snapshot(db,rid,snapshot(db,store,rid),TimelineRange(start=0,end=1))
+        assert [s['id'] for s in evidence['speakers']] == [third]
+        assert evidence['overrides'][0]['speaker'] == third
+    for expected in (second, first):
+        assert client.post(base+'/speakers/undo', json=mutation(client,rid)).is_success
+        assert speakers()['turns'][0]['speaker'] == expected
+    restored = speakers()
+    for key in ('speakers','turns','overrides','passages'):
+        assert restored[key] == before[key]

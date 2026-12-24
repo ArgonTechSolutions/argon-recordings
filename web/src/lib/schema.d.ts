@@ -1567,6 +1567,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recordings/{rid}/speakers/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge Speakers */
+        post: operations["merge_speakers_api_recordings__rid__speakers_merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recordings/{rid}/speakers/{sid}": {
         parameters: {
             query?: never;
@@ -4010,6 +4027,17 @@ export interface components {
              * @enum {string}
              */
             role: "owner" | "editor" | "viewer";
+        };
+        /** MergeSpeakers */
+        MergeSpeakers: {
+            /** Expected Revision */
+            expected_revision: number;
+            /** Expected Source Sha256 */
+            expected_source_sha256: string;
+            /** Source */
+            source: string;
+            /** Destination */
+            destination: string;
         };
         /** MonthlyUsage */
         MonthlyUsage: {
@@ -8533,6 +8561,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Failure"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_speakers_api_recordings__rid__speakers_merge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeSpeakers"];
             };
         };
         responses: {

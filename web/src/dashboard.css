@@ -486,3 +486,33 @@
 .row-project svg {
   flex: none;
 }
+
+label.offline-queue {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+  text-align: left;
+}
+.offline-queue input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--primary);
+}
+.offline-queue small {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.caption-options label:has(input[type="radio"]:disabled) {
+  opacity: .55;
+  cursor: not-allowed;
+}

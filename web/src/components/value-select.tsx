@@ -6,7 +6,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-type Item = { value: string; label: string }
+type Item = { value: string; label: string; disabled?: boolean }
 export function ValueSelect({
   label,
   value,
@@ -36,7 +36,7 @@ export function ValueSelect({
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>
         {items.map((item) => (
-          <SelectItem key={item.value} value={item.value}>
+          <SelectItem key={item.value} value={item.value} disabled={item.disabled}>
             {item.label}
           </SelectItem>
         ))}

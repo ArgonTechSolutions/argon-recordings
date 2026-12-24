@@ -14,6 +14,7 @@ type Props<T> = Pick<
   icon: LucideIcon
   label: string
   pendingLabel?: string
+  successDuration?: number
   successIcon?: LucideIcon
   errorIcon?: LucideIcon
   successLabel?: string
@@ -29,6 +30,7 @@ export function PromiseButton<T>({
   label,
   pendingLabel,
   successIcon = Check,
+  successDuration = 300,
   errorIcon = X,
   successLabel,
   errorLabel,
@@ -74,12 +76,14 @@ export function PromiseButton<T>({
     if (!mounted.current) return
     setPhase("success")
     // Keep the confirmation visible before the caller advances or closes a dialog.
-    timer.current = window.setTimeout(() => {
+    const finish = () => {
       locked.current = false
       setPhase("idle")
       onBusyChange?.(false)
       onSuccess?.(result)
-    }, 600)
+    }
+    if (successDuration === 0) finish()
+    else timer.current = window.setTimeout(finish, successDuration)
   }
 
   const faces: [Phase, LucideIcon, string?][] = [

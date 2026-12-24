@@ -1,3 +1,4 @@
+import { OfflineQueue, useOfflineQueue } from "@/components/offline-queue"
 import { useTranslation, type Message } from "@/lib/i18n"
 import { useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -34,12 +35,14 @@ const providerLabels: Record<string, Message> = {
 export function MeetingCapture({
   project,
   apiAvailable,
+  inferenceOffline,
   diarizationAvailable,
   recordTab,
   openRecording,
 }: {
   project: Project
   apiAvailable?: boolean
+  inferenceOffline?: boolean
   diarizationAvailable?: boolean
   recordTab: () => void
   openRecording: (recording: Recording) => void
@@ -51,6 +54,8 @@ export function MeetingCapture({
   const [url, setUrl] = useState("")
   const [title, setTitle] = useState("")
   const [engine, setEngine] = useState("local")
+  const queue = useOfflineQueue(inferenceOffline ? project.id : null)
+  const blocked = inferenceOffline && engine === "local" && !queue.checked
   const [diarize, setDiarize] = useState(false)
   const priorRequest = useRef<{ fields: string; key: string } | null>(null)
   const listing = useQuery({
@@ -84,6 +89,7 @@ export function MeetingCapture({
           }),
         })
         priorRequest.current = null
+        queue.onChange(false)
         setUrl("")
         setTitle("")
       } else if (operation === "calendar") {
@@ -139,19 +145,31 @@ export function MeetingCapture({
               <ValueSelect
                 label={t("Meeting transcription engine")}
                 className="w-full"
-                value={engine}
+                value={blocked ? "" : engine}
                 items={[
-                  { value: "local", label: t("Self-hosted") },
+                  ...(blocked ? [{ value: "", label: t("Select a method"), disabled: true }] : []),
+                  { value: "local", label: t("Self-hosted"), disabled: inferenceOffline },
                   ...(apiAvailable
                     ? [{ value: "openai", label: "OpenAI API" }]
                     : []),
                 ]}
                 onChange={(v) => {
+                  queue.onChange(false)
                   setEngine(v)
                   if (v === "local" && !diarizationAvailable) setDiarize(false)
                 }}
               />
             </label>
+            {inferenceOffline && (
+              <OfflineQueue checked={queue.checked} disabled={action.isPending}
+                onChange={(checked) => {
+                  queue.onChange(checked)
+                  if (checked) {
+                    setEngine("local")
+                    setDiarize(false)
+                  }
+                }} />
+            )}
             {engine === "openai" && (
               <small>
                 {t("Audio is sent to OpenAI and billed to this workspace.")}
@@ -172,7 +190,7 @@ export function MeetingCapture({
           </p>
           <Button
             type="button"
-            disabled={!url.trim() || action.isPending}
+            disabled={!url.trim() || action.isPending || blocked}
             onClick={() => action.mutate("invite")}
           >
             {t("Invite participant")}
