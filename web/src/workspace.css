@@ -2382,3 +2382,37 @@ h1 {
   .speaker-review > .speaker-actions button { max-width: 145px; font-size: 12px; }
   .passage { gap: 8px; padding-inline: 12px; }
 }
+
+.queue-status, .queue-details {
+  width: min(100%, 26rem);
+}
+.queue-status p + p { margin-top: 6px; }
+.queue-details {
+  margin-top: 20px;
+  font-size: 13px;
+  text-align: left;
+}
+.queue-details > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-block: 8px;
+  border-top: 1px solid var(--border);
+}
+.queue-details dt { color: var(--muted-foreground); }
+.queue-details dd { font-weight: 500; }
+.account-storage { display: grid; gap: 16px; min-width: 0; overflow-wrap: anywhere; }
+.account-storage h2 { display: flex; align-items: center; gap: 9px; font-size: 20px; }
+.account-storage-total { color: var(--muted-foreground); font-size: 13px; }
+.account-storage ul { display: grid; gap: 4px; max-height: 38dvh; overflow: auto; }
+.account-storage li {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 0; border-top: 1px solid var(--border); font-size: 13px;
+}
+.account-storage li > div { display: grid; gap: 4px; min-width: 0; }
+.account-storage li small { color: var(--muted-foreground); font-size: 11px; }
+.account-storage li strong { flex: none; }
+.account-storage li button { justify-self: start; margin-top: 4px; }
+.account-storage li { align-items: start; }

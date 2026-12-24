@@ -18,6 +18,7 @@ const env = {
   RECORDINGS_STATIC: "/workspace/web/dist",
   RECORDINGS_WORKER_TOKEN: "synthetic-capture-test",
   RECORDINGS_MAX_UPLOAD_MB: "2",
+  OPENAI_API_KEY: "test-only", // Offline fixture, no preparation worker or API requests.
 }
 execFileSync("python", ["scripts/seed_browser.py", data], { env, stdio: "inherit" })
 const server = spawn(
@@ -433,6 +434,7 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   const audioPreview = page.locator("audio.recording-preview")
   await audioPreview.waitFor()
   await checkDialogFit(320)
+  await dialog.getByText(/No processor is online/).waitFor()
   const finalChoices = dialog.getByRole("group",{name:"Final transcription"})
   await finalChoices.getByRole("radio",{name:"Local"}).check()
   assert.ok(await dialog.getByText(/Cohere Nano Q4/).isVisible())
@@ -452,6 +454,51 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   const capturedAudio = recordings.find((item) => item.title === "Captured microphone test")
   assert.ok(capturedAudio)
   assert.ok(fs.statSync(path.join(data, "sources", capturedAudio.id)).size > 0)
+
+  await page.locator(".queue-details").getByText("Self-hosted", {exact:true}).waitFor()
+  await page.locator(".queue-status").getByText(/No processor is online/).waitFor()
+  assert.equal(await page.locator(".processing-state progress").count(), 0)
+  // Use the actual upload, REST and event paths. No worker runs in this fixture.
+  const queuePage = await context.newPage()
+  await queuePage.setViewportSize({width:320,height:820})
+  const library = base + "/?project=" + secondProject.id
+  await queuePage.goto(library)
+  await queuePage.getByRole("button",{name:"Upload file",exact:true}).click()
+  await queuePage.locator("input[type=file]").setInputFiles({
+    name:"queued.wav", mimeType:"audio/wav", buffer:Buffer.from("synthetic queue fixture"),
+  })
+  await queuePage.getByRole("radio",{name:"OpenAI",exact:true}).check()
+  await queuePage.getByLabel("Identify speakers").check()
+  await queuePage.getByText(/OpenAI can only start after preparation/).waitFor()
+  await queuePage.getByRole("button",{name:"Upload recording",exact:true}).click()
+  await queuePage.getByRole("heading",{name:"Recording queued"}).waitFor()
+  const saved = (await (await queuePage.request.get(listUrl)).json()).find(r=>r.filename==="queued.wav")
+  assert.equal(saved.transcription_provider,"openai")
+  assert.equal(saved.diarize,true)
+  assert.equal(saved.job.state,"queued")
+  await queuePage.goto(library)
+  const queuedCard = queuePage.locator(".recording-card").filter({hasText:"OpenAI"})
+  await queuedCard.waitFor()
+  await queuePage.reload()
+  await queuedCard.click()
+  await queuePage.locator(".queue-details").getByText("OpenAI",{exact:true}).waitFor()
+  await queuePage.locator(".queue-details").getByText("Requested",{exact:true}).waitFor()
+  await queuePage.getByText(/OpenAI has not received the audio/).waitFor()
+  await queuePage.evaluate(() => {
+    Object.defineProperty(navigator,"languages",{value:["es-PE"], configurable:true})
+    window.dispatchEvent(new Event("languagechange"))
+  })
+  await queuePage.getByText(/El audio aún no se ha enviado a OpenAI/).waitFor()
+  await queuePage.getByText("Solicitada",{exact:true}).waitFor()
+  assert.ok(await queuePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await queuePage.route("**/api/health", async route => {
+    const response = await route.fetch()
+    await route.fulfill({json:{...await response.json(),workers_online:0,preparation_online:true}})
+  })
+  await queuePage.goto(library + "&recording=" + saved.id)
+  await queuePage.getByText(/Waiting for a processor to prepare/).waitFor()
+  assert.equal(await queuePage.getByText(/No processor is online/).count(),0)
+  await queuePage.close()
 
   await openLive()
   await choose("Camera")

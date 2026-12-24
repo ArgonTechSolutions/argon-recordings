@@ -16,6 +16,23 @@ Open `/` for recordings and `/admin/` for administration. Sign in separately to 
 
 Project owners manage members by an existing account's exact email, selecting Viewer, Editor or Owner. New projects belong only to their creator. Instance-administrator status does not automatically grant project-content access. Transfer ownership before removing the last owner or suspending a sole owner. At least one active instance administrator must remain. The account menu supports password changes, explicit SSO linking, and signing out all devices.
 
+## Storage and cleanup
+
+Open **Storage** in the sidebar to see original and retained media for all projects
+you belong to. A shared project contributes its full size to each member’s view.
+The total excludes database text, backups, models and temporary worker copies.
+Archiving hides the project from the active library for its members. Owners can
+restore it from **Storage**. Archiving preserves membership, existing API access
+and all media, so it frees no space.
+
+The recording menu gives owners two separate actions. **Remove original file**
+permanently discards the upload for everyone after processing finishes. It keeps
+the extracted audio, frames, saved clips, transcript and reports. New captures
+requiring the original will no longer be available. **Delete recording** removes
+the entire recording and its derived material. Both actions preserve historical
+billing and do not modify previous backup snapshots.
+
+
 ## Existing installations
 
 Configurations without `[auth]` preserve the old private local-preview profile. Updating source does not silently migrate ownership. Before enabling accounts, back up a consistent copy of the data volume and wait for processing to finish. Add:

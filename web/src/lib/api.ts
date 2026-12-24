@@ -9,6 +9,8 @@ export type Segment = components["schemas"]["Segment"]
 export type SearchHit = components["schemas"]["SearchHit"]
 export type Health = {
   worker_configured: boolean
+  workers_online?: number
+  preparation_online?: boolean | null
   max_upload_bytes: number
   search: string
   diarization_available?: boolean

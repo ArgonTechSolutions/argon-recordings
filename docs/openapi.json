@@ -578,17 +578,39 @@
       "get": {
         "summary": "Projects",
         "operationId": "projects_api_projects_get",
+        "parameters": [
+          {
+            "name": "include_archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Archived"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/Project"
                   },
-                  "type": "array",
                   "title": "Response Projects Api Projects Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -599,14 +621,14 @@
         "summary": "Create Project",
         "operationId": "create_project_api_projects_post",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ProjectCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -899,6 +921,43 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Recording"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove Source",
+        "operationId": "remove_source_api_recordings__rid__source_delete",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRemoval"
                 }
               }
             }
@@ -6368,6 +6427,112 @@
         }
       }
     },
+    "/api/projects/{pid}/storage": {
+      "get": {
+        "summary": "Project Storage Endpoint",
+        "operationId": "project_storage_endpoint_api_projects__pid__storage_get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStorage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/storage": {
+      "get": {
+        "summary": "Account Storage",
+        "operationId": "account_storage_api_account_storage_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountStorage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}": {
+      "patch": {
+        "summary": "Archive Project",
+        "operationId": "archive_project_api_projects__pid__patch",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recordings/{rid}/reports": {
       "get": {
         "summary": "Reports",
@@ -9199,6 +9364,32 @@
         ],
         "title": "Accept"
       },
+      "AccountStorage": {
+        "properties": {
+          "bytes_used": {
+            "type": "integer",
+            "title": "Bytes Used"
+          },
+          "project_count": {
+            "type": "integer",
+            "title": "Project Count"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectStorage"
+            },
+            "type": "array",
+            "title": "Projects"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bytes_used",
+          "project_count",
+          "projects"
+        ],
+        "title": "AccountStorage"
+      },
       "AnalysisBudgets": {
         "properties": {
           "frames_decoded": {
@@ -9535,6 +9726,20 @@
         ],
         "title": "AnalysisResult"
       },
+      "ArchiveBody": {
+        "properties": {
+          "archived": {
+            "type": "boolean",
+            "title": "Archived"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "archived"
+        ],
+        "title": "ArchiveBody"
+      },
       "ArchiveReport": {
         "properties": {
           "archived": {
@@ -9554,6 +9759,24 @@
           "expected_revision"
         ],
         "title": "ArchiveReport"
+      },
+      "ArchiveResult": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "archived"
+        ],
+        "title": "ArchiveResult"
       },
       "Artifact": {
         "properties": {
@@ -12360,6 +12583,11 @@
             ],
             "title": "Role",
             "default": "owner"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -12387,6 +12615,64 @@
           "name"
         ],
         "title": "ProjectCreate"
+      },
+      "ProjectStorage": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived"
+          },
+          "recording_count": {
+            "type": "integer",
+            "title": "Recording Count"
+          },
+          "bytes_used": {
+            "type": "integer",
+            "title": "Bytes Used"
+          },
+          "source_bytes": {
+            "type": "integer",
+            "title": "Source Bytes"
+          },
+          "artifact_bytes": {
+            "type": "integer",
+            "title": "Artifact Bytes"
+          },
+          "audio_bytes": {
+            "type": "integer",
+            "title": "Audio Bytes"
+          },
+          "frame_bytes": {
+            "type": "integer",
+            "title": "Frame Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "name",
+          "role",
+          "archived",
+          "recording_count",
+          "bytes_used",
+          "source_bytes",
+          "artifact_bytes",
+          "audio_bytes",
+          "frame_bytes"
+        ],
+        "title": "ProjectStorage"
       },
       "Proposal": {
         "properties": {
@@ -12640,6 +12926,11 @@
           "bytes": {
             "type": "integer",
             "title": "Bytes"
+          },
+          "source_available": {
+            "type": "boolean",
+            "title": "Source Available",
+            "default": true
           },
           "sha256": {
             "anyOf": [
@@ -13782,6 +14073,29 @@
           "versions"
         ],
         "title": "SourceReference"
+      },
+      "SourceRemoval": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "source_removed": {
+            "type": "boolean",
+            "title": "Source Removed"
+          },
+          "bytes_freed": {
+            "type": "integer",
+            "title": "Bytes Freed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "source_removed",
+          "bytes_freed"
+        ],
+        "title": "SourceRemoval"
       },
       "SpeakerName": {
         "properties": {

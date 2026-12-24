@@ -22,9 +22,11 @@ from test_workflow import project, upload
 TOKENS = {'one':'synthetic-one','two':'synthetic-two'}
 
 
-def test_openai_transcription_uses_coordinator_key_and_publishes_diarization(tmp_path, monkeypatch):
+@pytest.mark.parametrize('dedicated', [False, True])
+def test_openai_transcription_uses_coordinator_key_and_publishes_diarization(tmp_path, monkeypatch, dedicated):
     monkeypatch.setenv('OPENAI_API_KEY','synthetic-transcription-key')
-    app = create_app(Settings(tmp_path/'data',worker_tokens=TOKENS,worker_limit=2,reserve=0))
+    tokens = {**TOKENS, 'prepare':'synthetic-preparer'} if dedicated else TOKENS
+    app = create_app(Settings(tmp_path/'data',worker_tokens=tokens,worker_limit=2,reserve=0))
     calls=[]
 
     class Response:
@@ -59,8 +61,16 @@ def test_openai_transcription_uses_coordinator_key_and_publishes_diarization(tmp
             response=forward_to_api(client, request)
             assert response.status_code < 400,response.text
             return response
-        with httpx.Client(base_url='http://testserver',headers=auth('one'),transport=httpx.MockTransport(forward)) as transport:
-            assert run_once(transport,None,tmp_path)
+        headers = {'Authorization':'Bearer synthetic-preparer'} if dedicated else auth('one')
+        if dedicated:
+            assert client.post('/api/worker/inference/claim',headers=headers,json={}).status_code==403
+            assert app.state.store.claim('one') is None
+        with httpx.Client(base_url='http://testserver',headers=headers,transport=httpx.MockTransport(forward)) as transport:
+            assert run_once(transport,None,tmp_path,preparation_only=dedicated)
+            if dedicated:
+                assert not run_once(transport,None,tmp_path,preparation_only=True)
+                health=client.get('/api/health').json()
+                assert health['preparation_online'] and health['workers_online']==0
         recording=client.get(f'/api/recordings/{rid}').json()
         assert recording['status']=='ready'
         assert recording['has_video'] is False
@@ -521,3 +531,38 @@ def test_child_heartbeat_refreshes_truthful_aggregate_coverage(prepared):
     assert client.post(f"/api/worker/chunks/{job['id']}/complete",headers=auth('one',job['lease_id']),json=payload).status_code==200
     progress=client.get(f'/api/recordings/{rid}').json()['job']['transcription']
     assert progress['audio_processed_seconds']==180 and progress['passages']==1
+
+
+def test_preparation_is_independent_from_an_active_inference_lease(tmp_path):
+    app = create_app(Settings(tmp_path/'data', worker_tokens={**TOKENS, 'prepare':'synthetic-preparer'}, reserve=0))
+    with TestClient(app) as client:
+        pid = project(client)
+        first = upload(client,pid,pcm(2))
+        headers = {'Authorization':'Bearer synthetic-preparer'}
+        with httpx.Client(base_url='http://testserver',headers=headers,
+                         transport=httpx.MockTransport(lambda req: forward_to_api(client,req))) as transport:
+            assert run_once(transport,None,tmp_path,preparation_only=True)
+            assert not run_once(transport,None,tmp_path,preparation_only=True)
+        assert client.get('/api/recordings/'+first).json()['job']['state']=='prepared'
+        claim = '/api/worker/tasks/claim'
+        chunk = client.post(claim,headers=auth('one')).json()
+        assert chunk['kind']=='chunk'
+        second = upload(client,pid,pcm(1))
+        job = client.post(claim,headers=headers).json()
+        assert job['kind']=='prepare' and job['recording']['id']==second
+        assert client.post(claim,headers=headers).json() is None
+        assert client.get('/api/worker/jobs/'+job['job_id']+'/source',headers=auth('one',job['lease_id'])).status_code==404
+
+
+def test_preparation_preserves_disk_reserve(tmp_path):
+    app = create_app(Settings(tmp_path/'data',worker_tokens={'prepare':'synthetic-preparer'},reserve=0))
+    with TestClient(app) as client:
+        rid = upload(client,project(client),pcm(1))
+        with httpx.Client(base_url='http://testserver',headers={'Authorization':'Bearer synthetic-preparer'},
+                         transport=httpx.MockTransport(lambda req: forward_to_api(client,req))) as transport:
+            with patch('argon_recordings.worker.shutil.disk_usage') as usage:
+                usage.return_value.free = 1024**3
+                with pytest.raises(RuntimeError,match='Insufficient workspace'):
+                    run_once(transport,None,tmp_path,preparation_only=True)
+        assert (app.state.store.root/'sources'/rid).is_file()
+        assert client.get('/api/recordings/'+rid).json()['status']=='failed'

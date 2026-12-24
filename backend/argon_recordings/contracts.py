@@ -16,6 +16,7 @@ class Project(Strict):
     created: float
     recording_count: int = 0
     role: Literal['owner', 'editor', 'viewer'] = 'owner'
+    archived: bool = False
 
 
 class RecordingRename(Strict):
@@ -131,6 +132,7 @@ class Recording(Strict):
     has_audio: bool | None = None
     status: str
     bytes: int
+    source_available: bool = True
     sha256: str | None
     duration: float | None
     error: str | None

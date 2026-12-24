@@ -27,6 +27,8 @@ def identity():
 
 
 class Store:
+    dedicated_preparation = False
+
     def __init__(self, root: Path, recover_uploads=True):
         self.on_commit = None
         self.worker_limit = 1
@@ -52,6 +54,7 @@ class Store:
             if 'transcription_requester' not in recording_columns:
                 db.execute('ALTER TABLE recordings ADD COLUMN transcription_requester TEXT')
             db.executescript("""
+CREATE TABLE IF NOT EXISTS archived_projects(project_id TEXT PRIMARY KEY REFERENCES projects(id), archived REAL NOT NULL, actor TEXT);
 CREATE TABLE IF NOT EXISTS job_progress(job_id TEXT PRIMARY KEY REFERENCES jobs(id),payload TEXT NOT NULL,updated REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS embeddings(recording_id TEXT NOT NULL REFERENCES recordings(id),start REAL NOT NULL,
  end REAL NOT NULL,text TEXT NOT NULL,vector BLOB NOT NULL,model TEXT NOT NULL);
@@ -130,12 +133,18 @@ CREATE TABLE IF NOT EXISTS api_transcription_runs(job_id TEXT PRIMARY KEY REFERE
             return db.execute('SELECT * FROM recordings WHERE id=?', (recording_id,)).fetchone()
 
     def capacity_available(self, db, worker=None):
+        if self.dedicated_preparation and worker == 'prepare':
+            return not db.execute("SELECT 1 FROM jobs WHERE worker='prepare' AND state='running' AND lease_until>?", (time.time(),)).fetchone()
         active = []
         for table in ('jobs', 'corrections', 'chunks', 'diarization_jobs', 'visual_jobs', 'analysis_jobs'):
             active.extend(db.execute(f"SELECT worker FROM {table} WHERE state='running' AND lease_until>?", (time.time(),)).fetchall())
+        if self.dedicated_preparation:
+            active = [row for row in active if row['worker'] != 'prepare']
         return len(active) < self.worker_limit and (worker is None or not any(r['worker'] == worker for r in active))
 
     def claim(self, worker, *, legacy=False):
+        if self.dedicated_preparation and worker != 'prepare':
+            return None
         now = time.time()
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')

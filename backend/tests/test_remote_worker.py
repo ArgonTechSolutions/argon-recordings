@@ -241,7 +241,7 @@ def test_remote_start_registers_upstream_alias_without_inspecting_endpoint_ips(t
     class Response:
         def __enter__(self):return self
         def __exit__(self,*_):pass
-        def read(self):return b'{"status":"ok"}'
+        def read(self):return b'{"status":"ok","preparation_online":true}'
     monkeypatch.setattr(remote_stack.urllib.request,'urlopen',lambda *a,**k:Response())
     class Installer:
         LABEL='com.argon.recordings.installation'
@@ -270,6 +270,12 @@ def test_remote_start_registers_upstream_alias_without_inspecting_endpoint_ips(t
     remote_stack.start(installer,cfg)
     assert ('network','connect','--alias','api',prefix(cfg)+'-workers',cfg['name']) in installer.calls
     runs=[call for call in installer.calls if call[0]=='run']
-    assert len(runs)==2
+    assert len(runs)==(3 if role=='coordinator' else 2)
+    if role=='coordinator':
+        prep = next(cmd for cmd in runs if cmd[-1]=='prepare')
+        assert '--read-only' in prep and '--network' in prep
+        assert not any('/data' in arg or '/models' in arg or '/run/openai' in arg for arg in prep)
+        assert sum(float(cmd[cmd.index('--cpus')+1]) for cmd in runs)==pytest.approx(cfg['cpus'])
+        assert sum(int(cmd[cmd.index('--memory')+1]) for cmd in runs)==cfg['memory']*1024**3
     assert all('--add-host' not in call for call in runs)
     assert all('IPAddress' not in item for item in installer.items.values())

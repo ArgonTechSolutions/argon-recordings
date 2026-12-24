@@ -12,7 +12,7 @@ function duration(seconds: number) {
     : `${minutes}:${remaining}`
 }
 
-export function TranscriptionProgress({ job }: { job: Recording["job"] }) {
+export function TranscriptionProgress({ job, offline }: { job: Recording["job"]; offline?: boolean }) {
   const t = useTranslation()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -41,7 +41,7 @@ export function TranscriptionProgress({ job }: { job: Recording["job"] }) {
           : detail.passages === 1 ? t("passage") : t("passages")} ·{" "}
         {duration(elapsed)} {t("elapsed")}
       </p>
-      <p role="status" aria-live="polite">
+      {!offline && <p role="status" aria-live="polite">
         {stale
           ? age === null
             ? t("Waiting for a worker update…")
@@ -53,7 +53,7 @@ export function TranscriptionProgress({ job }: { job: Recording["job"] }) {
             : minutes < 1
               ? t("Finishing transcription…")
               : t("About {minutes} min remaining for transcription", { minutes })}
-      </p>
+      </p>}
       {chunked && <p>{t("Completed chunks are kept during retries.")}</p>}
     </div>
   )

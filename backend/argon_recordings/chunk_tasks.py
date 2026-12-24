@@ -393,6 +393,12 @@ def install(app, store, worker_auth, receive, embeddings):
     @app.post('/api/worker/tasks/claim', dependencies=[Depends(worker_auth)])
     def claim(request: Request, options: ClaimOptions | None = None):
         worker = getattr(request.state, 'worker_id', None)
+        if store().dedicated_preparation and worker == 'prepare':
+            job = store().claim(worker)
+            if not job:
+                return None
+            return {**job, 'kind': 'prepare', 'chunk_seconds': core_seconds(job['recording']),
+                    'overlap_seconds': store().overlap_seconds}
         with store().db() as db:
             db.execute('BEGIN IMMEDIATE')
             if not store().capacity_available(db, worker):

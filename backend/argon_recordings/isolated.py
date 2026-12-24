@@ -72,6 +72,9 @@ def api():
         worker_id = 'worker-' + str(index)
         tokens[worker_id] = token
         write_credentials(index, {'id': worker_id, 'token': token})
+    if os.environ.get('RECORDINGS_PREPARATION') == 'true':
+        tokens['prepare'] = secrets.token_urlsafe(32)
+        write_credentials('prepare', {'id': 'prepare', 'token': tokens['prepare']})
     settings = Settings(worker_token='', worker_tokens=tokens, worker_limit=count,
                         chunk_seconds=int(os.environ.get('RECORDINGS_CHUNK_SECONDS', '180')),
                         overlap_seconds=float(os.environ.get('RECORDINGS_OVERLAP_SECONDS', '2')))
@@ -103,14 +106,21 @@ def report_operational_event(remote,kind,error_type=None):
     except Exception:pass
 
 
-def worker(remote=False):
+def worker(remote=False, preparation=False):
     logging.basicConfig(level=logging.WARNING, format='%(asctime)s %(levelname)s %(name)s: %(message)s')
     logging.getLogger('argon_recordings.worker').setLevel(logging.INFO)
     from .worker import Turbo, run_once
     work = Path('/work')
     if not work.is_dir():
         raise RuntimeError('Private worker workspace is missing')
-    transcriber = Turbo('/models/turbo')
+    if preparation:
+        import shutil
+        os.nice(10)
+        # A killed process may leave a partial local download. Never touch source storage.
+        for folder in work.glob('recordings-job-*'):
+            if folder.is_dir() and not folder.is_symlink():
+                shutil.rmtree(folder)
+    transcriber = None if preparation else Turbo('/models/turbo')
     Path('/tmp/worker-ready').touch()
     stopping = threading.Event()
     for signum in [signal.SIGTERM, signal.SIGINT]:
@@ -130,8 +140,9 @@ def worker(remote=False):
                 headers['Authorization'] = 'Bearer ' + credential['token']
             with httpx.Client(base_url='http://api:8001', headers=headers,
                               timeout=60, trust_env=False) as client:
-                from .diarization_worker import capability
-                client.post('/api/worker/ready', json={'diarization_model': capability(os.environ.get('RECORDINGS_DIARIZATION_DIR'))}).raise_for_status()
+                if not preparation:
+                    from .diarization_worker import capability
+                    client.post('/api/worker/ready', json={'diarization_model': capability(os.environ.get('RECORDINGS_DIARIZATION_DIR'))}).raise_for_status()
                 timeout = int(os.environ.get('RECORDINGS_JOB_TIMEOUT_SECONDS', '0'))
                 watchdog = threading.Timer(timeout, lambda: os._exit(124)) if timeout else None
                 if watchdog:
@@ -139,12 +150,12 @@ def worker(remote=False):
                     watchdog.start()
                 if os.statvfs(work).f_bavail * os.statvfs(work).f_frsize < 1024**3:
                     raise RuntimeError('Worker requires 1GiB free workspace')
-                worked = run_once(client, transcriber, work)
+                worked = run_once(client, transcriber, work, preparation_only=preparation)
             if worked:
                 report_operational_event(remote,'summary')
                 last_work = time.monotonic()
             else:
-                if transcriber.model is not None and time.monotonic() - last_work > 120:
+                if transcriber is not None and transcriber.model is not None and time.monotonic() - last_work > 120:
                     transcriber.model = None
                     gc.collect()
                 stopping.wait(3)
@@ -165,6 +176,8 @@ def main():
         api()
     elif sys.argv[1:] == ['worker']:
         worker()
+    elif sys.argv[1:] == ['prepare']:
+        worker(preparation=True)
     elif sys.argv[1:] == ['remote-worker']:
         worker(remote=True)
     else:
