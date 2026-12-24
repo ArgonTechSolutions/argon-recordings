@@ -263,7 +263,7 @@ export function AccountControls() {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState("")
   const [mcpOpen, setMcpOpen] = useState(false)
-  const [adminAccessError, setAdminAccessError] = useState("")
+  const [adminUnavailable, setAdminUnavailable] = useState(false)
   const [checkingAdminAccess, setCheckingAdminAccess] = useState(false)
   if (!session?.user) return null
   async function logout(all = false) {
@@ -276,24 +276,22 @@ export function AccountControls() {
       setError(message(error))
     }
   }
-  async function openAdministration(
-    event: React.MouseEvent<HTMLAnchorElement>
-  ) {
-    event.preventDefault()
+  async function openAdministration() {
     if (checkingAdminAccess) return
     setCheckingAdminAccess(true)
-    setAdminAccessError("")
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 5000)
     try {
-      const response = await fetch("/admin/", { cache: "no-store", signal: AbortSignal.timeout(8000) })
-      if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) {
-        throw new Error(t("Private administration route unavailable"))
+      const response = await fetch("/admin/", { cache: "no-store", signal: controller.signal })
+      if (response.ok && response.headers.get("content-type")?.includes("text/html")) {
+        location.assign("/admin/")
+        return
       }
-      location.assign("/admin/")
+      setAdminUnavailable(true)
     } catch {
-      setAdminAccessError(
-        t("Administration is unavailable here. Connect to Argon Network and retry. Already connected? Ask your administrator to check private DNS.")
-      )
+      setAdminUnavailable(true)
     } finally {
+      window.clearTimeout(timer)
       setCheckingAdminAccess(false)
     }
   }
@@ -312,16 +310,38 @@ export function AccountControls() {
       {!!session.user.admin && (
         <a
           href="/admin/"
-          onClick={openAdministration}
+          onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+            event.preventDefault()
+            void openAdministration()
+          }}
           aria-busy={checkingAdminAccess}
         >
           <Shield size={16} /> {checkingAdminAccess ? t("Checking access…") : t("Administration")}
         </a>
       )}
-      {adminAccessError && (
-        <p className="account-admin-access-error" role="alert">
-          {adminAccessError}
-        </p>
+      {adminUnavailable && (
+        <Dialog open onOpenChange={setAdminUnavailable}>
+          <DialogContent aria-describedby="administration-help">
+            <DialogHeader>
+              <DialogTitle>{t("Private administration access")}</DialogTitle>
+            </DialogHeader>
+            <p id="administration-help" role="alert">
+              {t("Administration is unavailable here. Connect to your organization’s private network or VPN, then try again.")}
+            </p>
+            <label className="grid gap-2">
+              {t("Administration address")}
+              <Input readOnly value={new URL("/admin/", location.origin).href}
+                onFocus={(event) => event.currentTarget.select()} />
+            </label>
+            <p className="text-sm text-muted-foreground">
+              {t("Already connected? Ask your administrator to check access and private DNS for this address.")}
+            </p>
+            <Button onClick={openAdministration} disabled={checkingAdminAccess} aria-busy={checkingAdminAccess}>
+              {checkingAdminAccess ? t("Checking access…") : t("Try again")}
+            </Button>
+          </DialogContent>
+        </Dialog>
       )}
       <Button variant="ghost" onClick={() => logout()}>
         <LogOut size={16} /> {t("Sign out")}

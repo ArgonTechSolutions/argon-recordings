@@ -173,7 +173,10 @@ function App() {
   const health = useQuery({
     queryKey: ["health"],
     queryFn: () => request<Health>("/api/health"),
-    refetchInterval: preview ? false : 30000,
+    refetchInterval: preview ? false : (query) => {
+      const status = query.state.data
+      return status?.workers_online === 0 || status?.preparation_online === false ? 5000 : 15000
+    },
   })
   const activeProject = projectId
     ? projects.data?.find((p) => p.id === projectId)
@@ -276,8 +279,11 @@ function App() {
         method: "POST",
         body: JSON.stringify({ name: projectName }),
       }),
-    onSuccess: async (p) => {
-      await cache.invalidateQueries({ queryKey: ["projects"] })
+    onSuccess: (p) => {
+      cache.setQueryData<Project[]>(["projects"], (rows = []) => [
+        p, ...rows.filter(row => row.id !== p.id),
+      ])
+      void cache.invalidateQueries({ queryKey: ["projects"] })
       goToLibrary(p.id)
       setProjectIntent(null)
       if (projectIntent === "live") openRecorder(p.id)
@@ -292,9 +298,11 @@ function App() {
         method: "PATCH",
         body: JSON.stringify({ title: title.trim() }),
       }),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      cache.setQueryData<Recording[]>(["recordings", saved.project_id], rows =>
+        rows?.map(row => row.id === saved.id ? { ...row, title: saved.title } : row))
       setRenaming(undefined)
-      void cache.invalidateQueries({ queryKey: ["recordings"] })
+      void cache.invalidateQueries({ queryKey: ["recordings", saved.project_id] })
       void cache.invalidateQueries({ queryKey: ["search"] })
     },
   })

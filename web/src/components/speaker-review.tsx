@@ -298,15 +298,12 @@ export function SpeakerReview({
     },
     onSuccess: async (_, variables) => {
       if (variables.action !== "more") {
-        const refresh = Promise.all(
-          ["speakers", "evidence"].map((key) =>
-            cache.invalidateQueries({ queryKey: [key, recording.id] })
-          )
-        )
-        if (variables.action !== "assign") await refresh
+        const speakers = cache.invalidateQueries({ queryKey: ["speakers", recording.id] })
+        void cache.invalidateQueries({ queryKey: ["evidence", recording.id] })
         void cache.invalidateQueries({
           queryKey: ["recordings", recording.project_id],
         })
+        if (variables.action !== "assign") await speakers
       }
     },
     onError: () => {
