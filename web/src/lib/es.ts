@@ -1,5 +1,6 @@
 // English source messages are the keys. Keep interpolation names unchanged.
 export const es = {
+  "All projects": "Todos los proyectos",
   "Search here": "Buscar aquí",
   "Microphone, camera or screen": "Micrófono, cámara o pantalla",
   "Audio or video from your device": "Audio o video de tu dispositivo",

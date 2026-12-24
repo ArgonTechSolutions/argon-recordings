@@ -6,7 +6,7 @@ import {
   useAccountSession,
 } from "@/components/accounts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useIsMutating, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowLeft,
   ArrowRight,
@@ -169,7 +169,13 @@ function App() {
   const activeProject = projectId
     ? projects.data?.find((p) => p.id === projectId)
     : projects.data?.[0]
-  const canEdit = activeProject?.role !== "viewer"
+  const allProjects = !preview && !projectId && page === "library"
+  const scope = allProjects ? projects.data ?? [] : activeProject ? [activeProject] : []
+  const destinations = scope.filter((p) => p.role !== "viewer")
+  const canEdit = !scope.length || destinations.length > 0
+  const [destinationIntent, setDestinationIntent] = useState<"file" | "live" | null>(null)
+  const [returnToAll, setReturnToAll] = useState(false)
+  const projectById = new Map(projects.data?.map((p) => [p.id, p]))
   const inferenceOffline = health.isSuccess && !preview &&
     (health.data.workers_online === 0 || health.data.worker_configured === false)
   const offline = health.isSuccess && !preview &&
@@ -183,14 +189,27 @@ function App() {
       default: return t("Unknown")
     }
   }
-  const recordings = useQuery({
-    queryKey: ["recordings", activeProject?.id],
-    enabled: !!activeProject,
-    queryFn: () =>
-      request<Recording[]>(`/api/projects/${activeProject!.id}/recordings`),
-    refetchOnWindowFocus: false,
+  const lists = useQueries({
+    queries: scope.map(({ id }) => ({
+      queryKey: ["recordings", id],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        request<Recording[]>(`/api/projects/${id}/recordings`, { signal }),
+      refetchOnWindowFocus: scope.length > 1,
+      refetchInterval: scope.length > 1
+        ? (query: { state: { data?: Recording[] } }) => query.state.data?.some(isBusy) ? 15000 : false
+        : false,
+    })),
   })
-  const eventsDisconnected = useProjectEvents(activeProject?.id)
+  const recordings = {
+    data: lists.length === 1
+      ? lists[0].data ?? []
+      : lists.flatMap((list) => list.data ?? []).sort((a, b) => b.created - a.created),
+    isLoading: lists.some((list) => list.isLoading),
+    isError: lists.some((list) => list.isError),
+    isSuccess: lists.length > 0 && lists.every((list) => list.isSuccess),
+    refetch: () => Promise.all(lists.map((list) => list.refetch())),
+  }
+  const eventsDisconnected = useProjectEvents(scope.length === 1 ? scope[0].id : undefined)
   const current = recordingId
     ? recordings.data?.find((r) => r.id === recordingId)
     : recordings.data?.[0]
@@ -222,14 +241,24 @@ function App() {
     const timer = setTimeout(() => setDebounced(query), 250)
     return () => clearTimeout(timer)
   }, [query])
-  const hits = useQuery({
-    queryKey: ["search", activeProject?.id, debounced, searchMode],
-    enabled: !!activeProject && !!debounced.trim(),
-    queryFn: () =>
-      request<SearchHit[]>(
-        `/api/search?project_id=${activeProject!.id}&q=${encodeURIComponent(debounced)}&mode=${searchMode}`
-      ),
+  const searches = useQueries({
+    queries: scope.map(({ id }) => ({
+      queryKey: ["search", id, debounced, searchMode],
+      enabled: !!debounced.trim(),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        request<SearchHit[]>(
+          `/api/search?project_id=${id}&q=${encodeURIComponent(debounced)}&mode=${searchMode}`,
+          { signal }
+        ),
+    })),
   })
+  const hits = {
+    isFetching: searches.some((search) => search.isFetching),
+    error: searches.find((search) => search.isError)?.error,
+    data: searches.flatMap((search, i) =>
+      (search.data ?? []).map((hit) => ({ ...hit, project_id: scope[i].id }))
+    ),
+  }
   const createProject = useMutation({
     mutationFn: () =>
       request<Project>("/api/projects", {
@@ -286,13 +315,10 @@ function App() {
   )
   const duration = current?.duration ?? 0
   const segments = transcript.data?.segments ?? []
+  const usesOpenAI = current?.transcription_provider === "openai"
   const passages = useMemo(
-    () =>
-      navigationPassages(
-        transcript.data?.segments ?? [],
-        current?.transcription_provider === "openai"
-      ),
-    [transcript.data, current?.transcription_provider]
+    () => navigationPassages(transcript.data?.segments ?? [], usesOpenAI),
+    [transcript.data, usesOpenAI]
   )
   const speakerPassages = new Map(
     speakers.data?.passages.map((p) => [p.segment_id, p])
@@ -323,7 +349,11 @@ function App() {
           )
         })
   const activeSegment = passages.find((s) => time >= s.start && time < s.end)
-  const chooseRecording = (id: string, at = 0) => {
+  const chooseRecording = (id: string, at = 0, fromProject?: string) => {
+    if (fromProject && !preview) {
+      setReturnToAll(allProjects)
+      setProjectId(fromProject)
+    }
     if (current?.id !== id) {
       audio.current?.pause()
       setPlaying(false)
@@ -335,7 +365,7 @@ function App() {
         "",
         "?" +
           new URLSearchParams({
-            project: activeProject.id,
+            project: fromProject ?? activeProject.id,
             recording: id,
             at: String(at),
           })
@@ -381,6 +411,7 @@ function App() {
     setPlaying(false)
     setPage("library")
     setRecordingId(undefined)
+    setReturnToAll(false)
     setProjectId(id || undefined)
     setQuery("")
     setDebounced("")
@@ -395,21 +426,27 @@ function App() {
   }
   const openRecorder = (id: string) =>
     location.assign("?" + new URLSearchParams({ project: id, capture: "live" }))
-  const start = (intent: "live" | "file") => {
-    if (!activeProject) setProjectIntent(intent)
-    else if (intent === "live") openRecorder(activeProject.id)
-    else setUploadOpen(true)
+  const start = (intent: "live" | "file", destination?: Project) => {
+    if (!scope.length) return setProjectIntent(intent)
+    if (!destination && destinations.length > 1) return setDestinationIntent(intent)
+    const project = destination ?? destinations[0]
+    if (!project) return
+    setDestinationIntent(null)
+    if (intent === "live") return openRecorder(project.id)
+    if (allProjects && scope.length > 1) goToLibrary(project.id)
+    setUploadOpen(true)
   }
   const actions = (row: Recording, detail = false) => {
     if (preview) return null
-    const owner = activeProject?.role === "owner"
+    const project = projectById.get(row.project_id) ?? (preview ? activeProject : undefined)
+    const owner = project?.role === "owner"
     return (
       <RecordingActions
         recording={row}
         busy={isBusy(row)}
         download={detail && segments.length ? download : undefined}
         rename={
-          canEdit
+          project && project.role !== "viewer"
             ? () => {
                 setTitle(row.title)
                 renameRecording.reset()
@@ -474,11 +511,9 @@ function App() {
           <X size={18} />
         </button>
         <a href={preview ? "?preview=1" : "/"} className="brand">
-          <span className="brand-mark">
-            <Layers3 size={21} />
-          </span>
           <span>
-            argon<span className="brand-subtitle">RECORDINGS</span>
+            <img src="/argon-blanco.png" alt="Argon" width="116" height="32" />
+            <span className="brand-subtitle">RECORDINGS</span>
           </span>
         </a>
         {!preview && <LibrarySearch projects={projects.data ?? []}
@@ -508,11 +543,21 @@ function App() {
           <Plus size={17} /> {t("New project")}
         </button>
         <nav aria-label={t("Projects")} className="project-nav">
+          {!preview && !!projects.data?.length && (
+            <button
+              className={`nav-item ${allProjects ? "selected-project" : ""}`}
+              aria-current={allProjects ? "page" : undefined}
+              onClick={() => goToLibrary("")}
+            >
+              <Layers3 size={17} />
+              <span>{t("All projects")}</span>
+            </button>
+          )}
           {projects.data?.map((p) => (
             <button
               key={p.id}
-              aria-current={activeProject?.id === p.id ? "page" : undefined}
-              className={`nav-item ${activeProject?.id === p.id ? "selected-project" : ""}`}
+              aria-current={!allProjects && activeProject?.id === p.id ? "page" : undefined}
+              className={`nav-item ${!allProjects && activeProject?.id === p.id ? "selected-project" : ""}`}
               onClick={() => goToLibrary(p.id)}
             >
               <Folder size={17} />
@@ -600,10 +645,14 @@ function App() {
                 <section className="page-heading">
                   <div className="project-context">
                     <Folder size={18} />
-                    <span>{t("Current project")}</span>
-                    <h2>{activeProject.name}</h2>
+                    {allProjects ? <h2>{t("All projects")}</h2> : (
+                      <>
+                        <span>{t("Current project")}</span>
+                        <h2>{activeProject.name}</h2>
+                      </>
+                    )}
                   </div>
-                  {account?.enabled && activeProject.role === "owner" &&
+                  {!allProjects && account?.enabled && activeProject.role === "owner" &&
                     !preview && <ProjectMembers projectId={activeProject.id} />}
                 </section>
               )}
@@ -632,7 +681,7 @@ function App() {
           ) : (
             <>
               <div className="recording-nav">
-                <button className="library-back" onClick={() => goToLibrary()}>
+                <button className="library-back" onClick={() => goToLibrary(returnToAll ? "" : activeProject?.id)}>
                   <ArrowLeft size={16} /> {t("Back to library")}
                 </button>
                 {current && recordings.data && recordings.data.length > 1 && (
@@ -771,10 +820,10 @@ function App() {
                     <button
                       className="search-hit"
                       key={row.id}
-                      onClick={() => chooseRecording(row.id)}
+                      onClick={() => chooseRecording(row.id, 0, row.project_id)}
                     >
                       <AudioLines size={16} />
-                      <strong>{row.title}</strong>
+                      <strong>{row.title}{allProjects && <small> · {projectById.get(row.project_id)?.name}</small>}</strong>
                       <ArrowRight size={18} />
                     </button>
                   ))}
@@ -785,7 +834,7 @@ function App() {
                     <div className="loading-state">
                       <LoaderCircle className="spin" /> {t("Searching transcripts…")}
                     </div>
-                  ) : hits.isError ? (
+                  ) : hits.error ? (
                     <p role="alert">
                       {hits.error?.message ?? t("Search is unavailable.")}
                     </p>
@@ -795,12 +844,12 @@ function App() {
                         className="search-hit"
                         key={`${hit.recording_id}-${index}`}
                         onClick={() =>
-                          chooseRecording(hit.recording_id, hit.start)
+                          chooseRecording(hit.recording_id, hit.start, hit.project_id)
                         }
                       >
                         <span className="time-chip">{stamp(hit.start)}</span>
                         <div>
-                          <strong>{hit.title}</strong>
+                          <strong>{hit.title}{allProjects && <small> · {projectById.get(hit.project_id)?.name}</small>}</strong>
                           <p>{hit.text}</p>
                         </div>
                         <ArrowRight size={18} />
@@ -823,7 +872,7 @@ function App() {
                         <div className="recording-row" key={r.id}>
                           <button
                             className="recording-card"
-                            onClick={() => chooseRecording(r.id)}
+                            onClick={() => chooseRecording(r.id, 0, r.project_id)}
                           >
                             <span className="card-preview">
                               {frame ? (
@@ -837,6 +886,9 @@ function App() {
                             <span className="recording-summary">
                               <strong>{r.title}</strong>
                               <span className="recording-metadata">
+                                {allProjects && <span className="row-project">
+                                  <Folder size={14} /> {projectById.get(r.project_id)?.name}
+                                </span>}
                                 {r.duration != null && (
                                   <span>{stamp(r.duration)}</span>
                                 )}
@@ -1485,7 +1537,7 @@ function App() {
           close={() => setDeleting(undefined)}
           onDeleted={() => {
             setDeleting(undefined)
-            goToLibrary(deleting.project_id)
+            goToLibrary(allProjects ? "" : deleting.project_id)
             setNotice(t("Recording deleted."))
           }}
         />
@@ -1571,6 +1623,21 @@ function App() {
           </form>
         </DialogContent>
       </Dialog>
+      <Dialog open={!!destinationIntent} onOpenChange={(open) => {
+        if (!open) setDestinationIntent(null)
+      }}>
+        <DialogContent className="guided project-setup" aria-describedby={undefined}>
+          <DialogHeader><DialogTitle>{t("Choose a project")}</DialogTitle></DialogHeader>
+          <div className="guide-body">
+            {destinations.map((project) => (
+              <button key={project.id} className="guide-choice"
+                onClick={() => destinationIntent && start(destinationIntent, project)}>
+                <Folder /> {project.name} <ChevronRight />
+              </button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!projectIntent} onOpenChange={(open) => {
         if (!open && !createProject.isPending) {
           setProjectIntent(null)
@@ -1634,7 +1701,7 @@ function App() {
           transcriptionApiAvailable={health.data?.transcription_api_available}
           diarizationAvailable={health.data?.diarization_available}
           onComplete={(r) => {
-            chooseRecording(r.id)
+            chooseRecording(r.id, 0, r.project_id)
             setUploadOpen(false)
           }}
         />

@@ -199,6 +199,7 @@
   min-width: 0;
 }
 .is-library .search-mode-select {
+  padding-inline: 10px;
   background: var(--muted);
   border-radius: 6px;
 }
@@ -467,4 +468,21 @@
     gap: 10px;
     padding: 12px 8px;
   }
+}
+
+.sidebar .brand img {
+  filter: brightness(0);
+}
+.dark .sidebar .brand img {
+  filter: none;
+}
+.row-project {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  color: var(--highlight);
+  overflow-wrap: anywhere;
+}
+.row-project svg {
+  flex: none;
 }

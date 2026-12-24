@@ -87,7 +87,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto(base + '/')
   await page.getByRole('heading',{level:1,name:'Recording library',exact:true}).waitFor()
-  await page.getByRole('heading',{level:2,name:'Integration workspace',exact:true}).waitFor()
+  await page.getByRole('heading',{level:2,name:'All projects',exact:true}).waitFor()
   assert.equal(await counter.textContent(), '1 recording')
   await page.getByRole('button',{name:'Search library'}).click()
   const library=page.locator('.library-search')
@@ -114,14 +114,36 @@ try {
   const esContext=await browser.newContext({locale:'es-PE',viewport:{width:360,height:800},colorScheme:'light'})
   const esPage=await esContext.newPage()
   // Use Spanish sample content without translating user-supplied names in the app.
-  await esPage.route('**/api/projects', route => route.fulfill({json:[{...reviewProject,name:'Entrevistas'}]}))
+  await esPage.route('**/api/projects', route => route.fulfill({json:[
+    { ...reviewProject, name:'Entrevistas' },
+    { id:'team', name:'Equipo', recording_count:1, role:'editor' },
+    { id:'read-only', name:'Clientes', recording_count:1, role:'viewer' },
+  ]}))
+  for (const [project_id,title,age] of [['team','Reunión semanal',3600],['read-only','Revisión de propuesta',86400]]) {
+    await esPage.route('**/api/projects/'+project_id+'/recordings', route => route.fulfill({json:[
+      {...reviewRecording, id:project_id+'-rec', project_id, title, created:reviewRecording.created-age},
+    ]}))
+  }
   const sampleUrl=base+'/api/recordings/'+reviewRecording.id
   assert.ok((await page.request.patch(sampleUrl,{data:{title:'Conversación con Ana'}})).ok())
-  await esPage.goto(base+'/?project='+reviewProject.id)
+  await esPage.goto(base)
   await esPage.getByRole('heading',{level:1,name:'Biblioteca de grabaciones',exact:true}).waitFor()
-  await esPage.getByRole('heading',{level:2,name:'Entrevistas',exact:true}).waitFor()
+  await esPage.getByRole('heading',{level:2,name:'Todos los proyectos',exact:true}).waitFor()
   assert.equal(await esPage.locator('.topbar').getByText('Proyectos').count(),0)
   await esPage.locator('.recording-card').getByText('Conversación con Ana').waitFor()
+  const cards=esPage.locator('.recording-card')
+  await cards.nth(2).waitFor()
+  assert.deepEqual((await cards.locator('.row-project').allTextContents()).map(s=>s.trim()),['Entrevistas','Equipo','Clientes'])
+  assert.equal(await esPage.locator('.recording-row').last().locator('.recording-actions').count(),0)
+  await esPage.setViewportSize({width:1366,height:850})
+  await esPage.locator('.project-nav').getByText('Entrevistas',{exact:true}).click()
+  await esPage.getByRole('heading',{level:2,name:'Entrevistas',exact:true}).waitFor()
+  assert.equal(await cards.count(),1)
+  await esPage.locator('.project-nav').getByText('Todos los proyectos',{exact:true}).click()
+  await cards.nth(2).waitFor()
+  await cards.first().click()
+  await esPage.getByRole('button',{name:'Volver a la biblioteca'}).click()
+  await cards.nth(2).waitFor()
   for (const width of [1366, 320, 360]) {
     await esPage.setViewportSize({width,height:width===1366?850:720})
     for (const name of ['Grabar en vivo','Subir archivo']) {
@@ -138,6 +160,9 @@ try {
   await esPage.screenshot({path:path.join(evidence,'library-es-dark.png')})
   await esPage.emulateMedia({colorScheme:'light'})
   await esPage.getByRole('button',{name:'Subir archivo',exact:true}).click()
+  const destination=esPage.getByRole('dialog')
+  assert.equal(await destination.getByText('Clientes').count(),0)
+  await destination.getByText('Entrevistas',{exact:true}).click()
   await esPage.getByText('Elegir archivo',{exact:true}).waitFor()
   await esPage.waitForTimeout(250)
   await esPage.screenshot({path:path.join(evidence,'upload-es.png')})
