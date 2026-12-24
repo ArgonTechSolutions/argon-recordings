@@ -1,3 +1,11 @@
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  PencilLine,
+  Check,
+} from "lucide-react"
 import { useTranslation } from "@/lib/i18n"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -29,6 +37,7 @@ export function Corrections({
 }) {
   const t = useTranslation()
   const cache = useQueryClient()
+  const [step, setStep] = useState(1)
   const [open, setOpen] = useState(false)
   const [segmentId, setSegmentId] = useState("")
   const [phrase, setPhrase] = useState("")
@@ -53,6 +62,7 @@ export function Corrections({
         body: JSON.stringify({ segment_id: segmentId, phrase, hint }),
       }),
     onSuccess: (values) => {
+      setStep(3)
       setCandidates(values)
       setSelected([segmentId])
     },
@@ -83,6 +93,7 @@ export function Corrections({
       void cache.invalidateQueries({ queryKey: ["speakers", recordingId] })
       void cache.invalidateQueries({ queryKey: ["evidence", recordingId] })
       void cache.invalidateQueries({ queryKey: ["search"] })
+      void cache.invalidateQueries({ queryKey: ["library"] })
     },
   })
   const resetCandidates = () => {
@@ -95,6 +106,42 @@ export function Corrections({
     history.data?.filter((c) =>
       ["queued", "running", "proposed", "failed"].includes(c.state)
     ) ?? []
+  const index = segments.findIndex((s) => s.id === segmentId)
+  const passage = segments[index]
+  const fold = (v: string) =>
+    v.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
+  const valid =
+    !!phrase.trim() &&
+    !!passage &&
+    fold(passage.text).includes(fold(phrase.trim()))
+  const move = (delta: number) => {
+    setSegmentId(segments[index + delta].id)
+    setHint("")
+    setPhrase("")
+    resetCandidates()
+  }
+  const renderCandidate = (c: Candidate) => (
+    <label key={c.id}>
+      <input
+        type="checkbox"
+        checked={selected.includes(c.id)}
+        disabled={
+          queue.isPending || (!selected.includes(c.id) && selected.length >= 10)
+        }
+        onChange={(e) =>
+          setSelected(
+            e.target.checked
+              ? [...selected, c.id]
+              : selected.filter((id) => id !== c.id)
+          )
+        }
+      />
+      <span>
+        <b>{timestamp(c.start)}</b> {c.text}
+      </span>
+    </label>
+  )
+  const unresolved = pending.some((c) => c.state !== "failed")
   return (
     <div className="corrections">
       <div className="correction-actions">
@@ -103,6 +150,11 @@ export function Corrections({
           variant="ghost"
           disabled={preview || !segments.length}
           onClick={() => {
+            if (unresolved) {
+              setShowHistory(!showHistory)
+              return
+            }
+            setStep(1)
             const selection = window.getSelection()?.toString().trim() ?? ""
             const passage =
               segments.find((s) => selection && s.text.includes(selection)) ??
@@ -125,9 +177,10 @@ export function Corrections({
             setOpen(true)
           }}
         >
-          {t("Correct text")}
+          <PencilLine size={16} />
+          {unresolved ? t("Review correction") : t("Correct text")}
         </Button>
-        {!!history.data?.length && (
+        {!!history.data?.length && !unresolved && (
           <Button
             size="sm"
             variant="ghost"
@@ -145,10 +198,23 @@ export function Corrections({
         <div className="correction-history">
           {history.data?.map((c) => (
             <article key={c.id} className="correction-review">
-              <small>{t.label(c.state)}</small>
+              <small>
+                {timestamp(c.start)} · {t.label(c.state)}
+              </small>
+              {["queued", "running"].includes(c.state) && (
+                <p>
+                  {t(
+                    "Your original text stays in place until you accept a suggestion."
+                  )}
+                </p>
+              )}
+              {c.state === "proposed" && <h4>{t("Original passage")}</h4>}
               <p>{c.original}</p>
               {c.proposal && (
-                <strong>{c.proposal.map((s) => s.text).join(" ")}</strong>
+                <>
+                  <h4>{t("Suggested text")}</h4>
+                  <strong>{c.proposal.map((s) => s.text).join(" ")}</strong>
+                </>
               )}
               {c.error && <p role="alert">{t.label(c.error)}</p>}
               <div>
@@ -160,7 +226,7 @@ export function Corrections({
                       review.mutate({ id: c.id, action: "accept" })
                     }
                   >
-                    {t("Accept")}
+                    {t("Use suggested text")}
                   </Button>
                 )}
                 {["queued", "running", "proposed", "failed"].includes(
@@ -174,7 +240,7 @@ export function Corrections({
                       review.mutate({ id: c.id, action: "dismiss" })
                     }
                   >
-                    {t("Dismiss")}
+                    {t("Keep original")}
                   </Button>
                 )}
               </div>
@@ -183,166 +249,185 @@ export function Corrections({
         </div>
       )}
       {review.isError && <p role="alert">{review.error.message}</p>}
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(v) => {
+          if (!find.isPending && !queue.isPending) setOpen(v)
+        }}
+      >
         <DialogContent
-          className="correction-dialog"
+          className="correction-dialog guided"
+          showCloseButton={!queue.isPending && !find.isPending}
           aria-describedby={undefined}
         >
           <DialogHeader>
             <DialogTitle>{t("Correct text")}</DialogTitle>
+            <div className="guide-progress" aria-live="polite">
+              {t("Step {step} of 3", { step })}
+              {[1, 2, 3].map((n) => (
+                <i key={n} data-done={n <= step} />
+              ))}
+            </div>
           </DialogHeader>
-          <div className="passage-navigation">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={segments.findIndex((s) => s.id === segmentId) <= 0}
-              onClick={() => {
-                const index = segments.findIndex((s) => s.id === segmentId)
-                setSegmentId(segments[index - 1].id)
-                setPhrase("")
-                resetCandidates()
-              }}
-            >
-              {t("Previous passage")}
-            </Button>
-            <span>
-              {timestamp(segments.find((s) => s.id === segmentId)?.start ?? 0)}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
+          <div key={step} className="guide-body">
+            {step === 1 && (
+              <>
+                <h3>{t("Which words are wrong?")}</h3>
+                <p>{t("Tap a word below or type the exact phrase you see.")}</p>
+                <div className="guide-nav">
+                  <button
+                    aria-label={t("Previous passage")}
+                    disabled={index <= 0}
+                    onClick={() => move(-1)}
+                  >
+                    <ChevronLeft />
+                    {t("Previous")}
+                  </button>
+                  <b>{timestamp(passage?.start ?? 0)}</b>
+                  <button
+                    aria-label={t("Next passage")}
+                    disabled={index < 0 || index >= segments.length - 1}
+                    onClick={() => move(1)}
+                  >
+                    {t("Next")}
+                    <ChevronRight />
+                  </button>
+                </div>
+                <div key={segmentId} className="correction-source">
+                  {passage?.text.split(/(\s+)/).map((word, i) =>
+                    !word.trim() ? (
+                      word
+                    ) : (
+                      <button
+                        key={i}
+                        disabled={word.length > 150}
+                        aria-pressed={phrase === word}
+                        onClick={() => setPhrase(word)}
+                      >
+                        {word}
+                      </button>
+                    )
+                  )}
+                </div>
+                <label>
+                  {t("Misheard text")}
+                  <Input
+                    maxLength={150}
+                    placeholder={t("Copy the words here")}
+                    value={phrase}
+                    onChange={(e) => setPhrase(e.target.value)}
+                  />
+                </label>
+                {phrase.trim() && !valid && (
+                  <p role="alert">
+                    {t(
+                      "These words aren’t in this passage. Tap a word above to select it."
+                    )}
+                  </p>
+                )}
+              </>
+            )}
+            {step === 2 && (
+              <>
+                <h3>{t("What should it say?")}</h3>
+                <p>
+                  {t(
+                    "Enter what you heard. Argon will use it as a clue when listening again."
+                  )}
+                </p>
+                <div className="guide-quote">
+                  <small>{t("Misheard text")}</small>
+                  {phrase}
+                </div>
+                <label>
+                  {t("Correct word or hint")}
+                  <Input
+                    autoFocus
+                    maxLength={300}
+                    value={hint}
+                    disabled={find.isPending}
+                    placeholder={t("Type what you heard")}
+                    onChange={(e) => setHint(e.target.value)}
+                  />
+                </label>
+              </>
+            )}
+            {step === 3 && candidates && (
+              <>
+                <h3>{t("Review your request")}</h3>
+                <div className="guide-quote">
+                  <small>{t("Misheard text")}</small>
+                  {phrase}
+                  <small>{t("What you heard")}</small>
+                  <b>{hint}</b>
+                </div>
+                <p>
+                  {t(
+                    "Argon will listen again. You decide whether to use the suggested text."
+                  )}
+                </p>
+                <div className="correction-candidates">
+                  {candidates.slice(0, 1).map(renderCandidate)}
+                  {candidates.length > 1 && (
+                    <details>
+                      <summary>
+                        {t("Check other passages ({count})", {
+                          count: candidates.length - 1,
+                        })}
+                      </summary>
+                      <p>{t("Choose up to 10 passages.")}</p>
+                      {candidates.slice(1).map(renderCandidate)}
+                    </details>
+                  )}
+                </div>
+              </>
+            )}
+            {(find.isError || queue.isError) && (
+              <p role="alert">{find.error?.message ?? queue.error?.message}</p>
+            )}
+          </div>
+          <footer>
+            {step > 1 && (
+              <button
+                disabled={queue.isPending || find.isPending}
+                onClick={() => {
+                  resetCandidates()
+                  setStep(step - 1)
+                }}
+              >
+                <ArrowLeft />
+                {t("Back")}
+              </button>
+            )}
+            <button
+              className="guide-primary"
               disabled={
-                segments.findIndex((s) => s.id === segmentId) >=
-                segments.length - 1
+                step === 1
+                  ? !valid
+                  : step === 2
+                    ? !hint.trim() || find.isPending
+                    : !selected.length || queue.isPending
               }
               onClick={() => {
-                const index = segments.findIndex((s) => s.id === segmentId)
-                setSegmentId(segments[index + 1].id)
-                setPhrase("")
-                resetCandidates()
+                if (step === 1) setStep(2)
+                else if (step === 2) find.mutate()
+                else queue.mutate()
               }}
             >
-              {t("Next passage")}
-            </Button>
-          </div>
-          <div className="correction-context">
-            <strong>{t("Original passage")}</strong>
-            <p
-              className="correction-source"
-              onMouseUp={(event) => {
-                const selection = window.getSelection()
-                if (
-                  !selection ||
-                  !event.currentTarget.contains(selection.anchorNode) ||
-                  !event.currentTarget.contains(selection.focusNode)
-                )
-                  return
-                const value = selection.toString().trim()
-                if (value && value.length <= 150) {
-                  setPhrase(value)
-                  resetCandidates()
-                }
-              }}
-            >
-              {segments.find((s) => s.id === segmentId)?.text}
-            </p>
-          </div>
-          <label>
-            {t("Misheard text")}
-            <Input
-              maxLength={150}
-              value={phrase}
-              onChange={(e) => {
-                setPhrase(e.target.value)
-                resetCandidates()
-              }}
-            />
-          </label>
-          <label>
-            {t("Correct word or hint")}
-            <Input
-              maxLength={300}
-              value={hint}
-              onChange={(e) => {
-                setHint(e.target.value)
-                resetCandidates()
-              }}
-            />
-          </label>
-          <Button
-            disabled={!phrase.trim() || !hint.trim() || find.isPending}
-            onClick={() => find.mutate()}
-          >
-            {find.isPending ? t("Finding…") : t("Find matching passages")}
-          </Button>
-          {candidates && (
-            <>
-              <div className="correction-match-heading">
-                <strong>{t("Review matching passages")}</strong>
-                <span>
-                  {candidates.length === 1
-                    ? t("1 match")
-                    : t("{count} matches", { count: candidates.length })}
-                </span>
-                {candidates.length > 1 && candidates.length <= 10 && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      setSelected(
-                        selected.length === candidates.length
-                          ? []
-                          : candidates.map((c) => c.id)
-                      )
-                    }
-                  >
-                    {selected.length === candidates.length
-                      ? t("Clear selection")
-                      : t("Select all matches")}
-                  </Button>
-                )}
-              </div>
-              <div className="correction-candidates">
-                {candidates.map((c) => (
-                  <label key={c.id}>
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(c.id)}
-                      onChange={(e) =>
-                        setSelected(
-                          e.target.checked
-                            ? [...selected, c.id]
-                            : selected.filter((id) => id !== c.id)
-                        )
-                      }
-                    />
-                    <span>
-                      <small>{timestamp(c.start)}</small> {c.text}
-                    </span>
-                  </label>
-                ))}
-              </div>
-              {selected.length > 10 && (
-                <p role="status">{t("Choose up to 10 passages.")}</p>
-              )}
-              <Button
-                className="correction-submit"
-                disabled={
-                  !selected.length || selected.length > 10 || queue.isPending
-                }
-                onClick={() => queue.mutate()}
-              >
-                {queue.isPending
-                  ? t("Queuing…")
-                  : t("Retranscribe selected ({length})", {
-                      length: selected.length,
-                    })}
-              </Button>
-            </>
-          )}
-          {(find.isError || queue.isError) && (
-            <p role="alert">{find.error?.message ?? queue.error?.message}</p>
-          )}
+              {step === 1
+                ? t("Continue")
+                : step === 2
+                  ? find.isPending
+                    ? t("Finding…")
+                    : t("Review request")
+                  : queue.isPending
+                    ? t("Queuing…")
+                    : t("Request suggestion ({count})", {
+                        count: selected.length,
+                      })}
+              {step === 3 ? <Check /> : <ArrowRight />}
+            </button>
+          </footer>
         </DialogContent>
       </Dialog>
     </div>

@@ -69,6 +69,7 @@ import { UploadDialog } from "@/components/upload-recording"
 import { Corrections } from "@/components/corrections"
 import { ValueSelect } from "@/components/value-select"
 import "./workspace.css"
+import "./guided-editors.css"
 
 const stamp = (seconds: number) =>
   `${Math.floor(seconds / 60)
@@ -295,8 +296,11 @@ function App() {
     const passage = speakerPassages.get(segmentId)
     if (!passage) return t("Speaker data not loaded")
     const labels = passage.speaker_ids.map(
-      (id) =>
-        speakers.data?.speakers.find((n) => n.id === id)?.label ?? t("Unknown")
+      (id) => {
+        const label = speakers.data?.speakers.find((n) => n.id === id)?.label
+        const number = label?.match(/^Speaker (\d+)$/)?.[1]
+        return number ? t("Speaker {number}", { number }) : (label ?? t("Unknown"))
+      }
     )
     if (passage.has_unknown) labels.push(t("Unknown"))
     return labels.join(" / ") || t("Unknown")
@@ -1194,6 +1198,7 @@ function App() {
                             <SpeakerReview
                               key={current.id}
                               recording={current}
+                              segments={segments}
                               state={speakers.data}
                               canEdit={canEdit}
                               time={time}

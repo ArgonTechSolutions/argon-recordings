@@ -1,3 +1,15 @@
+import {
+  ArrowLeft,
+  ChevronRight,
+  ChevronLeft,
+  UserRoundPen,
+  MessageCircle,
+  UserPlus,
+  Play,
+  Square,
+  Undo2,
+  Users,
+} from "lucide-react"
 import { useTranslation } from "@/lib/i18n"
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -18,6 +30,37 @@ type Evidence = components["schemas"]["EvidenceSnapshot"]
 const stamp = (t: number) =>
   `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`
 
+function SampleButton({
+  playing,
+  onPlay,
+  onStop,
+}: {
+  playing: boolean
+  onPlay: () => void
+  onStop: () => void
+}) {
+  const t = useTranslation()
+  return (
+    <button
+      type="button"
+      className="guide-play"
+      onClick={playing ? onStop : onPlay}
+    >
+      {playing ? (
+        <>
+          <Square />
+          {t("Stop sample")}
+        </>
+      ) : (
+        <>
+          <Play />
+          {t("Listen to sample")}
+        </>
+      )}
+    </button>
+  )
+}
+
 export function SpeakerReview({
   recording,
   state,
@@ -28,6 +71,7 @@ export function SpeakerReview({
   setFilter,
   health,
   pausePlayback,
+  segments,
 }: {
   recording: Recording
   state?: Speakers
@@ -38,8 +82,14 @@ export function SpeakerReview({
   setFilter: (v: string) => void
   health?: Health
   pausePlayback: () => void
+  segments: components["schemas"]["Transcript"]["segments"]
 }) {
   const t = useTranslation()
+  type Screen = "menu" | "voices" | "name" | "assign" | "new"
+  const [screen, setScreen] = useState<Screen>("menu")
+  const [voice, setVoice] = useState("")
+  const [addingFrom, setAddingFrom] = useState<Screen>("menu")
+  const [message, setMessage] = useState("")
   const [editorOpen, setEditorOpen] = useState(false)
   const previewAudio = useRef<HTMLAudioElement | null>(null)
   const stopTimer = useRef<number | null>(null)
@@ -92,7 +142,7 @@ export function SpeakerReview({
   })
   const [start, setStart] = useState(0),
     [end, setEnd] = useState(0)
-  const [target, setTarget] = useState("unknown")
+  const [target, setTarget] = useState("")
   const [min, setMin] = useState(1),
     [max, setMax] = useState(16)
   const [renames, setRenames] = useState<Record<string, string>>({})
@@ -192,6 +242,24 @@ export function SpeakerReview({
       })
     },
     onSuccess: (_, variables) => {
+      if (["assign", "rename", "create", "undo"].includes(variables.action)) {
+        stopPreview()
+        setRenames({})
+        setMessage(
+          variables.action === "undo"
+            ? t("Last change undone")
+            : variables.action === "create"
+              ? t("Speaker added")
+              : t("Changes saved")
+        )
+        setScreen(
+          variables.action === "rename"
+            ? "voices"
+            : variables.action === "create"
+              ? addingFrom
+              : "menu"
+        )
+      }
       if (variables.action !== "more") {
         void cache.invalidateQueries({ queryKey: ["speakers", recording.id] })
         void cache.invalidateQueries({ queryKey: ["evidence", recording.id] })
@@ -208,7 +276,7 @@ export function SpeakerReview({
   const busy = change.isPending || !state || !evidence.data?.source_sha256
   const job = recording.speaker_job
   const active = job?.state === "queued" || job?.state === "running"
-  const rangeForm = useRef<HTMLFormElement>(null)
+
   const stats = (state?.speakers ?? []).map((s) => {
     const turns = state!.turns.filter((turn) => turn.speaker === s.id)
     const duration = turns.reduce((sum, turn) => sum + turn.end - turn.start, 0)
@@ -218,118 +286,101 @@ export function SpeakerReview({
       turns.length > 0 &&
       duration < 2 &&
       turns.every((turn) => turn.end - turn.start < 1)
-    return { ...s, turns, duration, brief }
+    const number = /^Speaker (\d+)$/.exec(s.label)?.[1]
+    return {
+      ...s,
+      label: number ? t("Speaker {number}", { number }) : s.label,
+      turns,
+      duration,
+      brief,
+    }
   })
   const names = stats.sort(
     (a, b) => Number(a.brief) - Number(b.brief) || b.duration - a.duration
   )
   const main = names.filter((s) => !s.brief)
   const brief = names.filter((s) => s.brief)
-  const chooseTurn = (from: number, to: number) => {
-    setStart(Number(from.toFixed(3)))
-    setEnd(Number(to.toFixed(3)))
-    setTarget("unknown")
-    rangeForm.current?.scrollIntoView({ block: "center" })
-    rangeForm.current
-      ?.querySelector<HTMLInputElement>("input")
-      ?.focus({ preventScroll: true })
+  const show = (next: Screen) => {
+    stopPreview()
+    setMessage("")
+    change.reset()
+    setScreen(next)
   }
-  const nameForm = (s: (typeof names)[number]) => (
-    <form
-      className="speaker-actions"
-      key={s.id}
-      onSubmit={(e) => {
-        e.preventDefault()
-        change.mutate({ action: "rename", id: s.id })
-      }}
-    >
-      <label>
-        <Input
-          aria-label={t("Name for {label}", { label: s.label })}
-          value={renames[s.id] ?? s.label}
-          maxLength={80}
-          onChange={(e) => setRenames({ ...renames, [s.id]: e.target.value })}
-        />
-      </label>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={
-          busy || !renames[s.id]?.trim() || renames[s.id]?.trim() === s.label
-        }
-        type="submit"
-      >
-        {t("Save name")}
-      </Button>
-      {(() => {
-        const turns = s.turns
-        const longest = turns.reduce<(typeof turns)[number] | undefined>(
-          (best, turn) =>
-            !best || turn.end - turn.start > best.end - best.start
-              ? turn
-              : best,
-          undefined
-        )
-        return (
-          <div className="speaker-sample">
-            <span>
-              {turns.length === 1
-                ? t("1 turn")
-                : t("{count} turns", { count: turns.length })}
-              {longest
-                ? ` · ${t("Longest {duration}s", { duration: Number((longest.end - longest.start).toFixed(2)) })}`
-                : ""}
-            </span>
-            {longest && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={busy}
-                onClick={() =>
-                  previewing === s.id
-                    ? stopPreview()
-                    : playSample(
-                        s.id,
-                        Math.max(0, longest.start - (s.brief ? 1 : 0)),
-                        longest.end + (s.brief ? 1 : 0)
-                      )
-                }
-              >
-                {previewing === s.id ? t("Stop sample") : t("Listen to sample")}
-              </Button>
-            )}
-            {longest && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  stopPreview()
-                  setEditorOpen(false)
-                  seek(longest.start)
-                }}
-              >
-                {t("Go to longest turn")}
-              </Button>
-            )}
-            {s.brief &&
-              turns.map((turn) => (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  key={turn.start}
-                  onClick={() => chooseTurn(turn.start, turn.end)}
-                >
-                  {t("Correct at {time}", { time: stamp(turn.start) })}
-                </Button>
-              ))}
-          </div>
-        )
-      })()}
-    </form>
+  const add = () => {
+    setNewName("")
+    setAddingFrom(screen)
+    show("new")
+  }
+  const chooseTurn = (from: number, to: number) => {
+    setStart(from)
+    setEnd(to)
+    setTarget("")
+    show("assign")
+  }
+  const passageIndex = segments.findIndex(
+    (s) => s.start <= start && s.end > start
   )
+  const passage = segments[passageIndex]
+  const openPassage = (i: number) => {
+    const item = segments[Math.max(0, Math.min(i, segments.length - 1))]
+    if (item) chooseTurn(item.start, item.end)
+  }
+  const current = names.find((s) => s.id === voice)
+  const voiceRow = (s: (typeof names)[number]) => {
+    const longest = s.turns.reduce<(typeof s.turns)[number] | undefined>(
+      (best, item) =>
+        !best || item.end - item.start > best.end - best.start ? item : best,
+      undefined
+    )
+    return (
+      <div className="voice-row" key={s.id}>
+        <button
+          className="guide-choice"
+          onClick={() => {
+            setVoice(s.id)
+            setRenames({})
+            show("name")
+          }}
+        >
+          <span>
+            <b>{s.label}</b>
+            <small>{t("Change name")}</small>
+          </span>
+          <ChevronRight />
+        </button>
+        {longest && (
+          <SampleButton
+            playing={previewing === s.id}
+            onStop={stopPreview}
+            onPlay={() =>
+              playSample(
+                s.id,
+                Math.max(0, longest.start - (s.brief ? 1 : 0)),
+                longest.end + (s.brief ? 1 : 0)
+              )
+            }
+          />
+        )}
+        {s.brief &&
+          s.turns.map((turn) => (
+            <button
+              key={turn.start}
+              onClick={() => chooseTurn(turn.start, turn.end)}
+            >
+              {t("Correct at {time}", { time: stamp(turn.start) })}
+            </button>
+          ))}
+      </div>
+    )
+  }
+  const back = () =>
+    show(screen === "name" ? "voices" : screen === "new" ? addingFrom : "menu")
+  const proposedName =
+    screen === "new" ? newName : (renames[voice] ?? current?.label ?? "")
+  const goToPassage = () => {
+    const i = segments.findIndex((s) => s.end > time)
+    openPassage(i < 0 ? segments.length - 1 : i)
+  }
   const rangeValid =
     Number.isFinite(start) &&
     Number.isFinite(end) &&
@@ -379,6 +430,7 @@ export function SpeakerReview({
         <Dialog
           open={editorOpen}
           onOpenChange={(v) => {
+            if (change.isPending) return
             if (!v) stopPreview()
             setEditorOpen(v)
           }}
@@ -387,209 +439,383 @@ export function SpeakerReview({
             size="sm"
             variant="outline"
             onClick={() => {
-              setStart(time)
-              setEnd(Math.min(time + 10, recording.duration ?? 0))
+              pausePlayback()
+              show("menu")
               setEditorOpen(true)
             }}
           >
+            <Users />
             {t("Edit speakers")}
           </Button>
           <DialogContent
-            className="speaker-dialog"
+            className="speaker-dialog guided"
+            showCloseButton={!change.isPending}
             aria-describedby={undefined}
           >
             <DialogHeader>
               <DialogTitle>{t("Edit speakers")}</DialogTitle>
             </DialogHeader>
-            <section className="speaker-editor-section">
-              <p>
-                {t(
-                  "Listen to a sample before naming a speaker. Several labels can belong to one person."
-                )}
-              </p>
-              {main.map(nameForm)}
-              {!!brief.length && (
-                <details className="speaker-editor-advanced">
-                  <summary>
-                    {t("Brief labels to review ({count})", {
-                      count: brief.length,
-                    })}
-                  </summary>
-                  <p>
-                    {t(
-                      "Each label has under two seconds of speech in sub-second turns. Listen in context before assigning a turn."
-                    )}
-                  </p>
-                  {brief.map(nameForm)}
-                </details>
+            <div className="guide-body" key={screen}>
+              {message && (
+                <p className="guide-success" role="status">
+                  {message}
+                </p>
               )}
-              <details className="speaker-editor-advanced" open={!names.length}>
-                <summary>{t("New speaker")}</summary>
-                <form
-                  className="speaker-actions"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    if (newName.trim()) change.mutate({ action: "create" })
-                  }}
-                >
+              {screen === "menu" && (
+                <>
+                  <h3>{t("What would you like to do?")}</h3>
+                  {names.length > 0 && (
+                    <button
+                      className="guide-choice"
+                      onClick={() => show("voices")}
+                    >
+                      <UserRoundPen />
+                      <span>
+                        <b>{t("Name a voice")}</b>
+                        <small>
+                          {t(
+                            "Listen to a sample and name this person throughout the recording."
+                          )}
+                        </small>
+                      </span>
+                      <ChevronRight />
+                    </button>
+                  )}
+                  <button className="guide-choice" onClick={goToPassage}>
+                    <MessageCircle />
+                    <span>
+                      <b>{t("Correct who spoke")}</b>
+                      <small>
+                        {t("Change just the passage at {time}.", {
+                          time: stamp(time),
+                        })}
+                      </small>
+                    </span>
+                    <ChevronRight />
+                  </button>
+                  <button className="guide-choice" onClick={add}>
+                    <UserPlus />
+                    <span>
+                      <b>{t("New speaker")}</b>
+                      <small>{t("Add someone missing from the list.")}</small>
+                    </span>
+                    <ChevronRight />
+                  </button>
+                  <details className="speaker-editor-advanced">
+                    <summary>{t("More tools")}</summary>
+                    {!message && (
+                      <button
+                        disabled={busy}
+                        onClick={() => change.mutate({ action: "undo" })}
+                      >
+                        <Undo2 />
+                        {t("Undo speaker edit")}
+                      </button>
+                    )}
+                    <h4>{t("Automatic speaker analysis")}</h4>
+                    <div className="speaker-actions">
+                      <label>
+                        {t("Min speakers")}
+                        <Input
+                          aria-label={t("Minimum speakers")}
+                          type="number"
+                          min={1}
+                          max={32}
+                          value={min}
+                          onChange={(e) => setMin(Number(e.target.value))}
+                        />
+                      </label>
+                      <label>
+                        {t("Max speakers")}
+                        <Input
+                          aria-label={t("Maximum speakers")}
+                          type="number"
+                          min={min}
+                          max={32}
+                          value={max}
+                          onChange={(e) => setMax(Number(e.target.value))}
+                        />
+                      </label>
+                      <Button
+                        size="sm"
+                        disabled={
+                          busy ||
+                          active ||
+                          !health?.diarization_available ||
+                          !Number.isInteger(min) ||
+                          !Number.isInteger(max) ||
+                          min < 1 ||
+                          max < min ||
+                          max > 32
+                        }
+                        onClick={() => change.mutate({ action: "analyze" })}
+                      >
+                        {t("Analyze speakers")}
+                      </Button>
+                      {active && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => change.mutate({ action: "cancel" })}
+                        >
+                          {t("Cancel analysis")}
+                        </Button>
+                      )}
+                    </div>
+                    {!health?.diarization_available && (
+                      <p>{t("No speaker-analysis worker is available.")}</p>
+                    )}
+                  </details>
+                </>
+              )}
+              {screen === "voices" && (
+                <>
+                  <h3>{t("Which voice do you recognize?")}</h3>
+                  <p>{t("Listen first. Choose a name to edit it.")}</p>
+                  {main.map(voiceRow)}
+                  {!!brief.length && (
+                    <details>
+                      <summary>
+                        {t("Brief labels to review ({count})", {
+                          count: brief.length,
+                        })}
+                      </summary>
+                      <p>
+                        {t(
+                          "Each label has under two seconds of speech in sub-second turns. Listen in context before assigning a turn."
+                        )}
+                      </p>
+                      {brief.map(voiceRow)}
+                    </details>
+                  )}
+                </>
+              )}
+              {(screen === "name" || screen === "new") && (
+                <>
+                  <h3>
+                    {screen === "new"
+                      ? t("Who is missing?")
+                      : t("Who is {label}?", { label: current?.label ?? "" })}
+                  </h3>
+                  <p>
+                    {screen === "new"
+                      ? t(
+                          "You can assign a passage to this person after adding them."
+                        )
+                      : t(
+                          "All passages with this label will show the new name."
+                        )}
+                  </p>
                   <label>
-                    {t("New speaker")}
+                    {t("Person’s name")}
                     <Input
-                      aria-label={t("New speaker name")}
-                      value={newName}
+                      autoFocus
+                      aria-label={
+                        screen === "new"
+                          ? t("New speaker name")
+                          : t("Name for {label}", {
+                              label: current?.label ?? "",
+                            })
+                      }
                       maxLength={80}
-                      onChange={(e) => setNewName(e.target.value)}
+                      placeholder={t("For example, Ana")}
+                      value={proposedName}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) =>
+                        screen === "new"
+                          ? setNewName(e.target.value)
+                          : setRenames({ [voice]: e.target.value })
+                      }
                     />
                   </label>
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={busy || !newName.trim()}
-                  >
-                    {t("Add speaker")}
-                  </Button>
-                </form>
-              </details>
-              <h3>{t("Correct speaker ranges")}</h3>
-              {
-                <form
-                  ref={rangeForm}
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    if (rangeValid) change.mutate({ action: "assign" })
-                  }}
-                >
-                  <div className="speaker-actions">
-                    <label>
-                      {t("From (s)")}
-                      <Input
-                        aria-label={t("Speaker range start")}
-                        type="number"
-                        min={0}
-                        step="any"
-                        value={start}
-                        onChange={(e) => setStart(Number(e.target.value))}
-                      />
-                    </label>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setStart(time)
-                        if (end <= time)
-                          setEnd(Math.min(recording.duration ?? time, time + 1))
-                      }}
+                </>
+              )}
+              {screen === "assign" && (
+                <>
+                  <h3>{t("Who said this?")}</h3>
+                  <div className="guide-nav">
+                    <button
+                      aria-label={t("Previous passage")}
+                      disabled={passageIndex <= 0}
+                      onClick={() => openPassage(passageIndex - 1)}
                     >
-                      {t("From here")}
-                    </Button>
-                    <label>
-                      {t("To (s)")}
-                      <Input
-                        aria-label={t("Speaker range end")}
-                        type="number"
-                        min={start}
-                        max={recording.duration ?? 0}
-                        step="any"
-                        value={end}
-                        onChange={(e) => setEnd(Number(e.target.value))}
-                      />
-                    </label>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setEnd(time)}
+                      <ChevronLeft />
+                      {t("Previous")}
+                    </button>
+                    <b>{stamp(start)}</b>
+                    <button
+                      aria-label={t("Next passage")}
+                      disabled={
+                        passageIndex < 0 || passageIndex >= segments.length - 1
+                      }
+                      onClick={() => openPassage(passageIndex + 1)}
                     >
-                      {t("To here")}
-                    </Button>
+                      {t("Next")}
+                      <ChevronRight />
+                    </button>
                   </div>
-                  <div className="speaker-actions">
+                  <div className="guide-quote">
+                    {passage?.text}
+                    {rangeValid && (
+                      <SampleButton
+                        playing={previewing === "passage"}
+                        onStop={stopPreview}
+                        onPlay={() =>
+                          playSample(
+                            "passage",
+                            Math.max(0, start - (end - start < 1 ? 1 : 0)),
+                            end + (end - start < 1 ? 1 : 0)
+                          )
+                        }
+                      />
+                    )}
+                  </div>
+                  <p>{t("Choose one person. Only this part will change.")}</p>
+                  <div className="guide-people">
+                    {main.map((s) => (
+                      <button
+                        key={s.id}
+                        aria-pressed={target === s.id}
+                        onClick={() => setTarget(s.id)}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                    <button onClick={add}>
+                      <UserPlus />
+                      {t("New speaker")}
+                    </button>
+                  </div>
+                  <details>
+                    <summary>{t("More choices and exact times")}</summary>
                     <ValueSelect
                       label={t("Assign speaker")}
-                      value={target}
-                      onChange={setTarget}
+                      value={target || "pick"}
+                      onChange={(v) => setTarget(v === "pick" ? "" : v)}
                       items={[
+                        { value: "pick", label: t("Select a person") },
                         { value: "unknown", label: t("Unknown") },
                         ...names.map((s) => ({ value: s.id, label: s.label })),
                       ]}
                     />
-                    <Button
-                      type="submit"
-                      size="sm"
-                      disabled={busy || !rangeValid}
-                    >
-                      {t("Assign range")}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      disabled={busy}
-                      onClick={() => change.mutate({ action: "undo" })}
-                    >
-                      {t("Undo speaker edit")}
-                    </Button>
-                  </div>
-                </form>
-              }
-            </section>
-            <details className="speaker-editor-advanced">
-              <summary>{t("Automatic speaker analysis")}</summary>
-              <div className="speaker-actions">
-                <label>
-                  {t("Min speakers")}
-                  <Input
-                    aria-label={t("Minimum speakers")}
-                    type="number"
-                    min={1}
-                    max={32}
-                    value={min}
-                    onChange={(e) => setMin(Number(e.target.value))}
-                  />
-                </label>
-                <label>
-                  {t("Max speakers")}
-                  <Input
-                    aria-label={t("Maximum speakers")}
-                    type="number"
-                    min={min}
-                    max={32}
-                    value={max}
-                    onChange={(e) => setMax(Number(e.target.value))}
-                  />
-                </label>
-                <Button
-                  size="sm"
-                  disabled={
-                    busy ||
-                    active ||
-                    !health?.diarization_available ||
-                    !Number.isInteger(min) ||
-                    !Number.isInteger(max) ||
-                    min < 1 ||
-                    max < min ||
-                    max > 32
-                  }
-                  onClick={() => change.mutate({ action: "analyze" })}
-                >
-                  {t("Analyze speakers")}
-                </Button>
-                {active && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => change.mutate({ action: "cancel" })}
-                  >
-                    {t("Cancel analysis")}
-                  </Button>
-                )}
-              </div>
-              {!health?.diarization_available && (
-                <p>{t("No speaker-analysis worker is available.")}</p>
+                    <div className="speaker-actions">
+                      <label>
+                        {t("From (s)")}
+                        <Input
+                          aria-label={t("Speaker range start")}
+                          type="number"
+                          min={0}
+                          step="any"
+                          value={start}
+                          onChange={(e) => setStart(Number(e.target.value))}
+                        />
+                      </label>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setStart(time)
+                          if (end <= time)
+                            setEnd(
+                              Math.min(recording.duration ?? time, time + 1)
+                            )
+                        }}
+                      >
+                        {t("From here")}
+                      </Button>
+                      <label>
+                        {t("To (s)")}
+                        <Input
+                          aria-label={t("Speaker range end")}
+                          type="number"
+                          min={start}
+                          max={recording.duration ?? 0}
+                          step="any"
+                          value={end}
+                          onChange={(e) => setEnd(Number(e.target.value))}
+                        />
+                      </label>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setEnd(time)}
+                      >
+                        {t("To here")}
+                      </Button>
+                    </div>
+                  </details>
+                  {!rangeValid && (
+                    <p role="alert">
+                      {t("Choose an end time after the start of this passage.")}
+                    </p>
+                  )}
+                </>
               )}
-            </details>
+              {change.isError && <p role="alert">{change.error.message}</p>}
+            </div>
+            {(screen !== "menu" || message) && (
+              <footer>
+                {screen !== "menu" && (
+                  <button disabled={change.isPending} onClick={back}>
+                    <ArrowLeft />
+                    {t("Back")}
+                  </button>
+                )}
+                {screen === "menu" && (
+                  <button
+                    aria-label={t("Undo speaker edit")}
+                    disabled={busy}
+                    onClick={() => change.mutate({ action: "undo" })}
+                  >
+                    <Undo2 />
+                    {t("Undo")}
+                  </button>
+                )}
+                {(screen === "menu" || screen === "voices") && (
+                  <button
+                    className="guide-primary"
+                    onClick={() => {
+                      stopPreview()
+                      setEditorOpen(false)
+                    }}
+                  >
+                    {t("Done")}
+                  </button>
+                )}
+                {screen === "assign" && (
+                  <button
+                    className="guide-primary"
+                    disabled={busy || !rangeValid || !target}
+                    onClick={() => change.mutate({ action: "assign" })}
+                  >
+                    {t("Save speaker")}
+                  </button>
+                )}
+                {(screen === "name" || screen === "new") && (
+                  <button
+                    className="guide-primary"
+                    disabled={
+                      busy ||
+                      !proposedName.trim() ||
+                      (screen === "name" &&
+                        (!current || current.label === proposedName.trim()))
+                    }
+                    onClick={() =>
+                      change.mutate(
+                        screen === "name"
+                          ? { action: "rename", id: voice }
+                          : { action: "create" }
+                      )
+                    }
+                  >
+                    {screen === "name" ? t("Save name") : t("Add speaker")}
+                  </button>
+                )}
+              </footer>
+            )}
           </DialogContent>
         </Dialog>
       )}
