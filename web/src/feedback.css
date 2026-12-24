@@ -1,0 +1,77 @@
+.work-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.work-status svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.loading-preview {
+  display: grid;
+  width: 100%;
+  gap: 16px;
+  padding: 16px 0;
+}
+.transcript-scroll .loading-preview {
+  padding-inline: 18px;
+}
+.placeholder-row {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0;
+}
+.placeholder-row::before,
+.placeholder-row::after {
+  content: "";
+  height: 12px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+.placeholder-row::after {
+  width: 60%;
+}
+.placeholder-row:nth-child(odd)::after {
+  width: 77%;
+}
+button[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.9;
+}
+button[aria-busy="true"]::before {
+  content: "";
+  display: inline-block;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  flex: none;
+  animation: spin 0.85s linear infinite;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .placeholder-row {
+    animation: placeholder-pulse 1s ease-in-out alternate infinite;
+  }
+  @keyframes placeholder-pulse {
+    from {
+      opacity: 0.5;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  button:enabled:active:not([aria-haspopup]) {
+    filter: brightness(0.91);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button[aria-busy="true"]::before,
+  .work-status .spin {
+    animation: none;
+  }
+}

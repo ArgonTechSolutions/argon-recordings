@@ -110,6 +110,7 @@ export function VisualMarks({
           <Button
             size="sm"
             variant="ghost"
+            aria-busy={change.isPending && change.variables?.action === "undo"}
             disabled={busy || marks.data?.revision === 0}
             onClick={() => change.mutate({ action: "undo" })}
           >
@@ -156,6 +157,7 @@ export function VisualMarks({
                   <Button
                     size="sm"
                     variant="ghost"
+                    aria-busy={change.isPending && change.variables?.id === mark.id}
                     disabled={busy}
                     onClick={() =>
                       change.mutate({ action: "delete", id: mark.id })
@@ -248,7 +250,7 @@ export function VisualMarks({
               />{" "}
               {t("Pin")}
             </label>
-            <Button type="submit" disabled={busy || !valid}>
+            <Button type="submit" aria-busy={change.isPending && change.variables?.action === "save"} disabled={busy || !valid}>
               {editing ? t("Save mark") : t("Add mark")}
             </Button>
             {editing && (

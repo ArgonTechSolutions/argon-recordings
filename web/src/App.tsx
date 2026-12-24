@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/loading-state"
 import { LanguageSelect } from "@/components/language-select"
 import { useTranslation } from "@/lib/i18n"
 import {
@@ -73,6 +74,7 @@ import { ValueSelect } from "@/components/value-select"
 import "./workspace.css"
 import "./guided-editors.css"
 import "./dashboard.css"
+import "./feedback.css"
 
 const stamp = (seconds: number) =>
   `${Math.floor(seconds / 60)
@@ -115,6 +117,12 @@ function App() {
   )
   const [mobileMenu, setMobileMenu] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
+  const [openingRecorder, setOpeningRecorder] = useState(false)
+  useEffect(() => {
+    const restore = () => setOpeningRecorder(false)
+    window.addEventListener("pageshow", restore)
+    return () => window.removeEventListener("pageshow", restore)
+  }, [])
   const [liveCaptureOpen, setLiveCaptureOpen] = useState(
     () =>
       !preview && new URLSearchParams(location.search).get("capture") === "live"
@@ -424,8 +432,10 @@ function App() {
       )
     window.scrollTo(0, 0)
   }
-  const openRecorder = (id: string) =>
+  const openRecorder = (id: string) => {
+    setOpeningRecorder(true)
     location.assign("?" + new URLSearchParams({ project: id, capture: "live" }))
+  }
   const start = (intent: "live" | "file", destination?: Project) => {
     if (!scope.length) return setProjectIntent(intent)
     if (!destination && destinations.length > 1) return setDestinationIntent(intent)
@@ -468,8 +478,8 @@ function App() {
       ) ?? [])
     : []
   const hasFrames = preview || frames.length > 0
-  if (liveCaptureOpen && projects.isLoading)
-    return <main className="loading-state">{t("Opening recorder…")}</main>
+  if (openingRecorder || (liveCaptureOpen && projects.isLoading))
+    return <main><LoadingState label={t("Opening recorder…")} /></main>
   if (liveCaptureOpen && activeProject && canEdit) {
     const leave = (saved?: Recording) => {
       const params = new URLSearchParams({ project: activeProject.id })
@@ -734,9 +744,7 @@ function App() {
               </a>
             </div>
           ) : projects.isLoading ? (
-            <div className="loading-state">
-              <LoaderCircle className="spin" /> {t("Opening your workspace…")}
-            </div>
+            <LoadingState label={t("Opening your workspace…")} />
           ) : !activeProject ? (
             <div className="first-project">
               <h2>{projectId ? t("Project unavailable") : t("No projects yet")}</h2>
@@ -761,7 +769,7 @@ function App() {
                   </Button>
                 </div>
               )}
-              {recordings.isLoading && <p role="status">{t("Loading recordings…")}</p>}
+              {recordings.isLoading && <LoadingState label={t("Loading recordings…")} rows={recordings.data.length ? 0 : 3} />}
               {!!recordings.data?.length && (page === "library" || preview) && (
                 <div className="library-toolbar">
                   <span className="project-counter">
@@ -1240,7 +1248,7 @@ function App() {
                           )}
                           <Button
                             className="retry-recording"
-                            disabled={retryRecording.isPending || !canEdit}
+                            aria-busy={retryRecording.isPending} disabled={retryRecording.isPending || !canEdit}
                             onClick={() => retryRecording.mutate(current)}
                           >
                             {retryRecording.isPending
@@ -1274,7 +1282,10 @@ function App() {
                               time={time}
                             />
                           )}
-                          {!preview && !!segments.length && (
+                          {!preview && !!segments.length && speakers.isError && (
+                            <p role="alert">{speakers.error.message} <Button variant="outline" onClick={() => void speakers.refetch()}>{t("Try again")}</Button></p>
+                          )}
+                          {!preview && !!segments.length && !speakers.isError && (
                             <SpeakerReview
                               key={current.id}
                               recording={current}
@@ -1292,9 +1303,7 @@ function App() {
                         </div>
                         <div className="transcript-scroll">
                           {transcript.isLoading ? (
-                            <div className="loading-state">
-                              {t("Loading transcript…")}
-                            </div>
+                            <LoadingState label={t("Loading transcript…")} rows={4} />
                           ) : transcript.isError ? (
                             <p role="alert">
                               {t("The transcript could not be loaded.")}
@@ -1615,7 +1624,7 @@ function App() {
               />
             </label>
             <Button
-              disabled={!title.trim() || renameRecording.isPending}
+              aria-busy={renameRecording.isPending} disabled={!title.trim() || renameRecording.isPending}
               type="submit"
             >
               {renameRecording.isPending ? t("Saving…") : t("Save name")}

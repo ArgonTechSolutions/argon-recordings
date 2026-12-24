@@ -221,6 +221,7 @@ export function Corrections({
                 {c.state === "proposed" && (
                   <Button
                     size="sm"
+                    aria-busy={review.isPending && review.variables?.id === c.id && review.variables.action === "accept"}
                     disabled={review.isPending}
                     onClick={() =>
                       review.mutate({ id: c.id, action: "accept" })
@@ -235,6 +236,7 @@ export function Corrections({
                   <Button
                     size="sm"
                     variant="ghost"
+                    aria-busy={review.isPending && review.variables?.id === c.id && review.variables.action === "dismiss"}
                     disabled={review.isPending}
                     onClick={() =>
                       review.mutate({ id: c.id, action: "dismiss" })
@@ -401,6 +403,7 @@ export function Corrections({
             )}
             <button
               className="guide-primary"
+              aria-busy={find.isPending || queue.isPending}
               disabled={
                 step === 1
                   ? !valid

@@ -83,7 +83,7 @@ export function MoveRecording({
                 {t("The recording, transcript and reports will use the destination project's access permissions. Members of the original project may lose access.")}
               </p>
               <Button
-                disabled={!target || move.isPending}
+                aria-busy={move.isPending} disabled={!target || move.isPending}
                 onClick={() => move.mutate()}
               >
                 {move.isPending ? t("Moving…") : t("Move recording")}

@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/loading-state"
 import { useTranslation, type Message } from "@/lib/i18n"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -169,7 +170,7 @@ function ReportEditPanel({
           </p>
         )}
         <div className="report-side-actions">
-          <Button type="submit" disabled={pending || !dirty}>
+          <Button type="submit" aria-busy={pending && dirty} disabled={pending || !dirty}>
             {pending ? t("Saving…") : t("Save changes")}
           </Button>
         </div>
@@ -1076,6 +1077,7 @@ export function RecordingReports({
                   type="button"
                   size="sm"
                   variant="ghost"
+                  aria-busy={resolveComment.isPending && resolveComment.variables?.id === comment.id}
                   disabled={resolveComment.isPending}
                   onClick={() =>
                     resolveComment.mutate({
@@ -1089,7 +1091,7 @@ export function RecordingReports({
               )}
             </article>
           ))}
-          {reportComments.isLoading && <p>{t("Loading comments…")}</p>}
+          {reportComments.isLoading && <LoadingState label={t("Loading comments…")} rows={1} />}
           {canEdit && savedCurrent && !savedCurrent.archived && !viewingHistory && (
             (anchorId === null || savedCurrent.report.items.some((item) => item.id === anchorId)) && (
             <form
@@ -1125,7 +1127,7 @@ export function RecordingReports({
               <Button
                 type="submit"
                 size="sm"
-                disabled={!hasComment || addComment.isPending}
+                aria-busy={addComment.isPending} disabled={!hasComment || addComment.isPending}
               >
                 {addComment.isPending ? t("Saving comment…") : t("Comment")}
               </Button>
@@ -1213,7 +1215,7 @@ export function RecordingReports({
             </button>
           )
         })}
-        {reportComments.isLoading && <p>{t("Loading comments…")}</p>}
+        {reportComments.isLoading && <LoadingState label={t("Loading comments…")} rows={1} />}
       </CommentMargin>
     )
   }
@@ -1648,7 +1650,7 @@ export function RecordingReports({
             </p>
           ))}
         {reports.isLoading || (selectedId && detail.isLoading) ? (
-          <p className="report-empty">{t("Opening report…")}</p>
+          <LoadingState label={t("Opening report…")} />
         ) : firstReport ? (
           <div className="report-create report-first">
             <h2>{t("Create a report")}</h2>
@@ -1912,7 +1914,7 @@ export function RecordingReports({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={exportReport.isPending || viewingHistory}
+                aria-busy={exportReport.isPending && exportReport.variables?.format === "html"} disabled={exportReport.isPending || viewingHistory}
                 onClick={() =>
                   exportReport.mutate({ id: saved.id, format: "html" })
                 }
@@ -1925,7 +1927,7 @@ export function RecordingReports({
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={saved.stale || review.isPending}
+                  aria-busy={review.isPending} disabled={saved.stale || review.isPending}
                   onClick={() => review.mutate()}
                 >
                   {t("Mark checked by me")}
@@ -1978,7 +1980,7 @@ export function RecordingReports({
                 <Button
                   size="sm"
                   variant="ghost"
-                  disabled={exportReport.isPending}
+                  aria-busy={exportReport.isPending && exportReport.variables?.format === "zip"} disabled={exportReport.isPending}
                   onClick={() =>
                     exportReport.mutate({ id: saved.id, format: "zip" })
                   }
@@ -2027,7 +2029,7 @@ export function RecordingReports({
                     )}
                   </div>
                 ))}
-              {versions.isLoading && <p>{t("Loading versions…")}</p>}
+              {versions.isLoading && <LoadingState label={t("Loading versions…")} rows={1} />}
               </details>
               {canEdit && (
                 <Button
@@ -2104,7 +2106,7 @@ export function RecordingReports({
             {t("Archive hides this report from the default list. You can restore it at any time using Show archived.")}
           </p>
           <Button
-            disabled={archive.isPending || !saved}
+            aria-busy={archive.isPending} disabled={archive.isPending || !saved}
             onClick={() => {
               if (saved)
                 archive.mutate({
@@ -2199,7 +2201,7 @@ export function RecordingReports({
             )}
             <Button
               type="submit"
-              disabled={!reportTitle.trim() || rename.isPending}
+              aria-busy={rename.isPending} disabled={!reportTitle.trim() || rename.isPending}
             >
               {rename.isPending ? t("Saving…") : t("Save name")}
             </Button>
@@ -2236,7 +2238,7 @@ export function RecordingReports({
             <p role="alert">{error || save.error?.message}</p>
           )}
           <Button
-            disabled={!draft || save.isPending}
+            aria-busy={save.isPending} disabled={!draft || save.isPending}
             onClick={() => save.mutate()}
           >
             {t("Save draft")}

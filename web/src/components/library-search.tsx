@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/loading-state"
 import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { AudioLines, Folder, Search } from "lucide-react"
@@ -85,7 +86,7 @@ export function LibrarySearch({
             {hits.isError ? (
               <p role="alert">{hits.error.message}</p>
             ) : hits.isPending || q !== input.trim() ? (
-              <p role="status">{t("Searching transcripts…")}</p>
+              <LoadingState label={t("Searching transcripts…")} rows={2} />
             ) : !hits.data.length ? (
               <p>{t("No recordings found")}</p>
             ) : (

@@ -140,7 +140,7 @@ export function RemoveRecordingSource({
         {removal.isError && <p role="alert">{removal.error.message}</p>}
         <DialogFooter>
           <Button variant="outline" disabled={removal.isPending} onClick={close}>{t("Cancel")}</Button>
-          <Button variant="destructive" disabled={removal.isPending} onClick={() => removal.mutate()}>
+          <Button variant="destructive" aria-busy={removal.isPending} disabled={removal.isPending} onClick={() => removal.mutate()}>
             {removal.isPending ? t("Removing…") : t("Remove original file")}
           </Button>
         </DialogFooter>
@@ -205,6 +205,7 @@ export function DeleteRecording({
           </Button>
           <Button
             variant="destructive"
+            aria-busy={deletion.isPending}
             disabled={deletion.isPending}
             onClick={() => deletion.mutate()}
           >

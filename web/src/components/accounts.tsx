@@ -1,3 +1,4 @@
+import { LoadingState } from "@/components/loading-state"
 import { LanguageSelect } from "@/components/language-select"
 import { translate, useTranslation } from "@/lib/i18n"
 import { TranscriptionDebug } from "./transcription-debug"
@@ -91,7 +92,7 @@ export function AuthGate({
   const invitation = fragment.get("invite")
   const reset = fragment.get("reset")
   if (preview) return children
-  if (session.isPending) return <main className="account-screen">{t("Loading…")}</main>
+  if (session.isPending) return <main className="account-screen"><LoadingState label={t("Loading…")} rows={0} /></main>
   if (session.isError)
     return (
       <main className="account-screen">
@@ -226,7 +227,7 @@ export function AuthGate({
           />
         </label>
         {(invitation || reset) && <small>{t("Use 15–128 characters.")}</small>}
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" aria-busy={pending} disabled={pending}>
           {pending
             ? t("Please wait…")
             : reset
@@ -796,6 +797,7 @@ export function ProjectMembers({ projectId }: { projectId: string }) {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState("")
   const [role, setRole] = useState("viewer")
+  const [saving, setSaving] = useState<string | null>(null)
   const members = useQuery({
     queryKey: ["members", projectId],
     enabled: open,
@@ -805,6 +807,8 @@ export function ProjectMembers({ projectId }: { projectId: string }) {
       ),
   })
   async function update(email: string, remove = false) {
+    if (saving) return
+    setSaving(remove ? email : "add")
     try {
       await request(`/api/projects/${projectId}/members`, {
         method: remove ? "DELETE" : "PUT",
@@ -814,6 +818,8 @@ export function ProjectMembers({ projectId }: { projectId: string }) {
       setError("")
     } catch (error) {
       setError(message(error))
+    } finally {
+      setSaving(null)
     }
   }
   return (
@@ -849,8 +855,10 @@ export function ProjectMembers({ projectId }: { projectId: string }) {
                 { value: "owner", label: t("Owner") },
               ]}
             />
-            <Button type="submit">{t("Add or update member")}</Button>
+            <Button type="submit" disabled={!!saving} aria-busy={saving === "add"}>{t("Add or update member")}</Button>
           </form>
+          {members.isLoading && <LoadingState label={t("Loading…")} rows={1} />}
+          {members.isError && <p role="alert">{members.error.message}</p>}
           {members.data?.map((member) => (
             <div className="admin-row" key={member.email}>
               <span>
@@ -858,6 +866,8 @@ export function ProjectMembers({ projectId }: { projectId: string }) {
               </span>
               <Button
                 variant="ghost"
+                disabled={!!saving}
+                aria-busy={saving === member.email}
                 onClick={() => update(member.email, true)}
               >
                 {t("Remove")}
