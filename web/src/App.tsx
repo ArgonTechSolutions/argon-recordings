@@ -14,6 +14,7 @@ import {
   Check,
   ChevronRight,
   CircleHelp,
+  Clock,
   FileVideo,
   Layers3,
   LoaderCircle,
@@ -158,6 +159,16 @@ function App() {
     ? projects.data?.find((p) => p.id === projectId)
     : projects.data?.[0]
   const canEdit = activeProject?.role !== "viewer"
+  const offline = health.isSuccess && !preview &&
+    (health.data.workers_online === 0 || health.data.worker_configured === false)
+  const engine = (r: Recording) => {
+    switch (r.transcription_provider) {
+      case "openai": return "OpenAI"
+      case "device": return t("Local")
+      case "local": return t("Self-hosted")
+      default: return t("Unknown")
+    }
+  }
   const recordings = useQuery({
     queryKey: ["recordings", activeProject?.id],
     enabled: !!activeProject,
@@ -411,6 +422,7 @@ function App() {
         }}
         onComplete={leave}
         maxUploadBytes={health.data?.max_upload_bytes}
+        workerOffline={offline}
         transcriptionApiAvailable={health.data?.transcription_api_available}
         diarizationAvailable={health.data?.diarization_available}
       />
@@ -776,12 +788,15 @@ function App() {
                                     year: "numeric",
                                   })}
                                 </time>
+                                {isBusy(r) && <span>{engine(r)}</span>}
                                 <span>{size(r.bytes)}</span>
                               </span>
                             </span>
                             {r.status !== "ready" && (
                               <Badge variant="outline">
-                                {isBusy(r) && (
+                                {r.status === "queued" ? (
+                                  <Clock size={12} />
+                                ) : isBusy(r) && (
                                   <LoaderCircle size={12} className="spin" />
                                 )}
                                 {r.status === "failed"
@@ -811,9 +826,7 @@ function App() {
                       </p>
                     </div>
                   )}
-                  {canEdit &&
-                    !preview &&
-                    health.data?.worker_configured === false && (
+                  {canEdit && offline && (
                       <div className="quiet-note">
                         <CircleHelp size={16} />
                         <span>
@@ -1044,7 +1057,9 @@ function App() {
                   ) : current.status !== "ready" ? (
                     <div className="processing-state">
                       <div className="empty-icon">
-                        {isBusy(current) ? (
+                        {current.status === "queued" ? (
+                          <Clock size={30} />
+                        ) : isBusy(current) ? (
                           <LoaderCircle className="spin" size={30} />
                         ) : (
                           <AudioLines size={30} />
@@ -1059,10 +1074,36 @@ function App() {
                               ? t("Processing recording")
                               : t("Recording queued")}
                       </h2>
-                      <p>
-                        {current.error ? t.label(current.error) : current.job?.stage ? t.stage(current.job.stage) : t("Waiting for upload")}
-                      </p>
-                      {isBusy(current) && (
+                      {current.status === "queued" ? (
+                        <div role="status" className="queue-status">
+                          <p>
+                            {offline
+                              ? t("No processor is online. Preparation will start automatically when one reconnects.")
+                              : t("Waiting for a processor to prepare the recording.")}
+                          </p>
+                          {current.transcription_provider === "openai" && (
+                            <p>{t("OpenAI has not received the audio yet. The server needs to prepare it first.")}</p>
+                          )}
+                        </div>
+                      ) : (
+                        <p>
+                          {current.error ? t.label(current.error) : current.job?.stage ? t.stage(current.job.stage) : t("Waiting for upload")}
+                        </p>
+                      )}
+                      {current.status !== "awaiting_upload" && (
+                        <dl className="queue-details">
+                          <div><dt>{t("Final transcription")}</dt><dd>{engine(current)}</dd></div>
+                          <div><dt>{t("Speaker identification")}</dt>
+                            <dd>{current.diarize ? t("Requested") : t("Not requested")}</dd>
+                          </div>
+                          <div><dt>{t("Created")}</dt><dd>
+                            {new Date(current.created * 1000).toLocaleString(t.locale, {
+                              dateStyle: "medium", timeStyle: "short",
+                            })}
+                          </dd></div>
+                        </dl>
+                      )}
+                      {isBusy(current) && current.status !== "queued" && (
                         <>
                           <progress
                             aria-label={t("Recording processing progress")}
@@ -1496,6 +1537,7 @@ function App() {
           source="file"
           project={activeProject}
           maxUploadBytes={health.data?.max_upload_bytes}
+          workerOffline={offline}
           transcriptionApiAvailable={health.data?.transcription_api_available}
           diarizationAvailable={health.data?.diarization_available}
           onComplete={(r) => {

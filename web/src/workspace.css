@@ -2382,3 +2382,24 @@ h1 {
   .speaker-review > .speaker-actions button { max-width: 145px; font-size: 12px; }
   .passage { gap: 8px; padding-inline: 12px; }
 }
+
+.queue-status, .queue-details {
+  width: min(100%, 26rem);
+}
+.queue-status p + p { margin-top: 6px; }
+.queue-details {
+  margin-top: 20px;
+  font-size: 13px;
+  text-align: left;
+}
+.queue-details > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-block: 8px;
+  border-top: 1px solid var(--border);
+}
+.queue-details dt { color: var(--muted-foreground); }
+.queue-details dd { font-weight: 500; }

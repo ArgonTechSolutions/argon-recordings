@@ -62,6 +62,7 @@ export function UploadDialog({
   source,
   project,
   maxUploadBytes,
+  workerOffline,
   transcriptionApiAvailable,
   diarizationAvailable,
   onComplete,
@@ -71,6 +72,7 @@ export function UploadDialog({
   source: "file" | "live"
   project: Project
   maxUploadBytes?: number
+  workerOffline?: boolean
   transcriptionApiAvailable?: boolean
   diarizationAvailable?: boolean
   onComplete: (recording: Recording) => void
@@ -1561,6 +1563,13 @@ export function UploadDialog({
                 disabled={mutation.isPending || uploadDraftActive}
                 onChange={(e) => setTitle(e.target.value)}
               />
+              {workerOffline && (
+                <p className="capture-message" role="status">
+                  {t("No processor is online. You can save now, but server preparation will wait for a connection.")}
+                  {transcriptionProvider === "openai" && captureHasAudio !== false &&
+                    " " + t("OpenAI can only start after preparation.")}
+                </p>
+              )}
               {captureHasAudio !== false && (
                 <fieldset
                   className="caption-options final-engine"
