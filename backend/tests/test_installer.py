@@ -79,6 +79,15 @@ def test_doctor_rejects_unsupported_port_or_resource_runtime(tmp_path, monkeypat
         installer.doctor(config(tmp_path))
 
 
+def test_lifecycle_accepts_coordinator_and_preparation_container(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    settings = config(tmp_path)
+    name = settings['name']
+    results = iter([f'{name}\n{name}-transport\n{name}-prepare\n', ''])
+    monkeypatch.setattr(installer, 'docker', lambda *args, **kwargs: SimpleNamespace(stdout=next(results)))
+    assert installer.inspect(settings) is None
+
+
 def test_lifecycle_refuses_a_differently_named_owned_container(tmp_path, monkeypatch):
     from types import SimpleNamespace
     monkeypatch.setattr(installer, 'docker', lambda *args, **kwargs: SimpleNamespace(stdout='old-installation-name\n'))

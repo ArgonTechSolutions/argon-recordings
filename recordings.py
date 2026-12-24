@@ -172,7 +172,8 @@ def state(config):
 
 def inspect(config):
     owned = docker(config, 'container', 'ls', '-a', '--filter', 'label=' + LABEL + '=' + config['identity'], '--format', '{{.Names}}', capture_output=True, text=True).stdout.splitlines()
-    if any(name not in {config['name'], config['name']+'-transport'} and not re.fullmatch(re.escape(config['name']) + r'-worker-[1-8]', name) for name in owned):
+    names = {config['name'], config['name']+'-transport', config['name']+'-prepare'}
+    if any(name not in names and not re.fullmatch(re.escape(config['name']) + r'-worker-[1-8]', name) for name in owned):
         raise ValueError('This installation already has a differently named container; restore app.name before managing it')
     result = docker(config, 'container', 'ls', '-a', '--filter', 'name=^/' + config['name'] + '$', '--format', '{{.ID}}', capture_output=True, text=True)
     if not result.stdout.strip():
