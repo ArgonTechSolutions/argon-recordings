@@ -373,3 +373,45 @@
 }
 .speaker-history li { justify-content: space-between; }
 .speaker-history li button:first-child { text-align: left; overflow-wrap: anywhere; }
+
+/* Keep the toast inside the modal focus scope without moving clip controls. */
+.speaker-dialog [data-slot="dialog-header"] { position: relative; }
+.clip-toast-viewport {
+  position: absolute;
+  inset: 6px 58px auto 12px;
+  z-index: 1;
+}
+.clip-toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 5px 3px 12px;
+  background: var(--popover);
+  color: var(--foreground);
+  border: 1px solid var(--guide-edge);
+  border-radius: 12px;
+  box-shadow: 0 3px 10px #0002;
+  font-size: 15px;
+  font-weight: 600;
+}
+.clip-toast > :first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.clip-toast svg {
+  background: #13733e;
+  color: white;
+  padding: 3px;
+  border-radius: 50%;
+  width: 22px;
+  height: 22px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .clip-toast { transition: opacity 150ms, transform 150ms; }
+  .clip-toast:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+}
