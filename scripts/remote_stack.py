@@ -86,6 +86,16 @@ def tls_bundle(config):
     return value
 
 
+def preparation_args(config, installed, cpus):
+    args = common(config, config['name']+'-prepare', 'prepare', cpus, 1024**3)
+    return [*args, '--network', prefix(config)+'-workers', '--dns', '127.0.0.1',
+            '-v', prefix(config)+'-prepare-work:/work',
+            '-v', credential_volume(config, 'prepare')+':/run/worker-credentials/self:ro',
+            '-e', 'RECORDINGS_WORKER_ID=prepare',
+            '-e', 'RECORDINGS_JOB_TIMEOUT_SECONDS='+str(config['timeout']),
+            '--entrypoint', 'python', installed['image'], '-m', 'argon_recordings.isolated', 'prepare']
+
+
 def transport_args(config,installed):
     coordinator=config['mode']=='coordinator'
     name=config['name']+'-transport' if coordinator else config['name']
@@ -128,16 +138,19 @@ def start(installer,config):
     runtime=dict(config,_transport_uid=uid,_worker_subnets=prepare_network(installer,config))
     if coordinator:
         prepare_credentials(installer,runtime,1)
+        prepare_credentials(installer,runtime,'prepare')
     for item in previous:
         installer.docker(config,'rm',item['Name'].lstrip('/'))
     network=prefix(runtime)+'-workers'
     try:
         if coordinator:
-            api=api_args(dict(runtime,api_cpus=runtime['cpus']-.1,api_memory=runtime['memory']-0.125),installed)
+            prep_cpus = min(1.0, (runtime['cpus']-.1) / 2)
+            api=api_args(dict(runtime,api_cpus=runtime['cpus']-.1-prep_cpus,api_memory=runtime['memory']-1.125),installed)
             installer.docker(runtime,*api)
             installer.docker(runtime,'network','connect','--alias','api',network,runtime['name'])
             installer.docker(runtime,*transport_args(runtime,installed))
             installer.docker(runtime,'network','connect',network,runtime['name']+'-transport')
+            installer.docker(runtime,*preparation_args(runtime,installed,prep_cpus))
         else:
             installer.docker(runtime,*transport_args(runtime,installed))
             installer.docker(runtime,'network','connect','--alias','api',network,runtime['name'])
@@ -153,7 +166,7 @@ def start(installer,config):
         for _ in range(60):
             members=stack_items(installer,runtime)
             ready=False
-            if len(members)==2 and all(m['State']['Running'] for m in members):
+            if len(members)==(3 if coordinator else 2) and all(m['State']['Running'] for m in members):
                 relay_name=runtime['name']+'-transport' if coordinator else runtime['name']
                 result=installer.docker(runtime,'exec',relay_name,'python','-c',
                                         "from pathlib import Path; print(Path('/tmp/transport-ready').is_file())",
@@ -163,7 +176,8 @@ def start(installer,config):
                 if coordinator:
                     try:
                         with urllib.request.urlopen(f"http://127.0.0.1:{runtime['port']}/api/health",timeout=1) as response:
-                            if json.load(response).get('status')=='ok':
+                            health = json.load(response)
+                            if health.get('status')=='ok' and health.get('preparation_online'):
                                 print('Coordinator ready; remote worker may be offline.')
                                 return
                     except (OSError,ValueError):

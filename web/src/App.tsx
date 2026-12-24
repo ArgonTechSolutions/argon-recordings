@@ -16,6 +16,7 @@ import {
   CircleHelp,
   Clock,
   FileVideo,
+  HardDrive,
   Layers3,
   LoaderCircle,
   Menu,
@@ -58,8 +59,10 @@ import {
 } from "@/lib/api"
 import {
   DeleteRecording,
+  RemoveRecordingSource,
   RecordingActions,
 } from "@/components/recording-actions"
+import { AccountStorage } from "@/components/account-storage"
 import { MoveRecording } from "@/components/move-recording"
 import { UploadDialog } from "@/components/upload-recording"
 import { Corrections } from "@/components/corrections"
@@ -122,6 +125,8 @@ function App() {
   const [renaming, setRenaming] = useState<Recording>()
   const [moving, setMoving] = useState<Recording>()
   const [deleting, setDeleting] = useState<Recording>()
+  const [removingSource, setRemovingSource] = useState<Recording>()
+  const [storageOpen, setStorageOpen] = useState(false)
   const [title, setTitle] = useState("")
   const [visualTool, setVisualTool] = useState<"evidence" | "marks" | null>(
     null
@@ -159,8 +164,11 @@ function App() {
     ? projects.data?.find((p) => p.id === projectId)
     : projects.data?.[0]
   const canEdit = activeProject?.role !== "viewer"
-  const offline = health.isSuccess && !preview &&
+  const inferenceOffline = health.isSuccess && !preview &&
     (health.data.workers_online === 0 || health.data.worker_configured === false)
+  const offline = health.isSuccess && !preview &&
+    (health.data.preparation_online === false ||
+      (health.data.preparation_online == null && inferenceOffline))
   const engine = (r: Recording) => {
     switch (r.transcription_provider) {
       case "openai": return "OpenAI"
@@ -180,6 +188,8 @@ function App() {
   const current = recordingId
     ? recordings.data?.find((r) => r.id === recordingId)
     : recordings.data?.[0]
+  const waitingForInference = inferenceOffline && current?.transcription_provider === "local" &&
+    current.job?.state === "prepared"
   const transcript = useQuery({
     queryKey: ["transcript", current?.id],
     enabled: page === "workspace" && current?.status === "ready",
@@ -360,7 +370,7 @@ function App() {
     setPlaying(false)
     setPage("library")
     setRecordingId(undefined)
-    setProjectId(id)
+    setProjectId(id || undefined)
     setQuery("")
     setDebounced("")
     setMobileMenu(false)
@@ -391,6 +401,9 @@ function App() {
         }
         move={owner ? () => setMoving(row) : undefined}
         remove={owner ? () => setDeleting(row) : undefined}
+        removeSource={owner && row.status === "ready" && row.source_available
+          ? () => setRemovingSource(row)
+          : undefined}
       />
     )
   }
@@ -422,7 +435,7 @@ function App() {
         }}
         onComplete={leave}
         maxUploadBytes={health.data?.max_upload_bytes}
-        workerOffline={offline}
+        workerOffline={offline} inferenceOffline={inferenceOffline}
         transcriptionApiAvailable={health.data?.transcription_api_available}
         diarizationAvailable={health.data?.diarization_available}
       />
@@ -460,6 +473,12 @@ function App() {
             <Plus size={15} />
           </button>
         </div>
+        {account?.enabled && !preview && (
+          <button className="nav-item" onClick={() => { setMobileMenu(false); setStorageOpen(true) }}>
+            <HardDrive size={16} />
+            <span>{t("Storage")}</span>
+          </button>
+        )}
         <nav aria-label={t("Projects")} className="project-nav">
           {projects.data?.map((p) => (
             <button
@@ -789,7 +808,7 @@ function App() {
                                   })}
                                 </time>
                                 {isBusy(r) && <span>{engine(r)}</span>}
-                                <span>{size(r.bytes)}</span>
+                                <span>{r.status === "ready" && r.source_available === false ? t("Original removed") : size(r.bytes)}</span>
                               </span>
                             </span>
                             {r.status !== "ready" && (
@@ -1085,6 +1104,8 @@ function App() {
                             <p>{t("OpenAI has not received the audio yet. The server needs to prepare it first.")}</p>
                           )}
                         </div>
+                      ) : waitingForInference ? (
+                        <p role="status">{t("Audio prepared. Waiting for the self-hosted transcription server to reconnect.")}</p>
                       ) : (
                         <p>
                           {current.error ? t.label(current.error) : current.job?.stage ? t.stage(current.job.stage) : t("Waiting for upload")}
@@ -1110,7 +1131,9 @@ function App() {
                             max={1}
                             value={current.job?.progress ?? 0}
                           />
-                          <TranscriptionProgress job={current.job} />
+                          {current.transcription_provider !== "openai" && (
+                            <TranscriptionProgress job={current.job} offline={waitingForInference} />
+                          )}
                         </>
                       )}
                       {current.status === "failed" && (
@@ -1425,6 +1448,25 @@ function App() {
           }}
         />
       )}
+      {removingSource && (
+        <RemoveRecordingSource
+          recording={removingSource}
+          close={() => setRemovingSource(undefined)}
+          onRemoved={(bytes) => {
+            setRemovingSource(undefined)
+            setNotice(t("Freed {size} of storage.", { size: size(bytes) }))
+          }}
+        />
+      )}
+      <Dialog open={storageOpen} onOpenChange={setStorageOpen}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto">
+          <AccountStorage onChange={(id, archived) => {
+            setStorageOpen(false)
+            if (!archived) goToLibrary(id)
+            else if (projectId === id || current?.project_id === id) goToLibrary("")
+          }} />
+        </DialogContent>
+      </Dialog>
       {moving && (
         <MoveRecording
           recording={moving}
@@ -1537,7 +1579,7 @@ function App() {
           source="file"
           project={activeProject}
           maxUploadBytes={health.data?.max_upload_bytes}
-          workerOffline={offline}
+          workerOffline={offline} inferenceOffline={inferenceOffline}
           transcriptionApiAvailable={health.data?.transcription_api_available}
           diarizationAvailable={health.data?.diarization_available}
           onComplete={(r) => {

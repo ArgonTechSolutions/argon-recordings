@@ -6,6 +6,7 @@ import {
   FolderInput,
   Pencil,
   Trash2,
+  FileX2,
 } from "lucide-react"
 import { request, type Recording } from "@/lib/api"
 import { Button } from "@/components/ui/button"
@@ -30,6 +31,7 @@ export function RecordingActions({
   rename,
   move,
   remove,
+  removeSource,
   download,
   busy,
 }: {
@@ -37,11 +39,12 @@ export function RecordingActions({
   rename?: () => void
   move?: () => void
   remove?: () => void
+  removeSource?: () => void
   download?: () => void
   busy: boolean
 }) {
   const t = useTranslation()
-  if (!rename && !download && !remove) return null
+  if (!rename && !download && !remove && !removeSource) return null
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -70,6 +73,15 @@ export function RecordingActions({
             {t("Move to project")}
           </DropdownMenuItem>
         )}
+        {removeSource && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={busy} onClick={removeSource}>
+              <FileX2 />
+              {t("Remove original file")}
+            </DropdownMenuItem>
+          </>
+        )}
         {remove && (
           <>
             <DropdownMenuSeparator />
@@ -90,6 +102,50 @@ export function RecordingActions({
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+export function RemoveRecordingSource({
+  recording,
+  close,
+  onRemoved,
+}: {
+  recording: Recording
+  close: () => void
+  onRemoved: (bytesFreed: number) => void
+}) {
+  const t = useTranslation()
+  const cache = useQueryClient()
+  const removal = useMutation({
+    mutationFn: () =>
+      request<{ bytes_freed: number }>(`/api/recordings/${recording.id}/source`, {
+        method: "DELETE",
+      }),
+    onSuccess: async (result) => {
+      await cache.invalidateQueries({ queryKey: ["recordings", recording.project_id] })
+      await cache.invalidateQueries({ queryKey: ["account-storage"] })
+      onRemoved(result.bytes_freed)
+    },
+  })
+  return (
+    <Dialog open onOpenChange={(next) => { if (!next && !removal.isPending) close() }}>
+      <DialogContent showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>{t("Remove original file?")}</DialogTitle>
+          <DialogDescription>
+            <strong className="block break-words">{recording.title}</strong>
+            {t("This frees storage and keeps the transcript, reports, extracted audio and visual captures. Everyone in the project will lose access to the original and the ability to extract new captures. This cannot be undone.")}
+          </DialogDescription>
+        </DialogHeader>
+        {removal.isError && <p role="alert">{removal.error.message}</p>}
+        <DialogFooter>
+          <Button variant="outline" disabled={removal.isPending} onClick={close}>{t("Cancel")}</Button>
+          <Button variant="destructive" disabled={removal.isPending} onClick={() => removal.mutate()}>
+            {removal.isPending ? t("Removing…") : t("Remove original file")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

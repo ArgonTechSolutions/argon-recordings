@@ -63,7 +63,8 @@ def api_args(config, installed, label=None):
         args += ['-v', credential_volume(config, index) + ':/run/worker-credentials/' + str(index)]
     if config.get('mode') == 'coordinator':
         args += ['--mount', f"type=bind,src={config['transport']['peer_certificate'].absolute()},dst=/run/host-runner/peer.crt,readonly"]
-        args += ['-e', 'RECORDINGS_TRANSPORT_GROUP=true']
+        args += ['-e', 'RECORDINGS_TRANSPORT_GROUP=true', '-e', 'RECORDINGS_PREPARATION=true',
+                 '-v', credential_volume(config, 'prepare') + ':/run/worker-credentials/prepare']
         if config['embedding'] != 'off':
             args += ['-e', 'RECORDINGS_REMOTE_EMBEDDINGS=true', '-e', 'RECORDINGS_EMBEDDING_PROFILE=' + config['embedding']]
     elif config['embedding'] != 'off':
@@ -99,6 +100,8 @@ def stack_items(installer, config):
         if name == config['name']:
             if role not in {None, 'api', 'transport'}:
                 raise ValueError('Unexpected primary container role')
+        elif name == config['name'] + '-prepare' and role == 'prepare':
+            pass
         elif name==config['name']+'-transport' and role=='transport':
             pass
         elif not re.fullmatch(re.escape(config['name']) + r'-worker-[1-8]', name) or role != 'worker':

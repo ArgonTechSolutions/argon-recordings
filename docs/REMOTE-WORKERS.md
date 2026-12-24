@@ -62,6 +62,20 @@ embedding = "large"  # Must match the coordinator profile.
 # Retain the current turbo_path if configured; otherwise models/turbo is reused.
 ```
 
+In split mode, the coordinator runs a separate media preparation container on
+the internal worker network. It claims one source at a time, extracts audio and
+frames, and supplies chunks to the API. It uses a dedicated ephemeral credential,
+a private scratch volume, 1 GiB of RAM and at most one CPU within the configured
+host budget. Its temporary copies are discarded after each job or on restart.
+The coordinator retains the original in the data volume until explicitly removed.
+
+Check `preparation_online` in `/api/health` independently of `workers_online`.
+While the remote host is unavailable, prepared OpenAI jobs can incur their
+authorized charges and device transcripts can finish publishing. Turbo jobs
+wait for inference after preparation. The remote host still handles self-hosted
+speaker identification, visual analysis jobs and embedding queries. Single-host
+installations continue to use their existing workers for both stages.
+
 The transport reserves 0.1 CPU and 128 MiB on each host. Philemon's remaining budget
 goes to one worker: Turbo uses two CPU threads and E5 has a separate single-thread
 inference lane for interactive queries. Both remain inside the same container CPU/RAM
@@ -124,7 +138,7 @@ python3 recordings.py stop
 
 Stop an installation before changing its mode or rebuilding. `install` builds the
 same package and prepares only the models needed by that host. `start` validates
-certificate files and starts the role's two services. A worker can start while its
+certificate files and starts the services for that role. A worker can start while its
 coordinator is offline and retries the connection automatically. Completed chunks
 and lease fencing use the existing durable coordinator state; transport disconnects
 do not erase completed chunks. Keep the same coordinator database and Philemon work

@@ -72,6 +72,8 @@ def create_app(settings=None):
         app.state.store.worker_limit = settings.worker_limit
         app.state.store.chunk_seconds = settings.chunk_seconds
         app.state.store.overlap_seconds = settings.overlap_seconds
+        app.state.store.dedicated_preparation = 'prepare' in settings.worker_tokens
+        app.state.preparation_seen = None
         app.state.worker_seen = {}
         app.state.worker_capabilities = {}
         from .operational_logs import record
@@ -212,7 +214,11 @@ def create_app(settings=None):
             if worker_id is None:
                 raise HTTPException(401, 'Worker credentials required')
             request.state.worker_id = worker_id
-            if request.scope['path'] != '/api/worker/management':
+            if worker_id == 'prepare':
+                if not re.fullmatch(r'/api/worker/(tasks/claim|logs|jobs/[^/]+/(heartbeat|source|artifacts/[^/]+|chunks/\d+|prepare|fail))', request.scope['path']):
+                    raise HTTPException(403, 'Preparation credentials cannot perform inference')
+                app.state.preparation_seen = time.monotonic()
+            elif request.scope['path'] != '/api/worker/management':
                 app.state.worker_seen[worker_id] = time.monotonic()
             match = re.fullmatch(r'/api/worker/(jobs|corrections)/([^/]+)/.*', request.scope['path'])
             if match:
@@ -274,6 +280,7 @@ def create_app(settings=None):
     def view(row):
         row = dict(row)
         row.pop('transcription_requester', None)
+        row['source_available'] = (settings.data / 'sources' / row['id']).is_file()
         with store().db() as db:
             job = db.execute('SELECT j.id,j.state,j.progress,j.stage,p.payload,p.updated FROM jobs j LEFT JOIN job_progress p ON p.job_id=j.id WHERE j.recording_id=?', (row['id'],)).fetchone()
             artifacts = db.execute('SELECT name,time,kind FROM artifacts WHERE recording_id=? ORDER BY time', (row['id'],)).fetchall()
@@ -314,17 +321,20 @@ def create_app(settings=None):
             transcription_enabled = controls(db, app.state.generation.budget).enabled
         return {'status': 'ok', 'profile': settings.auth_mode, 'model': 'large-v3-turbo', 'search': 'hybrid' if settings.embeddings.configured else 'keyword',
                 'embedding_profile': getattr(settings.embeddings, 'profile', None) if settings.embeddings.configured else 'off',
+                'preparation_online': (app.state.preparation_seen is not None and time.monotonic()-app.state.preparation_seen < 30)
+                    if app.state.store.dedicated_preparation else None,
                 'worker_configured': bool(settings.worker_token or settings.worker_tokens), 'worker_count': settings.worker_limit, 'workers_online': sum(time.monotonic() - seen < 130 for seen in app.state.worker_seen.values()), 'max_upload_bytes': settings.max_upload,
                 'max_duration_seconds': None, 'accounts_setup_required': bool(needs_admin),
                 'transcription_api_available': bool(app.state.generation.key) and transcription_enabled,
                 'diarization_available': any(model and time.monotonic()-app.state.worker_seen.get(worker,0)<130 for worker,model in app.state.worker_capabilities.items())}
 
     @app.get('/api/projects', response_model=list[Project])
-    def projects(request: Request):
+    def projects(request: Request, include_archived: bool = False):
         with store().db() as db:
             if app.state.accounts.enabled:
-                return [dict(r) for r in db.execute('SELECT p.*,m.role,count(r.id) AS recording_count FROM projects p JOIN memberships m ON m.project_id=p.id LEFT JOIN recordings r ON r.project_id=p.id WHERE m.user_id=? GROUP BY p.id ORDER BY p.created DESC', (request.state.account['id'],))]
-            return [dict(r) for r in db.execute('SELECT p.*,count(r.id) AS recording_count FROM projects p LEFT JOIN recordings r ON r.project_id=p.id GROUP BY p.id ORDER BY p.created DESC')]
+                archive_clause = '' if include_archived else 'AND a.project_id IS NULL'
+                return [dict(r, archived=bool(r['archived'])) for r in db.execute(f'SELECT p.*,m.role,count(r.id) AS recording_count,CASE WHEN a.project_id IS NULL THEN 0 ELSE 1 END archived FROM projects p JOIN memberships m ON m.project_id=p.id LEFT JOIN recordings r ON r.project_id=p.id LEFT JOIN archived_projects a ON a.project_id=p.id WHERE m.user_id=? {archive_clause} GROUP BY p.id ORDER BY p.created DESC', (request.state.account['id'],))]
+            return [dict(r, archived=bool(r['archived'])) for r in db.execute('SELECT p.*,count(r.id) AS recording_count,CASE WHEN a.project_id IS NULL THEN 0 ELSE 1 END archived FROM projects p LEFT JOIN recordings r ON r.project_id=p.id LEFT JOIN archived_projects a ON a.project_id=p.id WHERE (? OR a.project_id IS NULL) GROUP BY p.id ORDER BY p.created DESC', (int(include_archived),))]
 
     @app.post('/api/projects', response_model=Project, status_code=201)
     def create_project(body: ProjectCreate, request: Request):
@@ -635,6 +645,8 @@ def create_app(settings=None):
     visual_actions = install_visual_jobs(app, store, worker_auth, receive, settings.reserve)
     from .analysis_jobs import install as install_analysis_jobs
     install_analysis_jobs(app, store, worker_auth, settings.reserve)
+    from .storage_routes import install as install_storage_routes
+    install_storage_routes(app, store)
     from .reports import install as install_reports
     save_report = install_reports(app, store, settings.reserve)
     from .report_generation import install as install_generation

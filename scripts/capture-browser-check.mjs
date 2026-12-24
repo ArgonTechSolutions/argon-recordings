@@ -493,7 +493,7 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   assert.ok(await queuePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await queuePage.route("**/api/health", async route => {
     const response = await route.fetch()
-    await route.fulfill({json:{...await response.json(),workers_online:1}})
+    await route.fulfill({json:{...await response.json(),workers_online:0,preparation_online:true}})
   })
   await queuePage.goto(library + "&recording=" + saved.id)
   await queuePage.getByText(/Waiting for a processor to prepare/).waitFor()

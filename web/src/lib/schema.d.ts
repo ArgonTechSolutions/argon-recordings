@@ -291,7 +291,8 @@ export interface paths {
         /** Upload */
         put: operations["upload_api_recordings__rid__source_put"];
         post?: never;
-        delete?: never;
+        /** Remove Source */
+        delete: operations["remove_source_api_recordings__rid__source_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1959,6 +1960,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{pid}/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Storage Endpoint */
+        get: operations["project_storage_endpoint_api_projects__pid__storage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Account Storage */
+        get: operations["account_storage_api_account_storage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Archive Project */
+        patch: operations["archive_project_api_projects__pid__patch"];
+        trace?: never;
+    };
     "/api/recordings/{rid}/reports": {
         parameters: {
             query?: never;
@@ -2870,6 +2922,15 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** AccountStorage */
+        AccountStorage: {
+            /** Bytes Used */
+            bytes_used: number;
+            /** Project Count */
+            project_count: number;
+            /** Projects */
+            projects: components["schemas"]["ProjectStorage"][];
+        };
         /** AnalysisBudgets */
         AnalysisBudgets: {
             /** Frames Decoded */
@@ -2997,12 +3058,24 @@ export interface components {
             counts: components["schemas"]["AnalysisCounts"];
             budgets: components["schemas"]["AnalysisBudgets"];
         };
+        /** ArchiveBody */
+        ArchiveBody: {
+            /** Archived */
+            archived: boolean;
+        };
         /** ArchiveReport */
         ArchiveReport: {
             /** Archived */
             archived: boolean;
             /** Expected Revision */
             expected_revision: number;
+        };
+        /** ArchiveResult */
+        ArchiveResult: {
+            /** Id */
+            id: string;
+            /** Archived */
+            archived: boolean;
         };
         /** Artifact */
         Artifact: {
@@ -4016,11 +4089,39 @@ export interface components {
              * @enum {string}
              */
             role: "owner" | "editor" | "viewer";
+            /**
+             * Archived
+             * @default false
+             */
+            archived: boolean;
         };
         /** ProjectCreate */
         ProjectCreate: {
             /** Name */
             name: string;
+        };
+        /** ProjectStorage */
+        ProjectStorage: {
+            /** Project Id */
+            project_id: string;
+            /** Name */
+            name: string;
+            /** Role */
+            role: string;
+            /** Archived */
+            archived: boolean;
+            /** Recording Count */
+            recording_count: number;
+            /** Bytes Used */
+            bytes_used: number;
+            /** Source Bytes */
+            source_bytes: number;
+            /** Artifact Bytes */
+            artifact_bytes: number;
+            /** Audio Bytes */
+            audio_bytes: number;
+            /** Frame Bytes */
+            frame_bytes: number;
         };
         /** Proposal */
         Proposal: {
@@ -4111,6 +4212,11 @@ export interface components {
             status: string;
             /** Bytes */
             bytes: number;
+            /**
+             * Source Available
+             * @default true
+             */
+            source_available: boolean;
             /** Sha256 */
             sha256: string | null;
             /** Duration */
@@ -4504,6 +4610,15 @@ export interface components {
             source_sha256: string;
             interval: components["schemas"]["TimelineRange"];
             versions: components["schemas"]["EvidenceVersions"];
+        };
+        /** SourceRemoval */
+        SourceRemoval: {
+            /** Id */
+            id: string;
+            /** Source Removed */
+            source_removed: boolean;
+            /** Bytes Freed */
+            bytes_freed: number;
         };
         /** SpeakerName */
         SpeakerName: {
@@ -5341,7 +5456,9 @@ export interface operations {
     };
     projects_api_projects_get: {
         parameters: {
-            query?: never;
+            query?: {
+                include_archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5355,6 +5472,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Project"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -5602,6 +5728,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Recording"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_source_api_recordings__rid__source_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceRemoval"];
                 };
             };
             /** @description Validation Error */
@@ -9224,6 +9381,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    project_storage_endpoint_api_projects__pid__storage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectStorage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    account_storage_api_account_storage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountStorage"];
+                };
+            };
+        };
+    };
+    archive_project_api_projects__pid__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveResult"];
                 };
             };
             /** @description Validation Error */

@@ -63,6 +63,7 @@ export function UploadDialog({
   project,
   maxUploadBytes,
   workerOffline,
+  inferenceOffline,
   transcriptionApiAvailable,
   diarizationAvailable,
   onComplete,
@@ -73,6 +74,7 @@ export function UploadDialog({
   project: Project
   maxUploadBytes?: number
   workerOffline?: boolean
+  inferenceOffline?: boolean
   transcriptionApiAvailable?: boolean
   diarizationAvailable?: boolean
   onComplete: (recording: Recording) => void
@@ -1563,6 +1565,11 @@ export function UploadDialog({
                 disabled={mutation.isPending || uploadDraftActive}
                 onChange={(e) => setTitle(e.target.value)}
               />
+              {!workerOffline && inferenceOffline && transcriptionProvider === "local" && captureHasAudio !== false && (
+                <p className="capture-message" role="status">
+                  {t("The self-hosted server is offline. You can save now and wait, or choose another transcription method.")}
+                </p>
+              )}
               {workerOffline && (
                 <p className="capture-message" role="status">
                   {t("No processor is online. You can save now, but server preparation will wait for a connection.")}

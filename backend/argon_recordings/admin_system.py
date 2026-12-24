@@ -103,7 +103,7 @@ def install(app,settings,worker_auth):
     @app.get('/api/admin/system',response_model=SystemState)
     def status(request: Request):
         admin(request);workers=[];now=time.monotonic()
-        configured=set(settings.worker_tokens) or ({'legacy'} if settings.worker_token else set())
+        configured=(set(settings.worker_tokens) - {'prepare'}) or ({'legacy'} if settings.worker_token else set())
         with app.state.store.db() as db:
             for wid in sorted(configured|set(app.state.worker_seen)):
                 seen=app.state.worker_seen.get(wid);age=max(0,now-seen) if seen is not None else None

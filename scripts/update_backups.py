@@ -117,6 +117,11 @@ def plan(installer, config):
         for mount in item['Mounts']:
             location=mount['Destination']
             if location not in {'/data','/work'}:continue
+            # Preparation scratch is disposable, never the authoritative source.
+            if (location == '/work' and labels.get('com.argon.recordings.role') == 'prepare'
+                    and item['Name'].lstrip('/') == config['name']+'-prepare'
+                    and mount.get('Name') == prefix(config)+'-prepare-work' and mount['Type']=='volume'):
+                continue
             if location=='/data':
                 expected=prefix(config)+'-data';filename='data.tar'
             else:

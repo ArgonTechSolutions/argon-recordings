@@ -427,8 +427,50 @@ try {
 
   const accountPage = await context.newPage()
   await accountPage.route('**/api/auth/session?*', route => route.fulfill({ json: { enabled: true, user: { id: 'synthetic-sidebar-user', name: 'GonzaloPerea', email: 'sidebar@example.invalid', admin: 1 }, csrf: 'synthetic', oidc: false } }))
+  const storageProject = {id:'storage-project',name:'Storage fixture',role:'owner',recording_count:1}
+  const storageRecording = {id:'storage-recording',project_id:storageProject.id,title:'Cleanup fixture',filename:'meeting.mp4',language:'es',status:'ready',created:Date.now()/1000,bytes:1024*1024,source_available:true,transcription_provider:'openai',diarize:true,job:{state:'completed',progress:1}}
+  let isArchived = false
+  let sourceRemoved = false
+  accountPage.on('dialog', dialog => dialog.accept())
+  await accountPage.route('**/api/health', route => route.fulfill({json:{status:'ok',worker_configured:true,workers_online:1,max_upload_bytes:10485760,search:'keyword',transcription_api_available:true}}))
+  await accountPage.route('**/api/projects/storage-project/recordings', route => route.fulfill({json:[{...storageRecording,source_available:!sourceRemoved}]}))
+  await accountPage.route('**/api/projects/storage-project', async route => {
+    if (route.request().method() === 'PATCH') {
+      isArchived = route.request().postDataJSON().archived
+      await route.fulfill({json:{id:storageProject.id,archived:isArchived}})
+    } else await route.fulfill({json:{...storageProject,archived:isArchived}})
+  })
+  await accountPage.route('**/api/account/storage', route => route.fulfill({json:{bytes_used:1048576,project_count:1,projects:[{...storageProject,project_id:storageProject.id,archived:isArchived,bytes_used:1048576,source_bytes:1048576,artifact_bytes:0,audio_bytes:0,frame_bytes:0}]}}))
+  await accountPage.route('**/api/recordings/storage-recording', route => route.fulfill({json:{...storageRecording,source_available:!sourceRemoved}}))
+  await accountPage.route('**/api/recordings/storage-recording/source', async route => {
+    sourceRemoved = true
+    await route.fulfill({json:{id:storageRecording.id,source_removed:true,bytes_freed:1048576}})
+  })
+  await accountPage.route('**/api/recordings/storage-recording/transcript', route => route.fulfill({json:{segments:[]}}))
+  await accountPage.route('**/api/recordings/storage-recording/speakers', route => route.fulfill({json:{speakers:[]}}))
+  await accountPage.route('**/api/projects', route => route.fulfill({json:isArchived ? [] : [{...storageProject,archived:false}]}))
   await accountPage.goto(base)
   await accountPage.getByRole('button', { name: 'Account', exact: true }).waitFor()
+  await accountPage.getByRole('button', {name:'Storage',exact:true}).click()
+  await accountPage.getByText('1.0 MB used').waitFor()
+  await accountPage.getByRole('button',{name:'Archive project'}).click()
+  await accountPage.getByRole('dialog').waitFor({state:'hidden'})
+  await accountPage.getByRole('button', {name:'Storage',exact:true}).click()
+  await accountPage.getByRole('button',{name:'Restore'}).click()
+  await accountPage.getByRole('dialog').waitFor({state:'hidden'})
+  await accountPage.setViewportSize({width:390,height:844})
+  await accountPage.getByRole('button',{name:'Open navigation'}).click()
+  await accountPage.getByRole('button', {name:'Storage',exact:true}).click()
+  await accountPage.getByText('1.0 MB used').waitFor()
+  assert.ok(await accountPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await accountPage.getByRole('button',{name:'Close'}).click()
+  await accountPage.setViewportSize({width:1280,height:900})
+  await accountPage.getByRole('button',{name:/Recording actions for Cleanup fixture/}).click()
+  await accountPage.getByRole('menuitem',{name:'Remove original file'}).click()
+  await accountPage.getByRole('heading',{name:'Remove original file?'}).waitFor()
+  await accountPage.getByText(/keeps the transcript, reports, extracted audio and visual captures/).waitFor()
+  await accountPage.getByRole('button',{name:'Remove original file'}).last().click()
+  await accountPage.getByText('Freed 1.0 MB of storage.').waitFor()
   const actions = accountPage.locator('.sidebar-bottom').locator('button, a').filter({ hasNotText: 'Argon' })
   const styles = await actions.evaluateAll(elements => elements.map(element => ({ height: element.getBoundingClientRect().height, font: getComputedStyle(element).fontSize, transform: getComputedStyle(element).textTransform })))
   assert.equal(styles.length, 6)

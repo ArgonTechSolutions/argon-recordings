@@ -212,10 +212,15 @@ class TranscriptionTracker:
                     passages=passages, elapsed_seconds=elapsed, eta_seconds=eta)
 
 
-def run_once(client, transcriber, work_root=None):
-    claim = client.post('/api/worker/tasks/claim', json={'live_preview': True})
+def run_once(client, transcriber, work_root=None, *, preparation_only=False):
+    claim = client.post('/api/worker/tasks/claim', json={'live_preview': not preparation_only})
     claim.raise_for_status()
     job = claim.json()
+    if preparation_only:
+        if not job:
+            return False
+        if job.get('kind') != 'prepare':
+            raise RuntimeError('Unexpected task for preparation worker')
     if not job:
         if run_correction(client, transcriber, work_root):
             return True
@@ -268,6 +273,9 @@ def run_once(client, transcriber, work_root=None):
         with tempfile.TemporaryDirectory(prefix='recordings-job-', dir=work_root) as directory:
             output = Path(directory)
             source, digest, size = output / 'source', hashlib.sha256(), 0
+            reserve = 1024**3
+            if preparation_only and shutil.disk_usage(output).free < reserve + job['recording']['bytes']:
+                raise RuntimeError('Insufficient workspace for the retained source')
             with client.stream('GET', f'/api/worker/jobs/{jid}/source', headers=headers) as response:
                 response.raise_for_status()
                 with source.open('wb') as stream:
@@ -275,6 +283,8 @@ def run_once(client, transcriber, work_root=None):
                         size += len(block)
                         if cancelled.is_set() or size > job['recording']['bytes']:
                             raise RuntimeError('Lease lost or source exceeds worker budget')
+                        if preparation_only and shutil.disk_usage(output).free < reserve + len(block):
+                            raise RuntimeError('Insufficient workspace for the retained source')
                         digest.update(block)
                         stream.write(block)
             if size != job['recording']['bytes'] or digest.hexdigest() != job['recording']['sha256']:
