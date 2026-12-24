@@ -1,3 +1,4 @@
+import { OfflineQueue, useOfflineQueue } from "@/components/offline-queue"
 import { LoadingState } from "@/components/loading-state"
 import { LanguageSelect } from "@/components/language-select"
 import { useTranslation } from "@/lib/i18n"
@@ -221,6 +222,8 @@ function App() {
   const current = recordingId
     ? recordings.data?.find((r) => r.id === recordingId)
     : recordings.data?.[0]
+  const offlineRetry = inferenceOffline && current?.status === "failed" && current.transcription_provider === "local"
+  const retryQueue = useOfflineQueue(offlineRetry ? current.id : null)
   const waitingForInference = inferenceOffline && current?.transcription_provider === "local" &&
     current.job?.state === "prepared"
   const transcript = useQuery({
@@ -1246,9 +1249,12 @@ function App() {
                               {t("Retrying sends unfinished audio to OpenAI. A previous attempt may already have been billed.")}
                             </p>
                           )}
+                          {offlineRetry && canEdit && (
+                            <OfflineQueue {...retryQueue} disabled={retryRecording.isPending} />
+                          )}
                           <Button
                             className="retry-recording"
-                            aria-busy={retryRecording.isPending} disabled={retryRecording.isPending || !canEdit}
+                            aria-busy={retryRecording.isPending} disabled={retryRecording.isPending || !canEdit || (offlineRetry && !retryQueue.checked)}
                             onClick={() => retryRecording.mutate(current)}
                           >
                             {retryRecording.isPending

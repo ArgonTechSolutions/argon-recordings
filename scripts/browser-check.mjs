@@ -177,6 +177,8 @@ try {
   await esPage.screenshot({path:path.join(evidence,'upload-es.png')})
   await esPage.locator('input[type=file]').setInputFiles({name:'Entrevista.wav',mimeType:'audio/wav',buffer:Buffer.from('synthetic')})
   await esPage.getByText('Revisar y subir',{exact:true}).waitFor()
+  await esPage.getByRole('checkbox',{name:/Dejar en cola para el servidor propio/}).waitFor()
+  assert.ok(await esPage.locator('input[name=final-engine][value=local]').isDisabled())
   await esPage.screenshot({path:path.join(evidence,'review-es.png')})
   await esPage.unrouteAll()
   assert.ok((await page.request.patch(sampleUrl,{data:{title:reviewRecording.title}})).ok())
@@ -531,13 +533,27 @@ try {
   assert.ok(await page.getByText('Audio or video · up to 1.0 MB', { exact: true }).isVisible())
   assert.equal(await page.getByLabel('Recording title').count(),0)
   await page.locator('input[type=file]').setInputFiles({ name: 'oversized.wav', mimeType: 'audio/wav', buffer: Buffer.alloc(1024 * 1024 + 1) })
-  await page.getByRole('dialog').getByRole('button', { name: 'Upload recording', exact: true }).click()
+  const uploadButton = page.getByRole('dialog').getByRole('button', { name: 'Upload recording', exact: true })
+  const queuePermission = page.getByRole('checkbox',{name:/Queue for self-hosted transcription/})
+  const selfHosted = page.locator('input[name=final-engine][value=local]')
+  assert.ok(await selfHosted.isDisabled())
+  assert.ok(!await selfHosted.isChecked())
+  assert.ok(await uploadButton.isDisabled())
+  await page.locator('input[name=final-engine][value=device]').check()
+  assert.ok(await uploadButton.isEnabled())
+  await queuePermission.check()
+  assert.ok(await selfHosted.isChecked())
+  await uploadButton.click()
   await page.getByRole('alert').filter({ hasText: 'Choose a file up to 1.0 MB' }).waitFor()
   await page.getByRole('dialog').getByText('More options', {exact:true}).click()
   await page.getByRole('combobox', { name: 'Spoken language', exact: true }).click()
   await page.getByRole('option', { name: 'Spanish', exact: true }).click()
   await page.locator('input[type=file]').setInputFiles({ name: 'synthetic-upload.wav', mimeType: 'audio/wav', buffer: Buffer.from('synthetic upload protocol payload') })
   await page.getByLabel('Recording title', { exact: true }).fill('Browser upload')
+  assert.ok(!await queuePermission.isChecked())
+  assert.ok(await uploadButton.isDisabled())
+  await queuePermission.check()
+  result.checks.push('offline self-hosted disabled, device selectable, explicit queue consent resets per file')
   await page.screenshot({ path: path.join(evidence, 'upload.png'), fullPage: true })
   await page.getByRole('dialog').getByRole('button', { name: 'Upload recording', exact: true }).click()
   await page.getByRole('heading', { name: 'Recording queued', exact: true }).waitFor()
@@ -617,6 +633,10 @@ try {
     headers: { ...auth, 'X-Lease-Id': failedJob.lease_id }, data: { message: 'Previous duration restriction' }
   })).status(), 200)
   await page.getByRole('heading', { name: 'Processing failed', exact: true }).waitFor()
+  if (await queuePermission.count()) {
+    assert.ok(await page.getByRole('button',{name:'Retry recording',exact:true}).isDisabled())
+    await queuePermission.check()
+  }
   const retrySpacing = await page.getByRole('button', { name: 'Retry recording', exact: true }).evaluate(button => {
     const previous = button.previousElementSibling
     return { margin: parseFloat(getComputedStyle(button).marginTop), gap: button.getBoundingClientRect().top - previous.getBoundingClientRect().bottom }

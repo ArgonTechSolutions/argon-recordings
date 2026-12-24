@@ -199,7 +199,16 @@ try {
     assert.equal(await page.getByRole("dialog").count(), 0)
   }
   page.on("dialog", prompt => prompt.accept())
+  const onlinePreview = async () => {
+    // The preview response below is simulated. Keep media preparation offline.
+    await page.route("**/api/health", async route => {
+      const response = await route.fetch()
+      await route.fulfill({json:{...await response.json(),workers_online:1,preparation_online:false}})
+    })
+    await page.goto(base+"/?project="+secondProject.id)
+  }
   if (deviceCheck) {
+    await onlinePreview()
     let admin=0
     await page.route("**/api/auth/session?audience=app",route=>route.fulfill({json:{
       enabled:true,csrf:null,oidc:false,user:{id:"test-user",name:"Test",email:"test@example.invalid",admin}
@@ -346,6 +355,8 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   await choose("Invite to Google Meet")
   await page.getByLabel("Google Meet link").fill("https://meet.google.com/abc-defg-hij")
   await page.getByLabel("Recording title").fill("Meet pilot browser check")
+  assert.ok(await page.getByRole("button",{name:"Invite participant",exact:true}).isDisabled())
+  await page.getByRole("checkbox",{name:/Queue for self-hosted/}).check()
   await page.getByRole("button", {name: "Invite participant",exact:true}).click()
   await page.getByText("Audio imported", {exact:true}).waitFor()
   const imported=(await (await fetch(base+"/api/projects/"+secondProject.id+"/recordings")).json()).find(r=>r.title==="Meet pilot browser check")
@@ -363,6 +374,8 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   await page.setViewportSize({ width: 1280, height: 900 })
   await choose("Change source")
   await choose("Microphone")
+  assert.ok(await dialog.getByRole("radio",{name:"Self-hosted"}).isDisabled())
+  assert.equal(await dialog.getByRole("checkbox",{name:/Queue for self-hosted/}).count(),0)
   await page.evaluate(() => {
     window.capturePermissionRequests = 0
     navigator.mediaDevices.getUserMedia = () =>
@@ -393,6 +406,7 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
     return states
   })
   assert.ok(latePermission.every((state) => state === "ended"), latePermission.join(","))
+  await onlinePreview()
   await page.route("**/live-transcript", route => {
     assert.ok(route.request().postDataBuffer().length <= 192000)
     return route.fulfill({json:{text:"Synthetic self-hosted caption"}})
@@ -467,7 +481,10 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   await queuePage.locator("input[type=file]").setInputFiles({
     name:"queued.wav", mimeType:"audio/wav", buffer:Buffer.from("synthetic queue fixture"),
   })
+  assert.ok(await queuePage.getByRole("radio",{name:"Self-hosted"}).isDisabled())
+  await queuePage.getByRole("checkbox",{name:/Queue for self-hosted/}).check()
   await queuePage.getByRole("radio",{name:"OpenAI",exact:true}).check()
+  assert.ok(!await queuePage.getByRole("checkbox",{name:/Queue for self-hosted/}).isChecked())
   await queuePage.getByLabel("Identify speakers").check()
   await queuePage.getByText(/OpenAI can only start after preparation/).waitFor()
   await queuePage.getByRole("button",{name:"Upload recording",exact:true}).click()

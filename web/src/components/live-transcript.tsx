@@ -18,6 +18,7 @@ type Props = {
   projectId: string
   stream: MediaStream | null
   apiAvailable?: boolean
+  inferenceOffline?: boolean
 }
 
 export function LiveTranscript({
@@ -25,11 +26,13 @@ export function LiveTranscript({
   projectId,
   stream,
   apiAvailable,
+  inferenceOffline,
   setup,
   pending,
 }: Props) {
   const t = useTranslation()
   const [mode, setMode] = useState("off")
+  if (setup && inferenceOffline && mode === "server") setMode("off")
   const local = useRef<ReturnType<typeof browserWhisper> | null>(null)
   const [model, setModel] = useState<"loading" | "ready" | "failed">("loading")
   const [previewLanguage, setPreviewLanguage] = useState("es")
@@ -258,6 +261,7 @@ export function LiveTranscript({
               <input
                 type="radio"
                 name="preview"
+                disabled={value === "server" && inferenceOffline}
                 value={value}
                 checked={mode === value}
                 onChange={() => {
@@ -285,6 +289,7 @@ export function LiveTranscript({
                 ? t("Six-second clips go to the server. Captions may lag or skip clips when busy.")
                 : t("Choose the final transcription in Review.")}
         </p>
+        {inferenceOffline && <small>{t("Self-hosted live preview needs an online worker.")}</small>}
         {mode === "device" && (
           <small className="preview-model">
             <select

@@ -1,5 +1,10 @@
 // English source messages are the keys. Keep interpolation names unchanged.
 export const es = {
+  "Queue for self-hosted transcription": "Dejar en cola para el servidor propio",
+  "No worker is online. Transcription will start when one connects.": "No hay procesadores conectados. La transcripción empezará cuando se conecte uno.",
+  "Choose an available method or queue this recording.": "Elige un método disponible o deja la grabación en cola.",
+  "Self-hosted live preview needs an online worker.": "La vista previa en el servidor propio requiere un procesador conectado.",
+  "Select a method": "Elige un método",
   "Same person? {name}": "¿Es la misma persona? {name}",
   "{name} · Voice {number}": "{name} · Voz {number}",
   "Listen to both voices. Merging assigns all their passages to one person in this recording. You can undo it.": "Escucha las voces antes de unirlas. Todos sus fragmentos se asignarán a una sola persona en esta grabación. Puedes deshacerlo.",
