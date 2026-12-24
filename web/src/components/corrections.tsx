@@ -9,6 +9,7 @@ import {
 import { useTranslation } from "@/lib/i18n"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { PromiseButton } from "@/components/ui/promise-button"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -42,6 +43,7 @@ export function Corrections({
   const [segmentId, setSegmentId] = useState("")
   const [phrase, setPhrase] = useState("")
   const [hint, setHint] = useState("")
+  const [working, setWorking] = useState(false)
   const [candidates, setCandidates] = useState<Candidate[] | null>(null)
   const [selected, setSelected] = useState<string[]>([])
   const [showHistory, setShowHistory] = useState(false)
@@ -61,11 +63,6 @@ export function Corrections({
         method: "POST",
         body: JSON.stringify({ segment_id: segmentId, phrase, hint }),
       }),
-    onSuccess: (values) => {
-      setStep(3)
-      setCandidates(values)
-      setSelected([segmentId])
-    },
   })
   const queue = useMutation({
     mutationFn: () =>
@@ -79,8 +76,6 @@ export function Corrections({
         }),
       }),
     onSuccess: () => {
-      setOpen(false)
-      setShowHistory(true)
       void cache.invalidateQueries({ queryKey: ["corrections", recordingId] })
     },
   })
@@ -126,7 +121,7 @@ export function Corrections({
         type="checkbox"
         checked={selected.includes(c.id)}
         disabled={
-          queue.isPending || (!selected.includes(c.id) && selected.length >= 10)
+          working || (!selected.includes(c.id) && selected.length >= 10)
         }
         onChange={(e) =>
           setSelected(
@@ -254,12 +249,12 @@ export function Corrections({
       <Dialog
         open={open}
         onOpenChange={(v) => {
-          if (!find.isPending && !queue.isPending) setOpen(v)
+          if (!working) setOpen(v)
         }}
       >
         <DialogContent
           className="correction-dialog guided"
-          showCloseButton={!queue.isPending && !find.isPending}
+          showCloseButton={!working}
           aria-describedby={undefined}
         >
           <DialogHeader>
@@ -347,7 +342,7 @@ export function Corrections({
                     autoFocus
                     maxLength={300}
                     value={hint}
-                    disabled={find.isPending}
+                    disabled={working}
                     placeholder={t("Type what you heard")}
                     onChange={(e) => setHint(e.target.value)}
                   />
@@ -391,7 +386,7 @@ export function Corrections({
           <footer>
             {step > 1 && (
               <button
-                disabled={queue.isPending || find.isPending}
+                disabled={working}
                 onClick={() => {
                   resetCandidates()
                   setStep(step - 1)
@@ -401,35 +396,49 @@ export function Corrections({
                 {t("Back")}
               </button>
             )}
-            <button
-              className="guide-primary"
-              aria-busy={find.isPending || queue.isPending}
-              disabled={
-                step === 1
-                  ? !valid
-                  : step === 2
-                    ? !hint.trim() || find.isPending
-                    : !selected.length || queue.isPending
-              }
-              onClick={() => {
-                if (step === 1) setStep(2)
-                else if (step === 2) find.mutate()
-                else queue.mutate()
-              }}
-            >
-              {step === 1
-                ? t("Continue")
-                : step === 2
-                  ? find.isPending
-                    ? t("Finding…")
-                    : t("Review request")
-                  : queue.isPending
-                    ? t("Queuing…")
-                    : t("Request suggestion ({count})", {
-                        count: selected.length,
-                      })}
-              {step === 3 ? <Check /> : <ArrowRight />}
-            </button>
+            {step === 1 ? (
+              <button
+                className="guide-primary"
+                disabled={!valid}
+                onClick={() => setStep(2)}
+              >
+                {t("Continue")}
+                <ArrowRight />
+              </button>
+            ) : step === 2 ? (
+              <PromiseButton
+                key="find"
+                className="guide-primary"
+                icon={ArrowRight}
+                label={t("Review request")}
+                pendingLabel={t("Finding…")}
+                disabled={!hint.trim() || working}
+                action={() => find.mutateAsync()}
+                onBusyChange={setWorking}
+                onSuccess={(values) => {
+                  setStep(3)
+                  setCandidates(values)
+                  setSelected([segmentId])
+                }}
+              />
+            ) : (
+              <PromiseButton
+                key="queue"
+                className="guide-primary"
+                icon={Check}
+                label={t("Request suggestion ({count})", {
+                  count: selected.length,
+                })}
+                pendingLabel={t("Queuing…")}
+                disabled={!selected.length || working}
+                action={() => queue.mutateAsync()}
+                onBusyChange={setWorking}
+                onSuccess={() => {
+                  setOpen(false)
+                  setShowHistory(true)
+                }}
+              />
+            )}
           </footer>
         </DialogContent>
       </Dialog>

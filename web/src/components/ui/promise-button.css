@@ -1,0 +1,57 @@
+button.promise-button[data-phase]:not([data-phase="idle"]) {
+  opacity: 1;
+}
+.promise-button .promise-faces {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.promise-button .promise-face {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  opacity: 0;
+  transform: scale(0.85);
+}
+.promise-face[data-active="false"] > svg {
+  rotate: -45deg;
+  scale: 0.5;
+}
+.promise-button .promise-face[data-active="true"] {
+  opacity: 1;
+  transform: scale(1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .promise-face {
+    transition:
+      opacity 150ms,
+      transform 190ms ease-out;
+  }
+  .promise-face > svg {
+    transition:
+      rotate 210ms ease-out,
+      scale 210ms ease-out;
+  }
+  .promise-button[aria-busy="true"] .promise-spinner {
+    animation: spin 0.85s linear infinite;
+  }
+  .promise-button[data-phase="error"] {
+    animation: promise-shake 320ms ease-out;
+  }
+  @keyframes promise-shake {
+    20% {
+      translate: -4px;
+    }
+    40% {
+      translate: 4px;
+    }
+    60% {
+      translate: -2px;
+    }
+    80% {
+      translate: 2px;
+    }
+  }
+}

@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Save,
   ChevronRight,
   ChevronLeft,
   UserRoundPen,
@@ -16,6 +17,7 @@ import {
 import { useTranslation } from "@/lib/i18n"
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { PromiseButton } from "@/components/ui/promise-button"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -66,7 +68,7 @@ function SampleButton({
 
 export function SpeakerReview({
   recording,
-  state,
+  state: incomingState,
   canEdit,
   time,
   seek,
@@ -88,6 +90,11 @@ export function SpeakerReview({
   segments: components["schemas"]["Transcript"]["segments"]
 }) {
   const t = useTranslation()
+  // A refreshed list can remove a reviewed clip before its confirmation is shown.
+  const [heldState, setHeldState] = useState<Speakers>()
+  const state = heldState ?? incomingState
+  const holdEditor = (running: boolean) =>
+    setHeldState(running ? state : undefined)
   type Screen = "review" | "menu" | "voices" | "name" | "assign" | "new"
   const [screen, setScreen] = useState<Screen>("menu")
   const [reviewFrom, setReviewFrom] = useState<"menu" | "voices">("menu")
@@ -272,35 +279,43 @@ export function SpeakerReview({
           queryKey: ["recordings", recording.project_id],
         })
       }
-      if (["assign", "rename", "create", "undo"].includes(variables.action)) {
-        stopPreview()
-        setRenames({})
-        setMessage(
-          variables.action === "undo"
-            ? t("Last change undone")
-            : variables.action === "create"
-              ? t("Speaker added")
-              : t("Changes saved")
-        )
-        if (screen === "review") {
-          setTarget("")
-          return
-        }
-        setScreen(
-          variables.action === "rename"
-            ? "voices"
-            : variables.action === "create"
-              ? addingFrom
-              : "menu"
-        )
-      }
     },
     onError: () => {
       void cache.invalidateQueries({ queryKey: ["speakers", recording.id] })
       void cache.invalidateQueries({ queryKey: ["evidence", recording.id] })
     },
   })
-  const busy = change.isPending || !state || !evidence.data?.source_sha256
+  const saving = !!heldState || change.isPending
+  const finishChange = (action: "assign" | "rename" | "create" | "undo") => {
+    stopPreview()
+    setRenames({})
+    setMessage(
+      action === "undo"
+        ? t("Last change undone")
+        : action === "create"
+          ? t("Speaker added")
+          : t("Changes saved")
+    )
+    if (screen === "review") {
+      setTarget("")
+      return
+    }
+    setScreen(
+      action === "rename" ? "voices" : action === "create" ? addingFrom : "menu"
+    )
+  }
+  const busy = saving || !state || !evidence.data?.source_sha256
+  const undoButton = (compact = false) => (
+    <PromiseButton
+      icon={Undo2}
+      label={compact ? t("Undo") : t("Undo speaker edit")}
+      aria-label={t("Undo speaker edit")}
+      disabled={busy}
+      action={() => change.mutateAsync({ action: "undo" })}
+      onBusyChange={holdEditor}
+      onSuccess={() => finishChange("undo")}
+    />
+  )
   const job = recording.speaker_job
   const active = job?.state === "queued" || job?.state === "running"
 
@@ -494,7 +509,7 @@ export function SpeakerReview({
         <Dialog
           open={editorOpen}
           onOpenChange={(v) => {
-            if (change.isPending) return
+            if (saving) return
             if (!v) stopPreview()
             setEditorOpen(v)
           }}
@@ -513,7 +528,7 @@ export function SpeakerReview({
           </Button>
           <DialogContent
             className="speaker-dialog guided"
-            showCloseButton={!change.isPending}
+            showCloseButton={!saving}
             aria-describedby={undefined}
           >
             <DialogHeader>
@@ -522,15 +537,10 @@ export function SpeakerReview({
                   ? t("Review short clips")
                   : t("Edit speakers")}
               </DialogTitle>
-              {change.isPending || buffering || evidence.isLoading || !state ? (
+              {buffering || evidence.isLoading || !state ? (
                 <span className="work-status" role="status">
                   <LoaderCircle className="spin" />
-                  {buffering ||
-                  !state ||
-                  evidence.isLoading ||
-                  change.variables?.action === "more"
-                    ? t("Loading…")
-                    : t("Saving…")}
+                  {t("Loading…")}
                 </span>
               ) : null}
               {audioFailed && (
@@ -543,7 +553,7 @@ export function SpeakerReview({
             <div
               className="guide-body"
               key={screen === "review" ? screen + start : screen}
-              inert={change.isPending}
+              inert={saving}
             >
               {message && (
                 <p className="guide-success" role="status">
@@ -593,15 +603,7 @@ export function SpeakerReview({
                   </button>
                   <details className="speaker-editor-advanced">
                     <summary>{t("More tools")}</summary>
-                    {!message && (
-                      <button
-                        disabled={busy}
-                        onClick={() => change.mutate({ action: "undo" })}
-                      >
-                        <Undo2 />
-                        {t("Undo speaker edit")}
-                      </button>
-                    )}
+                    {!message && undoButton()}
                     <h4>{t("Automatic speaker analysis")}</h4>
                     <div className="speaker-actions">
                       <label>
@@ -638,6 +640,10 @@ export function SpeakerReview({
                           max < min ||
                           max > 32
                         }
+                        aria-busy={
+                          change.isPending &&
+                          change.variables.action === "analyze"
+                        }
                         onClick={() => change.mutate({ action: "analyze" })}
                       >
                         {t("Analyze speakers")}
@@ -647,6 +653,10 @@ export function SpeakerReview({
                           size="sm"
                           variant="outline"
                           disabled={busy}
+                          aria-busy={
+                            change.isPending &&
+                            change.variables.action === "cancel"
+                          }
                           onClick={() => change.mutate({ action: "cancel" })}
                         >
                           {t("Cancel analysis")}
@@ -798,14 +808,7 @@ export function SpeakerReview({
                           <ChevronRight />
                         </button>
                       )}
-                      {message && (
-                        <button
-                          disabled={busy}
-                          onClick={() => change.mutate({ action: "undo" })}
-                        >
-                          <Undo2 /> {t("Undo speaker edit")}
-                        </button>
-                      )}
+                      {message && undoButton()}
                     </>
                   )}
                 </>
@@ -978,40 +981,37 @@ export function SpeakerReview({
             {(screen !== "menu" || message) && (
               <footer>
                 {screen !== "menu" && (
-                  <button disabled={change.isPending} onClick={back}>
+                  <button disabled={saving} onClick={back}>
                     <ArrowLeft />
                     {t("Back")}
                   </button>
                 )}
-                {screen === "menu" && (
-                  <button
-                    aria-label={t("Undo speaker edit")}
-                    disabled={busy}
-                    onClick={() => change.mutate({ action: "undo" })}
-                  >
-                    <Undo2 />
-                    {t("Undo")}
-                  </button>
-                )}
-                {screen === "review" && clip && (
-                  <button
+                {screen === "menu" && undoButton(true)}
+                {(screen === "assign" || (screen === "review" && clip)) && (
+                  <PromiseButton
                     className="guide-primary"
+                    icon={Save}
                     disabled={busy || !target || !rangeValid}
-                    onClick={() => change.mutate({ action: "assign" })}
-                  >
-                    {target && target !== voice
-                      ? t("Assign to {name}", {
-                          name: names.find((s) => s.id === target)?.label ?? "",
-                        })
-                      : t("Save speaker")}
-                  </button>
+                    action={() => change.mutateAsync({ action: "assign" })}
+                    onBusyChange={holdEditor}
+                    onSuccess={() => finishChange("assign")}
+                    pendingLabel={t("Saving…")}
+                    label={
+                      screen === "review" && target && target !== voice
+                        ? t("Assign to {name}", {
+                            name:
+                              names.find((s) => s.id === target)?.label ?? "",
+                          })
+                        : t("Save speaker")
+                    }
+                  />
                 )}
                 {(screen === "menu" ||
                   screen === "voices" ||
                   (screen === "review" && !clip)) && (
                   <button
                     className="guide-primary"
-                    disabled={change.isPending}
+                    disabled={saving}
                     onClick={() => {
                       stopPreview()
                       setEditorOpen(false)
@@ -1020,17 +1020,14 @@ export function SpeakerReview({
                     {t("Done")}
                   </button>
                 )}
-                {screen === "assign" && (
-                  <button
-                    className="guide-primary"
-                    disabled={busy || !rangeValid || !target}
-                    onClick={() => change.mutate({ action: "assign" })}
-                  >
-                    {t("Save speaker")}
-                  </button>
-                )}
                 {(screen === "name" || screen === "new") && (
-                  <button
+                  <PromiseButton
+                    icon={screen === "name" ? Save : UserPlus}
+                    pendingLabel={t("Saving…")}
+                    onBusyChange={holdEditor}
+                    onSuccess={() =>
+                      finishChange(screen === "name" ? "rename" : "create")
+                    }
                     className="guide-primary"
                     disabled={
                       busy ||
@@ -1038,16 +1035,17 @@ export function SpeakerReview({
                       (screen === "name" &&
                         (!current || current.label === proposedName.trim()))
                     }
-                    onClick={() =>
-                      change.mutate(
+                    action={() =>
+                      change.mutateAsync(
                         screen === "name"
                           ? { action: "rename", id: voice }
                           : { action: "create" }
                       )
                     }
-                  >
-                    {screen === "name" ? t("Save name") : t("Add speaker")}
-                  </button>
+                    label={
+                      screen === "name" ? t("Save name") : t("Add speaker")
+                    }
+                  />
                 )}
               </footer>
             )}
@@ -1071,9 +1069,7 @@ export function SpeakerReview({
                     size="sm"
                     variant="ghost"
                     disabled={busy}
-                    aria-busy={
-                      change.isPending && change.variables?.id === o.id
-                    }
+                    aria-busy={saving && change.variables?.id === o.id}
                     onClick={() => change.mutate({ action: "reset", id: o.id })}
                   >
                     {t("Reset range")}
@@ -1091,7 +1087,7 @@ export function SpeakerReview({
             size="sm"
             variant="outline"
             disabled={busy}
-            aria-busy={change.isPending && change.variables?.action === "more"}
+            aria-busy={saving && change.variables?.action === "more"}
             onClick={() => change.mutate({ action: "more" })}
           >
             {t("Load more speaker data")}
