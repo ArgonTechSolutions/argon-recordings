@@ -1338,7 +1338,8 @@ export function UploadDialog({
                   <Upload size={25} />
                 )}
               </div>
-              <strong>{file?.name ?? t("Choose a file or drop it here")}</strong>
+              <strong>{file?.name ?? t("Choose a file")}</strong>
+              {!file && <span className="drop-hint">{t("Or drop it here")}</span>}
               <span>
                 {file
                   ? size(file.size) + t(" · Choose another file")
@@ -1777,12 +1778,13 @@ export function UploadDialog({
     >
       <DialogContent
         aria-describedby={undefined}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+        className="upload-setup"
       >
         <DialogHeader>
-          <DialogTitle className="pr-7 max-sm:text-sm">
-            {source === "file" ? t("Upload a recording") : t("Record live")}
+          <DialogTitle>
+            {file ? t("Review and upload") : t("Upload a recording")}
           </DialogTitle>
+          <p>{t("Save to {project}", { project: project.name })}</p>
         </DialogHeader>
         {formContent}
       </DialogContent>

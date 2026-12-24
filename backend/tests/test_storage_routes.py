@@ -62,15 +62,18 @@ def test_account_storage_archive_and_source_permissions(team):
                      json={'title': 'Private source', 'filename': 'private.wav'}).json()['id']
     assert owner.put(f'/api/recordings/{rid}/source', content=b'private source', headers=owner_headers).status_code == 200
     viewer, viewer_headers = invited(app, manager, owner_id, 'viewer@example.com')
+    assert viewer.get('/api/library?q=private').json()==[]
     assert viewer.get('/api/account/storage').json()['projects'] == []
     assert viewer.get(f'/api/projects/{pid}/storage').status_code == 404
     assert owner.put(f'/api/projects/{pid}/members', json={'email':'viewer@example.com','role':'viewer'}, headers=owner_headers).status_code == 200
+    assert viewer.get('/api/library?q=private').json()[0]['recording_id']==rid
     assert viewer.get('/api/account/storage').status_code == 200
     assert viewer.get(f'/api/projects/{pid}/storage').status_code == 200
     assert viewer.patch(f'/api/projects/{pid}', json={'archived': True}, headers=viewer_headers).status_code == 403
     assert viewer.delete(f'/api/recordings/{rid}/source', headers=viewer_headers).status_code == 403
     assert owner.patch(f'/api/projects/{pid}', json={'archived': True}, headers=owner_headers).status_code == 200
     assert owner.get('/api/account/storage').json()['bytes_used'] == len(b'private source')
+    assert viewer.get('/api/library').json()==[]
     assert viewer.get('/api/account/storage').json()['projects'][0]['role'] == 'viewer'
     assert owner.get('/api/projects').json() == []
     assert owner.get('/api/projects?include_archived=true').json()[0]['archived'] is True

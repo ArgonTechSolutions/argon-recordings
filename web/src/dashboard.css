@@ -1,0 +1,488 @@
+/* Library, project creation and recording setup share the editor palette. */
+:is(.sidebar, .is-library, .live-capture-page, .upload-setup) {
+  --choice: color-mix(in srgb, var(--primary) 9%, var(--card));
+  --edge: color-mix(in oklch, var(--foreground) 30%, var(--card));
+  --ink: color-mix(in oklch, var(--foreground) 76%, var(--card));
+  --highlight: color-mix(in oklch, var(--primary) 65%, var(--foreground));
+}
+.sidebar .nav-item,
+.sidebar .new-project {
+  border-radius: 9px;
+  font-size: 14px;
+  color: var(--foreground);
+  min-height: 44px;
+}
+.sidebar .new-project {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--edge);
+  background: var(--card);
+  font-weight: 550;
+  margin-bottom: 10px;
+}
+.sidebar .section-label {
+  font-size: 14px;
+  text-transform: none;
+  color: var(--ink);
+}
+.sidebar .nav-item svg {
+  flex: none;
+}
+.sidebar .project-nav small {
+  font-size: 12px;
+}
+.sidebar .selected-project,
+.sidebar .new-project:hover,
+.sidebar .nav-item:hover {
+  background: var(--choice);
+  color: var(--highlight);
+}
+.sidebar .selected-project {
+  font-weight: 620;
+  box-shadow: inset 3px 0 var(--highlight);
+}
+.is-library .topbar,
+.is-library .content-shell {
+  max-width: 1200px;
+  margin-inline: auto;
+}
+.is-library .topbar {
+  height: auto;
+  border: 0;
+  padding-top: 26px;
+}
+.is-library .breadcrumbs h1 {
+  margin: 0;
+  color: var(--foreground);
+  font-weight: 610;
+  font-size: clamp(23px, 2.4vw, 34px);
+  letter-spacing: -0.03em;
+}
+.is-library .content-shell {
+  padding-top: 14px;
+}
+.is-library .page-heading {
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.project-context {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: var(--ink);
+  font-size: 14px;
+  min-width: 0;
+}
+.project-context h2 {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .is-library .topbar {
+    padding: 12px 16px 0;
+  }
+  .is-library .breadcrumbs h1 {
+    font-size: clamp(18px, 5.5vw, 23px);
+  }
+}
+.is-library .page-heading button,
+.is-library .first-project button,
+.main-shell .top-actions button,
+.live-capture-page [data-slot="button"],
+.upload-setup [data-slot="button"] {
+  border-radius: 9px;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 14px;
+  min-height: 42px;
+}
+.is-library .page-heading button,
+.is-library .mobile-menu-button {
+  border: 1px solid var(--edge);
+  background: var(--card);
+  border-radius: 9px;
+  justify-content: center;
+}
+.library-start {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 30px;
+}
+.library-start button {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 15px;
+  text-align: left;
+  padding: 20px;
+  min-height: 104px;
+  border-radius: 13px;
+  border: 1px solid var(--highlight);
+  background: var(--choice);
+}
+.library-start button:first-child {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: transparent;
+}
+.library-start button > svg:first-child,
+.capture-sources button > svg:first-child {
+  width: 48px;
+  height: 48px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--choice);
+  color: var(--highlight);
+}
+.library-start button:first-child > svg:first-child {
+  background: #ffffff26;
+  color: inherit;
+}
+.library-start button > svg:last-child {
+  width: 20px;
+}
+.library-start strong,
+.library-start small {
+  display: block;
+  line-height: 1.35;
+}
+.library-start strong {
+  font-size: 20px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+}
+.library-start small {
+  font-size: 14px;
+  margin-top: 4px;
+}
+.library-start button:hover:enabled,
+.capture-sources button:hover,
+.is-library .page-heading button:hover {
+  box-shadow: 0 0 0 2px var(--highlight);
+}
+.library-start button:disabled {
+  opacity: 0.6;
+}
+.view-note {
+  margin: -14px 0 20px;
+}
+.is-library .library-toolbar {
+  border: 0;
+  margin-bottom: 14px;
+  gap: 10px;
+}
+.is-library .project-counter {
+  display: flex;
+  font-size: 16px;
+  color: var(--foreground);
+  font-weight: 550;
+  padding: 0;
+}
+.is-library .search-box {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 5px 8px 5px 12px;
+  min-height: 46px;
+  background: var(--card);
+}
+.is-library .search-box > svg {
+  flex: none;
+}
+.is-library .search-box input {
+  min-width: 0;
+}
+.is-library .search-mode-select {
+  padding-inline: 10px;
+  background: var(--muted);
+  border-radius: 6px;
+}
+.is-library .recording-row {
+  border-radius: 12px;
+}
+.is-library .recording-row:hover {
+  background: var(--choice);
+}
+.is-library .recording-card > svg {
+  color: var(--highlight);
+}
+.is-library .recording-actions {
+  border-radius: 9px;
+  border-color: var(--edge);
+}
+.is-library .card-preview {
+  border-radius: 8px;
+  overflow: hidden;
+}
+.is-library .recording-metadata {
+  font-size: 13px;
+  color: var(--ink);
+}
+.is-library .first-project {
+  padding: 28px 14px;
+  border-radius: 12px;
+  gap: 12px;
+}
+.is-library .first-project h2 {
+  margin: 0;
+  font-size: 19px;
+}
+.is-library .first-project p,
+.is-library .first-project a {
+  font-size: 14px;
+  margin: 0;
+  line-height: 1.5;
+}
+.project-setup.guided[data-slot="dialog-content"] {
+  max-width: 480px;
+}
+.project-setup label {
+  font-weight: 550;
+  margin-bottom: -6px;
+}
+.upload-setup[data-slot="dialog-content"] {
+  width: calc(100vw - 28px);
+  max-width: 570px;
+  max-height: calc(100dvh - 32px);
+  border-radius: 16px;
+  padding: 0;
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+.upload-setup [data-slot="dialog-header"] {
+  text-align: left;
+  padding: 18px 52px 16px 22px;
+  border-bottom: 1px solid var(--border);
+  gap: 4px;
+}
+.upload-setup [data-slot="dialog-title"] {
+  font-size: 20px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.upload-setup [data-slot="dialog-header"] p {
+  color: var(--ink);
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.upload-setup .dialog-form {
+  overflow: auto;
+  scroll-padding-bottom: 86px;
+  overscroll-behavior: contain;
+  padding: 18px 20px;
+  gap: 12px;
+}
+.upload-setup .dialog-form > * {
+  flex: none;
+  min-width: 0;
+}
+.upload-setup .file-drop {
+  border: 1px dashed var(--highlight);
+  background: var(--choice);
+  border-radius: 12px;
+  margin: 0;
+  gap: 7px;
+}
+.upload-setup .upload-icon {
+  background: transparent;
+  color: var(--highlight);
+}
+.upload-setup .file-drop:focus-within {
+  outline: none;
+  border-style: solid;
+  box-shadow: inset 0 0 0 1px var(--highlight);
+}
+:is(.upload-setup, .live-capture-page) .capture-message,
+.is-library .quiet-note {
+  font-size: 13px;
+  color: var(--ink);
+}
+.upload-setup .file-drop:hover {
+  border-style: solid;
+}
+.upload-setup .file-drop strong {
+  font-size: 16px;
+  font-weight: 600;
+  max-width: 100%;
+}
+.upload-setup .file-drop:not(.has-file) strong {
+  padding: 12px 22px;
+  border-radius: 9px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.upload-setup .file-drop > span,
+.capture-sources p,
+.capture-sources button small {
+  font-size: 14px;
+  color: var(--ink);
+}
+.upload-setup .has-file > span {
+  color: var(--highlight);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:is(.upload-setup, .live-capture-page)
+  :is(.dialog-form, .live-capture-form)
+  > label:not(.file-drop),
+:is(.upload-setup, .live-capture-page) .caption-options legend {
+  font-size: 15px;
+  font-weight: 560;
+}
+:is(.upload-setup, .live-capture-page) #recording-title {
+  border: 1px solid var(--edge);
+  padding: 10px 12px;
+  min-height: 46px;
+  font-size: 16px;
+  border-radius: 8px;
+  margin-top: -5px;
+}
+:is(.upload-setup, .live-capture-page) .caption-options label {
+  border-radius: 8px;
+  font-size: 14px;
+  border-color: var(--edge);
+}
+:is(.upload-setup, .live-capture-page) .caption-options label:has(:checked) {
+  border-color: var(--highlight);
+  background: var(--choice);
+  font-weight: 600;
+}
+:is(.upload-setup, .live-capture-page)
+  :is(.caption-options p, .priority-option small) {
+  font-size: 14px;
+  color: var(--ink);
+}
+:is(.upload-setup, .live-capture-page) .priority-option {
+  padding: 12px;
+  border-radius: 9px;
+  background: var(--choice);
+  cursor: pointer;
+}
+:is(.upload-setup, .live-capture-page) .priority-option input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--primary);
+}
+:is(.upload-setup, .live-capture-page) .capture-options summary {
+  font-size: 14px;
+  cursor: pointer;
+  padding-block: 10px;
+}
+.upload-setup .upload-dialog-footer {
+  position: sticky;
+  bottom: -18px;
+  padding: 12px 0 16px;
+  margin-bottom: -18px;
+  background: var(--popover);
+  z-index: 1;
+}
+:is(.upload-setup, .live-capture-page) .upload-dialog-footer button {
+  min-height: 48px;
+  font-size: 16px;
+}
+.live-capture-page .capture-sources button {
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--card);
+}
+.live-capture-page .capture-sources button:hover {
+  background: var(--choice);
+}
+.live-capture-page .capture-steps [aria-current] {
+  font-weight: 600;
+  color: var(--foreground);
+}
+.live-capture-page .start-recording[data-slot="button"] {
+  min-height: 64px;
+  font-size: 18px;
+}
+:is(.sidebar, .is-library, .live-capture-page, .upload-setup)
+  :is(button, summary):focus-visible {
+  outline: 3px solid var(--highlight);
+  outline-offset: 2px;
+}
+@media (max-width: 760px) {
+  .library-start {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+  .library-start button,
+  .live-capture-page .capture-sources button {
+    padding: 13px;
+    min-height: 76px;
+    gap: 11px;
+  }
+  .library-start button > svg:first-child,
+  .capture-sources button > svg:first-child {
+    width: 40px;
+    height: 40px;
+    padding: 9px;
+  }
+  .library-start strong {
+    font-size: 17px;
+  }
+  .library-start small {
+    font-size: 13px;
+    margin-top: 2px;
+  }
+  .is-library .library-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .is-library .search-box {
+    max-width: none;
+  }
+  .is-library .project-counter {
+    font-size: 15px;
+  }
+  .upload-setup .dialog-form {
+    padding-inline: 14px;
+  }
+  .upload-setup .drop-hint {
+    display: none;
+  }
+  .upload-setup .final-engine > div,
+  .live-capture-page .final-engine > div {
+    flex-wrap: wrap;
+  }
+  .final-engine label {
+    min-width: 85px;
+  }
+  .is-library .search-box input {
+    font-size: 16px;
+  }
+  .is-library .recording-card {
+    gap: 10px;
+    padding: 12px 8px;
+  }
+}
+
+.sidebar .brand img {
+  filter: brightness(0);
+}
+.dark .sidebar .brand img {
+  filter: none;
+}
+.row-project {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  color: var(--highlight);
+  overflow-wrap: anywhere;
+}
+.row-project svg {
+  flex: none;
+}

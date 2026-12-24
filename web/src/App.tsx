@@ -6,7 +6,7 @@ import {
   useAccountSession,
 } from "@/components/accounts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useIsMutating, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowLeft,
   ArrowRight,
@@ -16,10 +16,12 @@ import {
   CircleHelp,
   Clock,
   FileVideo,
+  Folder,
   HardDrive,
   Layers3,
   LoaderCircle,
   Menu,
+  Mic,
   Moon,
   Pause,
   Play,
@@ -62,12 +64,15 @@ import {
   RemoveRecordingSource,
   RecordingActions,
 } from "@/components/recording-actions"
+import { LibrarySearch } from "@/components/library-search"
 import { AccountStorage } from "@/components/account-storage"
 import { MoveRecording } from "@/components/move-recording"
 import { UploadDialog } from "@/components/upload-recording"
 import { Corrections } from "@/components/corrections"
 import { ValueSelect } from "@/components/value-select"
 import "./workspace.css"
+import "./guided-editors.css"
+import "./dashboard.css"
 
 const stamp = (seconds: number) =>
   `${Math.floor(seconds / 60)
@@ -126,12 +131,13 @@ function App() {
   const [moving, setMoving] = useState<Recording>()
   const [deleting, setDeleting] = useState<Recording>()
   const [removingSource, setRemovingSource] = useState<Recording>()
+  const cleaning = useIsMutating({ mutationKey:["clean-originals"] }) > 0
   const [storageOpen, setStorageOpen] = useState(false)
   const [title, setTitle] = useState("")
   const [visualTool, setVisualTool] = useState<"evidence" | "marks" | null>(
     null
   )
-  const [projectOpen, setProjectOpen] = useState(false)
+  const [projectIntent, setProjectIntent] = useState<"create" | "live" | "file" | null>(null)
   const [projectName, setProjectName] = useState("")
   const [searchMode, setSearchMode] = useState("hybrid")
   const [speakerFilter, setSpeakerFilter] = useState("all")
@@ -163,7 +169,13 @@ function App() {
   const activeProject = projectId
     ? projects.data?.find((p) => p.id === projectId)
     : projects.data?.[0]
-  const canEdit = activeProject?.role !== "viewer"
+  const allProjects = !preview && !projectId && page === "library"
+  const scope = allProjects ? projects.data ?? [] : activeProject ? [activeProject] : []
+  const destinations = scope.filter((p) => p.role !== "viewer")
+  const canEdit = !scope.length || destinations.length > 0
+  const [destinationIntent, setDestinationIntent] = useState<"file" | "live" | null>(null)
+  const [returnToAll, setReturnToAll] = useState(false)
+  const projectById = new Map(projects.data?.map((p) => [p.id, p]))
   const inferenceOffline = health.isSuccess && !preview &&
     (health.data.workers_online === 0 || health.data.worker_configured === false)
   const offline = health.isSuccess && !preview &&
@@ -177,14 +189,27 @@ function App() {
       default: return t("Unknown")
     }
   }
-  const recordings = useQuery({
-    queryKey: ["recordings", activeProject?.id],
-    enabled: !!activeProject,
-    queryFn: () =>
-      request<Recording[]>(`/api/projects/${activeProject!.id}/recordings`),
-    refetchOnWindowFocus: false,
+  const lists = useQueries({
+    queries: scope.map(({ id }) => ({
+      queryKey: ["recordings", id],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        request<Recording[]>(`/api/projects/${id}/recordings`, { signal }),
+      refetchOnWindowFocus: scope.length > 1,
+      refetchInterval: scope.length > 1
+        ? (query: { state: { data?: Recording[] } }) => query.state.data?.some(isBusy) ? 15000 : false
+        : false,
+    })),
   })
-  const eventsDisconnected = useProjectEvents(activeProject?.id)
+  const recordings = {
+    data: lists.length === 1
+      ? lists[0].data ?? []
+      : lists.flatMap((list) => list.data ?? []).sort((a, b) => b.created - a.created),
+    isLoading: lists.some((list) => list.isLoading),
+    isError: lists.some((list) => list.isError),
+    isSuccess: lists.length > 0 && lists.every((list) => list.isSuccess),
+    refetch: () => Promise.all(lists.map((list) => list.refetch())),
+  }
+  const eventsDisconnected = useProjectEvents(scope.length === 1 ? scope[0].id : undefined)
   const current = recordingId
     ? recordings.data?.find((r) => r.id === recordingId)
     : recordings.data?.[0]
@@ -216,14 +241,24 @@ function App() {
     const timer = setTimeout(() => setDebounced(query), 250)
     return () => clearTimeout(timer)
   }, [query])
-  const hits = useQuery({
-    queryKey: ["search", activeProject?.id, debounced, searchMode],
-    enabled: !!activeProject && !!debounced.trim(),
-    queryFn: () =>
-      request<SearchHit[]>(
-        `/api/search?project_id=${activeProject!.id}&q=${encodeURIComponent(debounced)}&mode=${searchMode}`
-      ),
+  const searches = useQueries({
+    queries: scope.map(({ id }) => ({
+      queryKey: ["search", id, debounced, searchMode],
+      enabled: !!debounced.trim(),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        request<SearchHit[]>(
+          `/api/search?project_id=${id}&q=${encodeURIComponent(debounced)}&mode=${searchMode}`,
+          { signal }
+        ),
+    })),
   })
+  const hits = {
+    isFetching: searches.some((search) => search.isFetching),
+    error: searches.find((search) => search.isError)?.error,
+    data: searches.flatMap((search, i) =>
+      (search.data ?? []).map((hit) => ({ ...hit, project_id: scope[i].id }))
+    ),
+  }
   const createProject = useMutation({
     mutationFn: () =>
       request<Project>("/api/projects", {
@@ -233,7 +268,9 @@ function App() {
     onSuccess: async (p) => {
       await cache.invalidateQueries({ queryKey: ["projects"] })
       goToLibrary(p.id)
-      setProjectOpen(false)
+      setProjectIntent(null)
+      if (projectIntent === "live") openRecorder(p.id)
+      if (projectIntent === "file") setUploadOpen(true)
       setProjectName("")
       setPage("library")
     },
@@ -278,13 +315,10 @@ function App() {
   )
   const duration = current?.duration ?? 0
   const segments = transcript.data?.segments ?? []
+  const usesOpenAI = current?.transcription_provider === "openai"
   const passages = useMemo(
-    () =>
-      navigationPassages(
-        transcript.data?.segments ?? [],
-        current?.transcription_provider === "openai"
-      ),
-    [transcript.data, current?.transcription_provider]
+    () => navigationPassages(transcript.data?.segments ?? [], usesOpenAI),
+    [transcript.data, usesOpenAI]
   )
   const speakerPassages = new Map(
     speakers.data?.passages.map((p) => [p.segment_id, p])
@@ -293,8 +327,11 @@ function App() {
     const passage = speakerPassages.get(segmentId)
     if (!passage) return t("Speaker data not loaded")
     const labels = passage.speaker_ids.map(
-      (id) =>
-        speakers.data?.speakers.find((n) => n.id === id)?.label ?? t("Unknown")
+      (id) => {
+        const label = speakers.data?.speakers.find((n) => n.id === id)?.label
+        const number = label?.match(/^Speaker (\d+)$/)?.[1]
+        return number ? t("Speaker {number}", { number }) : (label ?? t("Unknown"))
+      }
     )
     if (passage.has_unknown) labels.push(t("Unknown"))
     return labels.join(" / ") || t("Unknown")
@@ -312,7 +349,11 @@ function App() {
           )
         })
   const activeSegment = passages.find((s) => time >= s.start && time < s.end)
-  const chooseRecording = (id: string, at = 0) => {
+  const chooseRecording = (id: string, at = 0, fromProject?: string) => {
+    if (fromProject && !preview) {
+      setReturnToAll(allProjects)
+      setProjectId(fromProject)
+    }
     if (current?.id !== id) {
       audio.current?.pause()
       setPlaying(false)
@@ -324,7 +365,7 @@ function App() {
         "",
         "?" +
           new URLSearchParams({
-            project: activeProject.id,
+            project: fromProject ?? activeProject.id,
             recording: id,
             at: String(at),
           })
@@ -370,6 +411,7 @@ function App() {
     setPlaying(false)
     setPage("library")
     setRecordingId(undefined)
+    setReturnToAll(false)
     setProjectId(id || undefined)
     setQuery("")
     setDebounced("")
@@ -382,16 +424,29 @@ function App() {
       )
     window.scrollTo(0, 0)
   }
+  const openRecorder = (id: string) =>
+    location.assign("?" + new URLSearchParams({ project: id, capture: "live" }))
+  const start = (intent: "live" | "file", destination?: Project) => {
+    if (!scope.length) return setProjectIntent(intent)
+    if (!destination && destinations.length > 1) return setDestinationIntent(intent)
+    const project = destination ?? destinations[0]
+    if (!project) return
+    setDestinationIntent(null)
+    if (intent === "live") return openRecorder(project.id)
+    if (allProjects && scope.length > 1) goToLibrary(project.id)
+    setUploadOpen(true)
+  }
   const actions = (row: Recording, detail = false) => {
     if (preview) return null
-    const owner = activeProject?.role === "owner"
+    const project = projectById.get(row.project_id) ?? (preview ? activeProject : undefined)
+    const owner = project?.role === "owner"
     return (
       <RecordingActions
         recording={row}
         busy={isBusy(row)}
         download={detail && segments.length ? download : undefined}
         rename={
-          canEdit
+          project && project.role !== "viewer"
             ? () => {
                 setTitle(row.title)
                 renameRecording.reset()
@@ -460,33 +515,55 @@ function App() {
             <Layers3 size={21} />
           </span>
           <span>
-            argon<span className="brand-subtitle">RECORDINGS</span>
+            <img src="/argon-blanco.png" alt="Argon" width="94" height="26" />
+            <span className="brand-subtitle">RECORDINGS</span>
           </span>
         </a>
-        <div className="section-label">
-          {t("Projects")}{" "}
-          <button
-            aria-label={t("New project")}
-            onClick={() => setProjectOpen(true)}
-            disabled={preview}
-          >
-            <Plus size={15} />
-          </button>
-        </div>
+        {!preview && <LibrarySearch projects={projects.data ?? []}
+          openProject={goToLibrary}
+          openRecording={hit => {
+            goToLibrary(hit.project_id)
+            chooseRecording(hit.recording_id, hit.start ?? 0)
+            history.replaceState(null, "", "?" + new URLSearchParams({
+              project: hit.project_id, recording: hit.recording_id, at: String(hit.start ?? 0)
+            }))
+          }} />}
         {account?.enabled && !preview && (
           <button className="nav-item" onClick={() => { setMobileMenu(false); setStorageOpen(true) }}>
             <HardDrive size={16} />
             <span>{t("Storage")}</span>
           </button>
         )}
+        <div className="section-label">
+          {t("Projects")}
+        </div>
+        <button
+          className="new-project"
+          aria-label={t("New project")}
+          onClick={() => setProjectIntent("create")}
+          disabled={preview}
+        >
+          <Plus size={17} /> {t("New project")}
+        </button>
         <nav aria-label={t("Projects")} className="project-nav">
+          {!preview && !!projects.data?.length && (
+            <button
+              className={`nav-item ${allProjects ? "selected-project" : ""}`}
+              aria-current={allProjects ? "page" : undefined}
+              onClick={() => goToLibrary("")}
+            >
+              <Layers3 size={17} />
+              <span>{t("All projects")}</span>
+            </button>
+          )}
           {projects.data?.map((p) => (
             <button
               key={p.id}
-              className={`nav-item ${activeProject?.id === p.id ? "selected-project" : ""}`}
+              aria-current={!allProjects && activeProject?.id === p.id ? "page" : undefined}
+              className={`nav-item ${!allProjects && activeProject?.id === p.id ? "selected-project" : ""}`}
               onClick={() => goToLibrary(p.id)}
             >
-              <span className="project-dot" />
+              <Folder size={17} />
               <span>{p.name}</span>
               <small>{p.recording_count ?? 0}</small>
             </button>
@@ -523,7 +600,7 @@ function App() {
           onClick={() => setMobileMenu(false)}
         />
       )}
-      <main className="main-shell">
+      <main className={page === "library" ? "main-shell is-library" : "main-shell"}>
         <header className="topbar">
           <div className="breadcrumbs">
             <button
@@ -535,40 +612,24 @@ function App() {
             >
               <Menu size={20} />
             </button>
-            <span>{t("Projects")}</span>
-            <ChevronRight size={14} />
-            <strong>
-              {page === "library" ? t("Recording library") : activeProject?.name}
-            </strong>
+            {page === "library" ? (
+              <h1>{t("Recording library")}</h1>
+            ) : (
+              <strong>{activeProject?.name}</strong>
+            )}
           </div>
-          <div className="top-actions">
-            <Button
-              size="sm"
-              variant="outline"
-              className="live-capture-action"
-              onClick={() =>
-                location.assign(
-                  "?" +
-                    new URLSearchParams({
-                      project: activeProject!.id,
-                      capture: "live",
-                    })
-                )
-              }
-              disabled={!activeProject || preview || !canEdit}
-              aria-label={t("Record live")}
-            >
-              <AudioLines size={14} /> <span>{t("Record live")}</span>
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => setUploadOpen(true)}
-              disabled={!activeProject || preview || !canEdit}
-              aria-label={t("Upload file")}
-            >
-              <Upload size={14} /> <span>{t("Upload file")}</span>
-            </Button>
-          </div>
+          {page !== "library" && (
+            <div className="top-actions">
+              <Button variant="outline" onClick={() => start("live")}
+                disabled={!activeProject || preview || !canEdit} aria-label={t("Record live")}>
+                <Mic /> <span>{t("Record live")}</span>
+              </Button>
+              <Button onClick={() => start("file")}
+                disabled={!activeProject || preview || !canEdit} aria-label={t("Upload file")}>
+                <Upload /> <span>{t("Upload file")}</span>
+              </Button>
+            </div>
+          )}
         </header>
         {preview && (
           <div className="preview-banner">
@@ -582,17 +643,49 @@ function App() {
         )}
         <div className="content-shell">
           {page === "library" ? (
-            <section className="page-heading">
-              <h1>{activeProject?.name ?? t("Recordings")}</h1>
-              {account?.enabled &&
-                activeProject?.role === "owner" &&
-                !preview && <ProjectMembers projectId={activeProject.id} />}
-            </section>
+            <>
+              {activeProject && (
+                <section className="page-heading">
+                  <div className="project-context">
+                    <Folder size={18} />
+                    {allProjects ? <h2>{t("All projects")}</h2> : (
+                      <>
+                        <span>{t("Current project")}</span>
+                        <h2>{activeProject.name}</h2>
+                      </>
+                    )}
+                  </div>
+                  {!allProjects && account?.enabled && activeProject.role === "owner" &&
+                    !preview && <ProjectMembers projectId={activeProject.id} />}
+                </section>
+              )}
+              {projects.isSuccess && (activeProject || !projectId) && (
+                <div className="library-start">
+                  <button disabled={preview || !canEdit} onClick={() => start("live")}
+                    aria-label={t("Record live")}>
+                    <Mic />
+                    <span><strong>{t("Record live")}</strong>
+                      <small>{t("Microphone, camera or screen")}</small>
+                    </span>
+                    <ChevronRight />
+                  </button>
+                  <button disabled={preview || !canEdit} onClick={() => start("file")}
+                    aria-label={t("Upload file")}>
+                    <Upload />
+                    <span><strong>{t("Upload file")}</strong>
+                      <small>{t("Audio or video from your device")}</small>
+                    </span>
+                    <ChevronRight />
+                  </button>
+                </div>
+              )}
+              {!canEdit && <p className="view-note">{t("You have read-only access to this project.")}</p>}
+            </>
           ) : (
             <>
               <div className="recording-nav">
-                <button className="library-back" onClick={() => goToLibrary()}>
-                  <ArrowLeft size={16} /> {t("All recordings")}
+                <button className="library-back" onClick={() => goToLibrary(returnToAll ? "" : activeProject?.id)}>
+                  <ArrowLeft size={16} /> {t("Back to library")}
                 </button>
                 {current && recordings.data && recordings.data.length > 1 && (
                   <ValueSelect
@@ -646,11 +739,9 @@ function App() {
             </div>
           ) : !activeProject ? (
             <div className="first-project">
-              <div className="empty-icon">
-                <Layers3 size={32} />
-              </div>
               <h2>{projectId ? t("Project unavailable") : t("No projects yet")}</h2>
-              <Button onClick={() => setProjectOpen(true)}>
+              <p>{t("A project keeps related recordings and transcripts together.")}</p>
+              <Button variant="outline" onClick={() => setProjectIntent("create")}>
                 <Plus size={15} /> {t("Create your first project")}
               </Button>
               <a href="?preview=1">
@@ -686,7 +777,8 @@ function App() {
                     <Search size={16} />
                     <input
                       aria-label={t("Search project transcripts")}
-                      placeholder={t("Search titles or speech")}
+                      placeholder={t("Search here")}
+                      title={t("Search titles or speech")}
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                     />
@@ -731,10 +823,10 @@ function App() {
                     <button
                       className="search-hit"
                       key={row.id}
-                      onClick={() => chooseRecording(row.id)}
+                      onClick={() => chooseRecording(row.id, 0, row.project_id)}
                     >
                       <AudioLines size={16} />
-                      <strong>{row.title}</strong>
+                      <strong>{row.title}{allProjects && <small> · {projectById.get(row.project_id)?.name}</small>}</strong>
                       <ArrowRight size={18} />
                     </button>
                   ))}
@@ -745,7 +837,7 @@ function App() {
                     <div className="loading-state">
                       <LoaderCircle className="spin" /> {t("Searching transcripts…")}
                     </div>
-                  ) : hits.isError ? (
+                  ) : hits.error ? (
                     <p role="alert">
                       {hits.error?.message ?? t("Search is unavailable.")}
                     </p>
@@ -755,12 +847,12 @@ function App() {
                         className="search-hit"
                         key={`${hit.recording_id}-${index}`}
                         onClick={() =>
-                          chooseRecording(hit.recording_id, hit.start)
+                          chooseRecording(hit.recording_id, hit.start, hit.project_id)
                         }
                       >
                         <span className="time-chip">{stamp(hit.start)}</span>
                         <div>
-                          <strong>{hit.title}</strong>
+                          <strong>{hit.title}{allProjects && <small> · {projectById.get(hit.project_id)?.name}</small>}</strong>
                           <p>{hit.text}</p>
                         </div>
                         <ArrowRight size={18} />
@@ -783,7 +875,7 @@ function App() {
                         <div className="recording-row" key={r.id}>
                           <button
                             className="recording-card"
-                            onClick={() => chooseRecording(r.id)}
+                            onClick={() => chooseRecording(r.id, 0, r.project_id)}
                           >
                             <span className="card-preview">
                               {frame ? (
@@ -797,6 +889,9 @@ function App() {
                             <span className="recording-summary">
                               <strong>{r.title}</strong>
                               <span className="recording-metadata">
+                                {allProjects && <span className="row-project">
+                                  <Folder size={14} /> {projectById.get(r.project_id)?.name}
+                                </span>}
                                 {r.duration != null && (
                                   <span>{stamp(r.duration)}</span>
                                 )}
@@ -1183,6 +1278,7 @@ function App() {
                             <SpeakerReview
                               key={current.id}
                               recording={current}
+                              segments={segments}
                               state={speakers.data}
                               canEdit={canEdit}
                               time={time}
@@ -1190,6 +1286,7 @@ function App() {
                               filter={speakerFilter}
                               setFilter={setSpeakerFilter}
                               health={health.data}
+                              pausePlayback={() => audio.current?.pause()}
                             />
                           )}
                         </div>
@@ -1443,7 +1540,7 @@ function App() {
           close={() => setDeleting(undefined)}
           onDeleted={() => {
             setDeleting(undefined)
-            goToLibrary(deleting.project_id)
+            goToLibrary(allProjects ? "" : deleting.project_id)
             setNotice(t("Recording deleted."))
           }}
         />
@@ -1458,8 +1555,8 @@ function App() {
           }}
         />
       )}
-      <Dialog open={storageOpen} onOpenChange={setStorageOpen}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <Dialog open={storageOpen} onOpenChange={v => { if(!cleaning) setStorageOpen(v) }}>
+        <DialogContent className="storage-dialog" showCloseButton={!cleaning}>
           <AccountStorage onChange={(id, archived) => {
             setStorageOpen(false)
             if (!archived) goToLibrary(id)
@@ -1529,18 +1626,44 @@ function App() {
           </form>
         </DialogContent>
       </Dialog>
-      <Dialog open={projectOpen} onOpenChange={setProjectOpen}>
-        <DialogContent aria-describedby={undefined}>
+      <Dialog open={!!destinationIntent} onOpenChange={(open) => {
+        if (!open) setDestinationIntent(null)
+      }}>
+        <DialogContent className="guided project-setup" aria-describedby={undefined}>
+          <DialogHeader><DialogTitle>{t("Choose a project")}</DialogTitle></DialogHeader>
+          <div className="guide-body">
+            {destinations.map((project) => (
+              <button key={project.id} className="guide-choice"
+                onClick={() => destinationIntent && start(destinationIntent, project)}>
+                <Folder /> {project.name} <ChevronRight />
+              </button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!projectIntent} onOpenChange={(open) => {
+        if (!open && !createProject.isPending) {
+          setProjectIntent(null)
+          createProject.reset()
+        }
+      }}>
+        <DialogContent className="guided project-setup" aria-describedby="project-hint">
           <DialogHeader>
             <DialogTitle>{t("Create project")}</DialogTitle>
           </DialogHeader>
           <form
-            className="dialog-form"
+            id="project-setup"
+            className="guide-body"
             onSubmit={(e) => {
               e.preventDefault()
               createProject.mutate()
             }}
           >
+            <p id="project-hint">
+              {projectIntent === "live" ? t("First, name the project. Then choose what to record.")
+                : projectIntent === "file" ? t("First, name the project. Then choose your file.")
+                : t("A project keeps related recordings and transcripts together.")}
+            </p>
             <label htmlFor="project-name">{t("Project name")}</label>
             <Input
               id="project-name"
@@ -1556,20 +1679,18 @@ function App() {
                 {createProject.error.message}
               </p>
             )}
-            <Button
-              type="submit"
-              disabled={
-                createProject.isPending || !projectName.trim() || preview
-              }
-            >
-              {createProject.isPending ? (
-                <LoaderCircle className="spin" />
-              ) : (
-                <Plus size={15} />
-              )}{" "}
+          </form>
+          <footer>
+            <Button variant="outline" disabled={createProject.isPending} onClick={() => {
+              setProjectIntent(null)
+              createProject.reset()
+            }}>{t("Cancel")}</Button>
+            <Button type="submit" className="guide-primary" form="project-setup"
+              disabled={createProject.isPending || !projectName.trim() || preview}>
+              {createProject.isPending ? <LoaderCircle className="spin" /> : <Plus />}
               {t("Create project")}
             </Button>
-          </form>
+          </footer>
         </DialogContent>
       </Dialog>
       {activeProject && (
@@ -1583,7 +1704,7 @@ function App() {
           transcriptionApiAvailable={health.data?.transcription_api_available}
           diarizationAvailable={health.data?.diarization_available}
           onComplete={(r) => {
-            chooseRecording(r.id)
+            chooseRecording(r.id, 0, r.project_id)
             setUploadOpen(false)
           }}
         />

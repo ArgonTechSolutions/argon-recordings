@@ -14,7 +14,8 @@ LIVE_USD_PER_MINUTE = 0.017
 FILE_MODEL = 'gpt-transcribe'
 DIARIZED_MODEL = 'gpt-4o-transcribe-diarize'
 USD_PER_MINUTE = 0.0045
-DIARIZED_INPUT = 2.50 / 1_000_000
+DIARIZED_AUDIO = 6 / 1_000_000
+DIARIZED_TEXT = 2.50 / 1_000_000
 DIARIZED_OUTPUT = 10.00 / 1_000_000
 
 
@@ -27,7 +28,7 @@ def reserve_audio_call(db, generation, chunk_id, rid, model, seconds):
     elif model == DIARIZED_MODEL:
         # Model limits per input window. Long audio can be chunked internally.
         windows = max(1, math.ceil(seconds / 30))
-        amount = windows * (16_000 * DIARIZED_INPUT + 2_000 * DIARIZED_OUTPUT)
+        amount = windows * (16_000 * DIARIZED_AUDIO + 2_000 * DIARIZED_OUTPUT)
     else:
         raise ValueError('Unsupported audio pricing model')
     requester = db.execute('SELECT transcription_requester FROM recordings WHERE id=?', (rid,)).fetchone()[0]
@@ -70,7 +71,23 @@ def settle_audio_call(db, call_id, usage):
     elif usage.get('type') == 'tokens':
         inputs, outputs = usage.get('input_tokens'), usage.get('output_tokens')
         if type(inputs) is int and type(outputs) is int and inputs >= 0 and outputs >= 0:
-            cost, status = inputs * DIARIZED_INPUT + outputs * DIARIZED_OUTPUT, 'measured'
+            details = usage.get('input_token_details')
+            details = details if isinstance(details, dict) else {}
+            audio, text = details.get('audio_tokens'), details.get('text_tokens')
+            if audio is None and type(text) is int:
+                audio = inputs - text
+            if text is None and type(audio) is int:
+                text = inputs - audio
+            if (type(audio) is int and type(text) is int and min(audio,text)>=0
+                    and audio+text == inputs):
+                cost = audio * DIARIZED_AUDIO + text * DIARIZED_TEXT + outputs * DIARIZED_OUTPUT
+                status = 'measured'
+            else:
+                # No reliable split. Keep a conservative estimate, never claim actual billing.
+                audio = text = None
+                cost = inputs * DIARIZED_AUDIO + outputs * DIARIZED_OUTPUT
+            db.execute('INSERT INTO audio_token_usage VALUES(?,?,?,?,?)',
+                       (call_id, inputs, audio, text, outputs))
     db.execute('UPDATE audio_call_costs SET cost=?,status=? WHERE id=?', (cost, status, call_id))
 
 

@@ -83,6 +83,8 @@ def test_upload_claim_complete_search_and_idempotency(client):
     assert len(client.get(f'/api/recordings/{rid}/transcript').json()['segments']) == 1
     hits = client.get('/api/search', params={'project_id': pid, 'q': 'PostgreSQL'}).json()
     assert len(hits) == 1 and hits[0]['recording_id'] == rid
+    hit = client.get('/api/library',params={'q':'postgr'}).json()[0]
+    assert hit['recording_id']==rid and hit['project_id']==pid and 'PostgreSQL' in hit['excerpt']
     other = project(client, 'Other')
     assert client.get('/api/search', params={'project_id': other, 'q': 'PostgreSQL'}).json() == []
     assert client.get('/api/search', params={'project_id': pid, 'q': '" OR *'}).status_code == 200

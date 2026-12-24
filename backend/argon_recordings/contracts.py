@@ -217,6 +217,14 @@ class Failure(Strict):
     message: str = Field(min_length=1, max_length=500)
 
 
+class LibraryHit(Strict):
+    project_id: str
+    recording_id: str
+    title: str
+    start: float | None
+    excerpt: str | None
+
+
 class SearchHit(Strict):
     recording_id: str
     title: str

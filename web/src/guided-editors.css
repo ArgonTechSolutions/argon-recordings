@@ -1,0 +1,330 @@
+.guided[data-slot="dialog-content"] {
+  --guide-fill: color-mix(in srgb, var(--primary) 8%, var(--popover));
+  --guide-edge: color-mix(in oklch, var(--foreground) 32%, var(--popover));
+  width: calc(100vw - 32px);
+  max-width: 720px;
+  max-height: min(90dvh, 820px);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 16px;
+}
+.guided [data-slot="dialog-header"] {
+  padding: 22px 64px 18px 24px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+.guided [data-slot="dialog-title"] {
+  font-size: 16px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.guided .guide-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 22px 24px;
+  font-size: 16px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.guide-body > * {
+  flex: none;
+  min-width: 0;
+}
+.guided h3 {
+  font-size: clamp(20px, 4vw, 24px);
+  font-weight: 620;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+}
+.guided p,
+.guided small {
+  color: color-mix(in oklch, var(--foreground) 75%, var(--popover));
+  font-size: 15px;
+  line-height: 1.45;
+}
+.guided footer,
+.guide-nav,
+.guide-people,
+.voice-row,
+.guide-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.guided footer {
+  justify-content: space-between;
+  padding: 15px 24px;
+  border-top: 1px solid var(--border);
+}
+.guided button:not([data-slot="dialog-close"]),
+.guided summary,
+.transcript-tools .speaker-review > button,
+.transcript-tools .correction-actions button,
+.correction-history .correction-review button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  height: auto;
+  white-space: normal;
+  background: var(--guide-fill, var(--secondary));
+  color: var(--foreground);
+  border: 1px solid var(--guide-edge, var(--border));
+  border-radius: 9px;
+  font-size: 15px;
+  font-weight: 550;
+  text-transform: none;
+  letter-spacing: normal;
+  line-height: 1.3;
+  padding: 10px 14px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.transcript-tools .speaker-review > button,
+.transcript-tools .correction-actions button {
+  background: color-mix(in srgb, var(--primary) 12%, var(--background));
+  border-color: color-mix(in oklch, var(--primary) 40%, var(--border));
+  font-size: 14px;
+}
+.guided button svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.guided .guide-body .guide-choice {
+  display: flex;
+  text-align: left;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 14px;
+  padding: 16px;
+}
+.guided .guide-choice span {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.guide-choice b {
+  font-size: 17px;
+  font-weight: 600;
+}
+.guided .guide-choice small {
+  font-weight: 400;
+  font-size: 14px;
+}
+.guided .guide-choice svg:first-child {
+  width: 23px;
+  height: 23px;
+}
+.guide-progress {
+  font-size: 13px;
+  color: var(--muted-foreground);
+  margin-top: 6px;
+}
+.guide-progress i {
+  height: 5px;
+  width: 28px;
+  border-radius: 5px;
+  background: var(--border);
+}
+.guide-progress i[data-done="true"] {
+  background: var(--primary);
+}
+.guided .guide-nav {
+  justify-content: space-between;
+  font-size: 14px;
+}
+.guided .guide-nav button {
+  padding: 8px;
+}
+.guided .guide-people,
+.guided .voice-row {
+  flex-wrap: wrap;
+}
+.guided .voice-row .guide-choice {
+  flex: 1 1 145px;
+  width: auto;
+  padding: 12px;
+}
+.guided details {
+  padding: 0;
+  border: 0;
+}
+.guided summary {
+  width: 100%;
+  justify-content: space-between;
+}
+.guided summary:after {
+  content: "+";
+  font-size: 20px;
+}
+.guided details[open] > summary:after {
+  content: "−";
+}
+.guided details[open] > * + * {
+  margin-top: 12px;
+}
+.guided .guide-body label {
+  font-size: 15px;
+  font-weight: 550;
+  gap: 8px;
+}
+.guided .guide-body input:not([type="checkbox"]) {
+  background: var(--background);
+  padding: 12px;
+  font-size: 16px;
+  border-radius: 8px;
+  border: 1px solid var(--guide-edge);
+  height: 48px;
+  color: var(--foreground);
+}
+.guided .guide-quote,
+.guided .correction-source,
+.guided .correction-candidates {
+  display: block;
+  padding: 14px;
+  background: var(--muted);
+  border-radius: 10px;
+  max-height: 30dvh;
+  overflow: auto;
+  color: var(--foreground);
+  font-size: 16px;
+  line-height: 1.6;
+}
+.guided .guide-quote small {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 13px;
+}
+.guided .guide-quote small:not(:first-child),
+.guided .guide-quote button {
+  margin-top: 12px;
+}
+.guided .guide-quote button {
+  display: flex;
+}
+.guided .correction-source button:not([data-slot]) {
+  display: inline;
+  min-height: 32px;
+  padding: 3px;
+  background: transparent;
+  border: 0;
+  font-size: 16px;
+  text-decoration: underline dotted var(--guide-edge);
+  text-underline-offset: 4px;
+  max-width: 100%;
+  text-align: left;
+}
+.guided .correction-candidates label {
+  cursor: pointer;
+  font-weight: 400;
+}
+.guided .correction-candidates input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--primary);
+}
+.guided footer button.guide-primary,
+.guided .guide-body button[aria-pressed="true"],
+.correction-history .correction-review button:first-child:not(:only-child) {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+.guided footer button.guide-primary {
+  flex: 1;
+  min-height: 48px;
+  font-size: 16px;
+}
+.guided button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.guided button:not(:disabled):hover,
+.guided summary:hover {
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+.guided :is(button, input, summary):focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+.guided .guide-success {
+  padding: 10px;
+  background: var(--guide-fill);
+  color: var(--foreground);
+  font-weight: 600;
+}
+.guided [role="alert"] {
+  color: var(--destructive);
+}
+.correction-review h4 {
+  margin-top: 10px;
+  font-weight: 600;
+}
+.correction-history .correction-review button {
+  margin: 6px 6px 0 0;
+}
+@media (max-width: 540px) {
+  .guided .guide-body {
+    padding: 16px;
+    gap: 12px;
+  }
+  .guided [data-slot="dialog-header"] {
+    padding: 22px 56px 16px 16px;
+  }
+  .guided footer {
+    padding: 12px 14px;
+    gap: 8px;
+  }
+  .guided footer button:not([data-slot]),
+  .guided .guide-nav button {
+    font-size: 14px;
+    padding: 9px;
+    gap: 4px;
+  }
+  .guided .guide-body .guide-choice {
+    padding: 12px;
+    gap: 10px;
+  }
+  .guided .voice-row {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 12px;
+  }
+  .guided .voice-row .guide-play {
+    flex: 1 1 100px;
+  }
+  .guided .guide-nav svg {
+    width: 14px;
+  }
+}
+
+.guided .guide-body details > summary {
+  background: var(--muted);
+  font-size: 14px;
+  color: var(--foreground);
+}
+.guided .guide-body .guide-choice svg {
+  color: var(--foreground);
+}
+.guided .guide-body .guide-choice:hover {
+  background: color-mix(in srgb, var(--primary) 15%, var(--popover));
+}
+.guided footer button {
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.guided .guide-body .guide-people button[aria-pressed="true"] {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.guided .guide-quote .guide-play {
+  margin-top: 10px;
+}

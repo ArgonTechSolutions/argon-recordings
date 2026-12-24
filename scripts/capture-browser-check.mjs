@@ -732,16 +732,26 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   await page.waitForURL("**/?project="+secondProject.id+"&recording="+demo.id)
   await page.getByRole("heading",{name:demo.title,exact:true}).waitFor()
   assert.ok((await (await fetch(listUrl)).json()).some(r=>r.id===demo.id))
-  const emptyProjectPage = await context.newPage()
-  await emptyProjectPage.route("**/api/projects", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
-  )
-  await emptyProjectPage.goto(base)
-  await emptyProjectPage.getByRole("button", { name: "Upload file", exact: true }).waitFor()
-  assert.equal(await emptyProjectPage.getByRole("button", { name: "Upload file", exact: true }).isDisabled(), true)
-  assert.equal(await emptyProjectPage.getByRole("button", { name: "Record live", exact: true }).isDisabled(), true)
-  assert.equal(await emptyProjectPage.getByRole("dialog").count(), 0)
-  await emptyProjectPage.close()
+  for (const entry of ["Record live", "Upload file"]) {
+    const firstPage = await context.newPage()
+    let created = false
+    await firstPage.route("**/api/projects", async route => {
+      if (route.request().method() === "POST") created = true
+      if (created) return route.continue()
+      await route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+    })
+    await firstPage.setViewportSize({width:320,height:700})
+    await firstPage.goto(base)
+    await firstPage.getByRole("button", {name:entry,exact:true}).click()
+    await firstPage.getByLabel("Project name",{exact:true}).fill("First project for "+entry)
+    await firstPage.waitForTimeout(250)
+    await firstPage.screenshot({path:path.join(evidence,"first-"+entry+".png")})
+    await firstPage.getByRole("button",{name:"Create project",exact:true}).click()
+    if (entry === "Record live") await firstPage.getByTestId("live-capture-page").waitFor()
+    else await firstPage.getByText("Choose a file",{exact:true}).waitFor()
+    await firstPage.getByText("Save to First project for "+entry,{exact:true}).waitFor()
+    await firstPage.close()
+  }
   assert.deepEqual(errors, [])
   console.log("Passed upload dialog, standalone live capture, both caption modes, Meet participant and tab-capture entry, microphone, camera, screen, late-permission cleanup, empty-project state and responsive dialog checks.")
   }
