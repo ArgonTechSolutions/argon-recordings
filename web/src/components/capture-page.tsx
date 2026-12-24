@@ -74,7 +74,7 @@ export function CapturePage({
         <Button type="button" size="sm" variant="ghost" onClick={onLeave}>
           <ArrowLeft size={15} /> {t("Back to library")}
         </Button>
-        <span>{project}</span>
+        <span title={project}>{t("Save to {project}", { project })}</span>
       </header>
       <section className="capture-workspace" aria-label={t("Live recording")}>
         {mode !== "meet" && (
@@ -104,6 +104,7 @@ export function CapturePage({
         </h1>
         {!active ? (
           <div className="capture-sources">
+            <p>{t("Choose a source. You can check your settings before recording.")}</p>
             {sources.map(({ id, icon: Icon, title, description }) => (
               <button
                 type="button"

@@ -16,10 +16,12 @@ import {
   CircleHelp,
   Clock,
   FileVideo,
+  Folder,
   HardDrive,
   Layers3,
   LoaderCircle,
   Menu,
+  Mic,
   Moon,
   Pause,
   Play,
@@ -70,6 +72,7 @@ import { Corrections } from "@/components/corrections"
 import { ValueSelect } from "@/components/value-select"
 import "./workspace.css"
 import "./guided-editors.css"
+import "./dashboard.css"
 
 const stamp = (seconds: number) =>
   `${Math.floor(seconds / 60)
@@ -134,7 +137,7 @@ function App() {
   const [visualTool, setVisualTool] = useState<"evidence" | "marks" | null>(
     null
   )
-  const [projectOpen, setProjectOpen] = useState(false)
+  const [projectIntent, setProjectIntent] = useState<"create" | "live" | "file" | null>(null)
   const [projectName, setProjectName] = useState("")
   const [searchMode, setSearchMode] = useState("hybrid")
   const [speakerFilter, setSpeakerFilter] = useState("all")
@@ -236,7 +239,9 @@ function App() {
     onSuccess: async (p) => {
       await cache.invalidateQueries({ queryKey: ["projects"] })
       goToLibrary(p.id)
-      setProjectOpen(false)
+      setProjectIntent(null)
+      if (projectIntent === "live") openRecorder(p.id)
+      if (projectIntent === "file") setUploadOpen(true)
       setProjectName("")
       setPage("library")
     },
@@ -388,6 +393,13 @@ function App() {
       )
     window.scrollTo(0, 0)
   }
+  const openRecorder = (id: string) =>
+    location.assign("?" + new URLSearchParams({ project: id, capture: "live" }))
+  const start = (intent: "live" | "file") => {
+    if (!activeProject) setProjectIntent(intent)
+    else if (intent === "live") openRecorder(activeProject.id)
+    else setUploadOpen(true)
+  }
   const actions = (row: Recording, detail = false) => {
     if (preview) return null
     const owner = activeProject?.role === "owner"
@@ -485,23 +497,25 @@ function App() {
           </button>
         )}
         <div className="section-label">
-          {t("Projects")}{" "}
-          <button
-            aria-label={t("New project")}
-            onClick={() => setProjectOpen(true)}
-            disabled={preview}
-          >
-            <Plus size={15} />
-          </button>
+          {t("Projects")}
         </div>
+        <button
+          className="new-project"
+          aria-label={t("New project")}
+          onClick={() => setProjectIntent("create")}
+          disabled={preview}
+        >
+          <Plus size={17} /> {t("New project")}
+        </button>
         <nav aria-label={t("Projects")} className="project-nav">
           {projects.data?.map((p) => (
             <button
               key={p.id}
+              aria-current={activeProject?.id === p.id ? "page" : undefined}
               className={`nav-item ${activeProject?.id === p.id ? "selected-project" : ""}`}
               onClick={() => goToLibrary(p.id)}
             >
-              <span className="project-dot" />
+              <Folder size={17} />
               <span>{p.name}</span>
               <small>{p.recording_count ?? 0}</small>
             </button>
@@ -538,7 +552,7 @@ function App() {
           onClick={() => setMobileMenu(false)}
         />
       )}
-      <main className="main-shell">
+      <main className={page === "library" ? "main-shell is-library" : "main-shell"}>
         <header className="topbar">
           <div className="breadcrumbs">
             <button
@@ -556,34 +570,18 @@ function App() {
               {page === "library" ? t("Recording library") : activeProject?.name}
             </strong>
           </div>
-          <div className="top-actions">
-            <Button
-              size="sm"
-              variant="outline"
-              className="live-capture-action"
-              onClick={() =>
-                location.assign(
-                  "?" +
-                    new URLSearchParams({
-                      project: activeProject!.id,
-                      capture: "live",
-                    })
-                )
-              }
-              disabled={!activeProject || preview || !canEdit}
-              aria-label={t("Record live")}
-            >
-              <AudioLines size={14} /> <span>{t("Record live")}</span>
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => setUploadOpen(true)}
-              disabled={!activeProject || preview || !canEdit}
-              aria-label={t("Upload file")}
-            >
-              <Upload size={14} /> <span>{t("Upload file")}</span>
-            </Button>
-          </div>
+          {page !== "library" && (
+            <div className="top-actions">
+              <Button variant="outline" onClick={() => start("live")}
+                disabled={!activeProject || preview || !canEdit} aria-label={t("Record live")}>
+                <Mic /> <span>{t("Record live")}</span>
+              </Button>
+              <Button onClick={() => start("file")}
+                disabled={!activeProject || preview || !canEdit} aria-label={t("Upload file")}>
+                <Upload /> <span>{t("Upload file")}</span>
+              </Button>
+            </div>
+          )}
         </header>
         {preview && (
           <div className="preview-banner">
@@ -597,12 +595,34 @@ function App() {
         )}
         <div className="content-shell">
           {page === "library" ? (
-            <section className="page-heading">
-              <h1>{activeProject?.name ?? t("Recordings")}</h1>
-              {account?.enabled &&
-                activeProject?.role === "owner" &&
-                !preview && <ProjectMembers projectId={activeProject.id} />}
-            </section>
+            <>
+              <section className="page-heading">
+                <h1>{activeProject?.name ?? t("Recordings")}</h1>
+                {account?.enabled && activeProject?.role === "owner" &&
+                  !preview && <ProjectMembers projectId={activeProject.id} />}
+              </section>
+              {projects.isSuccess && (activeProject || !projectId) && (
+                <div className="library-start">
+                  <button disabled={preview || !canEdit} onClick={() => start("live")}
+                    aria-label={t("Record live")}>
+                    <Mic />
+                    <span><strong>{t("Record live")}</strong>
+                      <small>{t("Microphone, camera or screen")}</small>
+                    </span>
+                    <ChevronRight />
+                  </button>
+                  <button disabled={preview || !canEdit} onClick={() => start("file")}
+                    aria-label={t("Upload file")}>
+                    <Upload />
+                    <span><strong>{t("Upload file")}</strong>
+                      <small>{t("Audio or video from your device")}</small>
+                    </span>
+                    <ChevronRight />
+                  </button>
+                </div>
+              )}
+              {!canEdit && <p className="view-note">{t("You have read-only access to this project.")}</p>}
+            </>
           ) : (
             <>
               <div className="recording-nav">
@@ -661,11 +681,9 @@ function App() {
             </div>
           ) : !activeProject ? (
             <div className="first-project">
-              <div className="empty-icon">
-                <Layers3 size={32} />
-              </div>
               <h2>{projectId ? t("Project unavailable") : t("No projects yet")}</h2>
-              <Button onClick={() => setProjectOpen(true)}>
+              <p>{t("A project keeps related recordings and transcripts together.")}</p>
+              <Button variant="outline" onClick={() => setProjectIntent("create")}>
                 <Plus size={15} /> {t("Create your first project")}
               </Button>
               <a href="?preview=1">
@@ -701,7 +719,8 @@ function App() {
                     <Search size={16} />
                     <input
                       aria-label={t("Search project transcripts")}
-                      placeholder={t("Search titles or speech")}
+                      placeholder={t("Search here")}
+                      title={t("Search titles or speech")}
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                     />
@@ -1546,18 +1565,29 @@ function App() {
           </form>
         </DialogContent>
       </Dialog>
-      <Dialog open={projectOpen} onOpenChange={setProjectOpen}>
-        <DialogContent aria-describedby={undefined}>
+      <Dialog open={!!projectIntent} onOpenChange={(open) => {
+        if (!open && !createProject.isPending) {
+          setProjectIntent(null)
+          createProject.reset()
+        }
+      }}>
+        <DialogContent className="guided project-setup" aria-describedby="project-hint">
           <DialogHeader>
             <DialogTitle>{t("Create project")}</DialogTitle>
           </DialogHeader>
           <form
-            className="dialog-form"
+            id="project-setup"
+            className="guide-body"
             onSubmit={(e) => {
               e.preventDefault()
               createProject.mutate()
             }}
           >
+            <p id="project-hint">
+              {projectIntent === "live" ? t("First, name the project. Then choose what to record.")
+                : projectIntent === "file" ? t("First, name the project. Then choose your file.")
+                : t("A project keeps related recordings and transcripts together.")}
+            </p>
             <label htmlFor="project-name">{t("Project name")}</label>
             <Input
               id="project-name"
@@ -1573,20 +1603,18 @@ function App() {
                 {createProject.error.message}
               </p>
             )}
-            <Button
-              type="submit"
-              disabled={
-                createProject.isPending || !projectName.trim() || preview
-              }
-            >
-              {createProject.isPending ? (
-                <LoaderCircle className="spin" />
-              ) : (
-                <Plus size={15} />
-              )}{" "}
+          </form>
+          <footer>
+            <Button variant="outline" disabled={createProject.isPending} onClick={() => {
+              setProjectIntent(null)
+              createProject.reset()
+            }}>{t("Cancel")}</Button>
+            <Button type="submit" className="guide-primary" form="project-setup"
+              disabled={createProject.isPending || !projectName.trim() || preview}>
+              {createProject.isPending ? <LoaderCircle className="spin" /> : <Plus />}
               {t("Create project")}
             </Button>
-          </form>
+          </footer>
         </DialogContent>
       </Dialog>
       {activeProject && (
