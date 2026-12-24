@@ -97,7 +97,7 @@ try {
   await page.getByLabel('Invitation email').waitFor()
 
   // A public edge returns 404 for the admin page. Keep the user on the app
-  // and explain that the private Argon Network route is required.
+  // and explain that a private route is required.
   await page.goto(base+'/')
   await page.getByRole('link',{name:'Administration',exact:true}).waitFor()
   await page.route(base+'/admin/',route=>route.fulfill({status:404,body:'Not found'}))
@@ -105,8 +105,11 @@ try {
   await page.getByRole('alert').filter({hasText:'Administration is unavailable here.'}).waitFor()
   assert.equal(page.url(),base+'/')
   await page.unroute(base+'/admin/')
-  // When the private route serves the admin application, the same link opens it.
-  await page.getByRole('link',{name:'Administration',exact:true}).click()
+  const help = page.getByRole('dialog',{name:'Private administration access'})
+  assert.equal(await help.getByLabel('Administration address').inputValue(),base+'/admin/')
+  await help.getByText(/private network or VPN/).waitFor()
+  await page.screenshot({path:path.join(evidence,'admin-help.png')})
+  await help.getByRole('button',{name:'Try again'}).click()
   await page.waitForURL(base+'/admin/')
   await page.getByRole('heading',{name:'Users',exact:true}).waitFor()
 

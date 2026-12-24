@@ -55,3 +55,16 @@ button.promise-button[data-phase]:not([data-phase="idle"]) {
     }
   }
 }
+
+button.promise-button[data-slot="button"][data-phase="success"],
+button.promise-button[data-slot="button"][data-phase="error"] {
+  background: var(--result-color);
+  border-color: var(--result-color);
+  color: white;
+}
+button.promise-button[data-phase="success"] {
+  --result-color: #13733e;
+}
+button.promise-button[data-slot="button"][data-phase="error"] {
+  --result-color: #b42332;
+}

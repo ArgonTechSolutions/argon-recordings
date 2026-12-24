@@ -121,9 +121,12 @@ export function RemoveRecordingSource({
       request<{ bytes_freed: number }>(`/api/recordings/${recording.id}/source`, {
         method: "DELETE",
       }),
-    onSuccess: async (result) => {
-      await cache.invalidateQueries({ queryKey: ["recordings", recording.project_id] })
-      await cache.invalidateQueries({ queryKey: ["account-storage"] })
+    onSuccess: (result) => {
+      const key = ["recordings", recording.project_id]
+      cache.setQueryData<Recording[]>(key, rows => rows?.map(row =>
+        row.id === recording.id ? { ...row, source_available: false } : row))
+      void cache.invalidateQueries({ queryKey: key })
+      void cache.invalidateQueries({ queryKey: ["account-storage"] })
       onRemoved(result.bytes_freed)
     },
   })

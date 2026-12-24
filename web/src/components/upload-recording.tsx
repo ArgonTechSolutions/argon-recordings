@@ -392,11 +392,13 @@ export function UploadDialog({
         abort.current.signal
       )
     },
-    onSuccess: async (r) => {
-      await Promise.all([
-        cache.invalidateQueries({ queryKey: ["recordings"] }),
-        cache.invalidateQueries({ queryKey: ["projects"] }),
+    onSuccess: (r) => {
+      const key = ["recordings", r.project_id]
+      cache.setQueryData<Recording[]>(key, (rows = []) => [
+        r, ...rows.filter(row => row.id !== r.id),
       ])
+      void cache.invalidateQueries({ queryKey: key })
+      void cache.invalidateQueries({ queryKey: ["projects"] })
       clearUploadDraft()
       setSelectedFile(null)
       setTitle("")
