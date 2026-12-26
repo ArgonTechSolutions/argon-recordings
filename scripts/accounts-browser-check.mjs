@@ -184,6 +184,7 @@ try {
   await guestPage.locator('.recording-card').filter({hasText:'Viewer speaker fixture'}).waitFor()
   assert.equal(await guestPage.getByRole('button',{name:/Recording actions for/}).count(),0)
   await guestPage.locator('.recording-card').filter({hasText:'Viewer speaker fixture'}).click()
+  await guestPage.getByRole('button',{name:'Transcript tools'}).click()
   const viewerSpeakers=guestPage.getByRole('region',{name:'Speakers',exact:true})
   await viewerSpeakers.waitFor()
   assert.equal(await viewerSpeakers.locator('summary').count(),0)

@@ -3,6 +3,9 @@ import { useTranslation, type Message } from "@/lib/i18n"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
+  ArrowLeft,
+  ChevronRight,
+  SlidersHorizontal,
   Check,
   FileText,
   LoaderCircle,
@@ -23,10 +26,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { request, type Recording, type Transcript } from "@/lib/api"
+import { request, type Recording } from "@/lib/api"
 import type { components } from "@/lib/schema"
 
 type Reports = components["schemas"]["ReportsList"]
+const emptyReports: Reports["reports"] = []
 type Detail = components["schemas"]["ReportDetail"]
 type Generation = components["schemas"]["GenerationState"]
 type Job = components["schemas"]["GenerationJob"]
@@ -312,112 +316,32 @@ const stamp = (t: number) =>
     .toString()
     .padStart(2, "0")}`
 
-export function ReportSource({
-  recording,
-  transcript,
-  time,
-  seek,
-  playing,
-  toggle,
-}: {
-  recording: Recording
-  transcript?: Transcript
-  time: number
-  seek: (time: number) => void
-  playing: boolean
-  toggle: () => void
-}) {
-  const t = useTranslation()
-  const [expanded, setExpanded] = useState(false)
-  const transcriptPanel = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const panel = transcriptPanel.current
-    const active = panel?.querySelector<HTMLElement>(".active")
-    if (!panel || !active) return
-    const p = panel.getBoundingClientRect(),
-      a = active.getBoundingClientRect()
-    if (a.top < p.top || a.bottom > p.bottom) panel.scrollTop += a.top - p.top
-  }, [time, expanded])
-  const frames = recording.artifacts?.filter((a) => a.kind === "frame") ?? []
-  const frame = frames.filter((f) => (f.time ?? 0) <= time).at(-1) ?? frames[0]
-  return (
-    <details
-      className="report-source"
-      open={expanded}
-      onToggle={(e) => setExpanded(e.currentTarget.open)}
-    >
-      <summary>
-        {expanded ? t("Hide recording & transcript") : t("Open recording & transcript")}{" "}
-        <span>{stamp(time)}</span>
-      </summary>
-      <div className="report-source-body">
-        {frame && (
-          <img
-            src={frame.url}
-            alt={t("Recording frame near {stamp}", { stamp: stamp(frame.time ?? 0) })}
-          />
-        )}
-        <div className="report-source-controls">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!recording.artifacts?.some((a) => a.kind === "audio")}
-            onClick={toggle}
-          >
-            {playing ? t("Pause") : t("Play")}
-          </Button>
-          <input
-            aria-label={t("Source position")}
-            type="range"
-            min={0}
-            max={recording.duration ?? 1}
-            step={0.1}
-            value={time}
-            onChange={(e) => seek(Number(e.target.value))}
-          />
-          <span>{stamp(time)}</span>
-        </div>
-        <div
-          className="report-source-transcript"
-          ref={transcriptPanel}
-          aria-label={t("Source transcript")}
-        >
-          {transcript?.segments.map((s) => (
-            <button
-              key={s.id}
-              className={time >= s.start && time < s.end ? "active" : ""}
-              onClick={() => seek(s.start)}
-            >
-              <time>{stamp(s.start)}</time>
-              <span>{s.text}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-    </details>
-  )
+export function reportListQuery(recordingId: string, archived: boolean) {
+  return {
+    queryKey: ["reports", recordingId, archived],
+    queryFn: () => request<Reports>(`/api/recordings/${recordingId}/reports?include_archived=${archived}`),
+    staleTime: 15000,
+  }
 }
 
 export function RecordingReports({
-  recording,
-  canEdit,
-  seek,
-  source,
-  pauseSource,
+  recording, canEdit, seek, pauseSource, visible, selected, showArchived, onSelect,
 }: {
   recording: Recording
   canEdit: boolean
   seek: (time: number) => void
-  source: ReactNode
   pauseSource: () => void
+  visible: boolean
+  selected: string | null
+  showArchived: boolean
+  onSelect: (id: string | null, archived?: boolean, replace?: boolean) => void
 }) {
   const t = useTranslation()
-  const workspace = useRef<HTMLDivElement>(null)
-  const openedRecording = useRef<string | null>(null)
+  const pendingReport = useRef<string | null>(null)
+  const customize = useRef<HTMLDetailsElement>(null)
   const cache = useQueryClient()
   const base = `/api/recordings/${recording.id}/reports`
   const generationBase = `/api/recordings/${recording.id}/report-generation`
-  const selectedStorageKey = `report-selection:${recording.id}`
   const hasAudio = recording.has_audio !== false
   const [screenshot, setScreenshot] = useState<Citation | null>(null)
   const [renameOpen, setRenameOpen] = useState(false)
@@ -426,16 +350,10 @@ export function RecordingReports({
     id: string
     revision: number
   } | null>(null)
-  const [selected, setSelected] = useState<string | null>(() => {
-    try {
-      return window.sessionStorage.getItem(selectedStorageKey)
-    } catch {
-      return null
-    }
-  })
   const [createOpen, setCreateOpen] = useState(false)
+  const [customizing, setCustomizing] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
-  const [kind, setKind] = useState("report")
+  const [kind, setKind] = useState("summary")
   const [previousReportId, setPreviousReportId] = useState<string | null>(null)
   const [updateExisting, setUpdateExisting] = useState(false)
   const [updateRevision, setUpdateRevision] = useState(0)
@@ -478,7 +396,6 @@ export function RecordingReports({
   const [commentAnchor, setCommentAnchor] = useState<string | null>(null)
   const [quotes, setQuotes] = useState<Record<string, string>>({})
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({})
-  const [showArchived, setShowArchived] = useState(false)
   const [manageOpen, setManageOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<{
     id: string
@@ -488,12 +405,10 @@ export function RecordingReports({
   const [lifecycleNotice, setLifecycleNotice] = useState("")
   const [error, setError] = useState("")
   const reportVideos = useRef<HTMLDivElement>(null)
-  const reports = useQuery({
-    queryKey: ["reports", recording.id, showArchived],
-    queryFn: () => request<Reports>(`${base}?include_archived=${showArchived}`),
-  })
+  const reports = useQuery(reportListQuery(recording.id, showArchived))
   const generation = useQuery({
     queryKey: ["report-generation", recording.id],
+    enabled: visible,
     queryFn: () => request<Generation>(generationBase),
     refetchInterval: (query) =>
       query.state.data?.jobs.some((j) =>
@@ -506,11 +421,16 @@ export function RecordingReports({
     ? (generation.data?.jobs.find((job) => job.id === submitted.id) ??
       submitted)
     : generation.data?.jobs[0]
-  const visibleReports = reports.data?.reports ?? []
+  const visibleReports = reports.data?.reports ?? emptyReports
   const completedId = latest?.state === "completed" ? latest.report_id : null
-  const selectedId = [selected, completedId, visibleReports[0]?.id].find((id) =>
-    visibleReports.some((report) => report.id === id)
-  )
+  const selectedId = visibleReports.find(report => report.id === selected)?.id
+  // Only follow a job submitted here. Never replace a document the reader chose.
+  useEffect(() => {
+    if (!completedId || !visible || pendingReport.current !== latest?.id ||
+        !visibleReports.some(report => report.id === completedId)) return
+    pendingReport.current = null
+    if (!selected) onSelect(completedId, showArchived, true)
+  }, [completedId, latest?.id, onSelect, selected, showArchived, visible, visibleReports])
   const active =
     latest && ["queued", "running"].includes(latest.state)
       ? latest
@@ -534,14 +454,6 @@ export function RecordingReports({
         block: "nearest",
       })
   }, [submitted])
-  useEffect(() => {
-    try {
-      if (selectedId) window.sessionStorage.setItem(selectedStorageKey, selectedId)
-      else window.sessionStorage.removeItem(selectedStorageKey)
-    } catch {
-      // Keep report selection usable when browser storage is unavailable.
-    }
-  }, [selectedId, selectedStorageKey])
   const rangeError =
     !Number.isFinite(start) ||
     !Number.isFinite(end) ||
@@ -556,7 +468,7 @@ export function RecordingReports({
     base_revision: updateRevision,
     ...(proposeChanges ? { propose_changes: true } : {}),
   }
-  const firstReport = canEdit && hasAudio && generation.data?.enabled &&
+  const firstReport = !selected && canEdit && hasAudio && generation.data?.enabled &&
     reports.isSuccess && !visibleReports.length && !reports.data.archived_count &&
     !showArchived && !active && latest?.state !== "failed" && !previousReportId &&
     !createOpen
@@ -595,7 +507,7 @@ export function RecordingReports({
         ),
       }),
     enabled:
-      (firstReport || createOpen || (updateExisting && reportPanelMode === "agent")) &&
+      visible && (firstReport || createOpen || (updateExisting && reportPanelMode === "agent")) &&
       !rangeError &&
       !estimatingGuidance,
     staleTime: 0,
@@ -668,7 +580,8 @@ export function RecordingReports({
       ),
     enabled: !!selectedId && !!currentProposal,
   })
-  const selectReport = (id: string | null) => {
+  const selectReport = (id: string | null, archived = showArchived, replace = false) => {
+    pendingReport.current = null
     setEditReport(null)
     setEditRevision(null)
     setRevisionRequest("")
@@ -681,7 +594,7 @@ export function RecordingReports({
     setPreviousReportId(null)
     setUpdateExisting(false)
     setProposeChanges(false)
-    setSelected(id)
+    onSelect(id, archived, replace)
   }
   const refresh = () => {
     for (const key of ["reports", "report", "report-generation", "report-estimate"])
@@ -706,7 +619,6 @@ export function RecordingReports({
     retry: false,
     onSuccess: (result) => {
       cache.setQueryData(["report", recording.id, result.id], result)
-      setSelected(result.id)
       setEditReport(null)
       setEditRevision(null)
       setReportPanelMode(null)
@@ -781,7 +693,8 @@ export function RecordingReports({
     setSubmitted(job)
     rememberJob(job)
     setCreateOpen(false)
-    setSelected(updateExisting ? previousReportId : null)
+    if (!updateExisting && selected) selectReport(null)
+    pendingReport.current = job.id
     if (updateExisting) setRevisionRequest("")
     setUpdateExisting(false)
     setProposeChanges(false)
@@ -903,7 +816,7 @@ export function RecordingReports({
           : t("Report restored.")
       )
       await cache.invalidateQueries({ queryKey: ["reports", recording.id] })
-      selectReport(variables.archived ? null : variables.id)
+      selectReport(variables.archived ? null : variables.id, showArchived, true)
       refresh()
     },
   })
@@ -924,7 +837,7 @@ export function RecordingReports({
           queryKey: ["report", recording.id, deleteTarget.id],
         })
       setDeleteTarget(null)
-      selectReport(null)
+      selectReport(null, showArchived, true)
       setSubmitted(null)
       setLifecycleNotice(t("Report permanently deleted."))
       await cache.invalidateQueries({ queryKey: ["reports", recording.id] })
@@ -950,7 +863,7 @@ export function RecordingReports({
       })
     },
     onSuccess: (result) => {
-      setSelected(result.id)
+      onSelect(result.id)
       setImportOpen(false)
       setDraft(null)
       refresh()
@@ -958,14 +871,6 @@ export function RecordingReports({
   })
   const savedCurrent = detail.data
   const saved = historicalVersion === null ? savedCurrent : historicalDetail.data
-  useEffect(() => {
-    if (openedRecording.current === recording.id || !reports.isSuccess || (selectedId && !saved)) return
-    openedRecording.current = recording.id
-    if (window.matchMedia("(max-width: 760px)").matches) {
-      const target = workspace.current?.querySelector(".report-body > header") ?? workspace.current
-      target?.scrollIntoView({ block: "start", behavior: "instant" })
-    }
-  }, [recording.id, reports.isSuccess, selectedId, saved])
   const viewingHistory = historicalVersion !== null
   const currentContentVersion = versions.data?.versions.reduce(
     (latestVersion, item) => Math.max(latestVersion, item.version),
@@ -986,7 +891,7 @@ export function RecordingReports({
     return (
       <Button key={citation.id} size="sm" variant="ghost" onClick={() =>
         image ? setScreenshot(citation) : seek(citation.interval.start)}>
-        {image ? t("View screenshot") : t("Jump to recording")} · {stamp(citation.interval.start)}
+        {image ? t("View screenshot") : t("View in transcript")} · {stamp(citation.interval.start)}
       </Button>
     )
   }
@@ -1255,122 +1160,140 @@ export function RecordingReports({
         setFormError("")
         if (kind === "custom" && !instruction.trim()) {
           setFormError(t("Describe what this report should do."))
+          if (customize.current) customize.current.open = true
           instructionInput.current?.focus()
           return
         }
         if (rangeError) {
           setFormError(rangeError)
+          if (customize.current) customize.current.open = true
           if (rangeDetails.current) rangeDetails.current.open = true
           return
         }
         generate.mutate()
       }}
     >
-      <fieldset disabled={generate.isPending} className="report-format">
-        <legend className="sr-only">{t("Report type")}</legend>
-        <div>
-          {reportFormats.map((format) => (
-            <label key={format.value}>
-              <input type="radio" name="report-format" value={format.value}
-                checked={kind === format.value}
-                onChange={() => { setKind(format.value); setFormError("") }}
+      <details
+        className="report-customize"
+        ref={customize}
+        open={customizing}
+        onToggle={event => setCustomizing(event.currentTarget.open)}
+      >
+        <summary><SlidersHorizontal size={16} /> {t("Customize")} <ChevronRight size={16} /></summary>
+        <div className="report-options">
+          <fieldset disabled={generate.isPending} className="report-format">
+            <legend className="sr-only">{t("Report type")}</legend>
+            <div>
+              {reportFormats.map((format) => (
+                <label key={format.value}>
+                  <input type="radio" name="report-format" value={format.value}
+                    checked={kind === format.value}
+                    onChange={() => { setKind(format.value); setFormError("") }}
+                  />
+                  {t(format.label)}
+                </label>
+              ))}
+            </div>
+            <p className="muted" aria-live="polite">
+              {t((reportFormats.find((format) => format.value === kind) ?? reportFormats[0]).description)}
+            </p>
+          </fieldset>
+          {kind === "custom" && (
+            <label>
+              {t("What should this report do?")}
+              <textarea
+                ref={instructionInput}
+                aria-label={t("What should this report do?")}
+                required
+                maxLength={2000}
+                rows={4}
+                value={instruction}
+                disabled={generate.isPending}
+                onChange={(e) => setInstruction(e.target.value)}
+                placeholder={t("For example: write a step-by-step implementation guide with decisions, trade-offs, and unresolved questions.")}
               />
-              {t(format.label)}
             </label>
-          ))}
-        </div>
-        <p className="muted" aria-live="polite">
-          {t((reportFormats.find((format) => format.value === kind) ?? reportFormats[0]).description)}
-        </p>
-      </fieldset>
-      {kind === "custom" && (
-        <label>
-          {t("What should this report do?")}
-          <textarea
-            ref={instructionInput}
-            aria-label={t("What should this report do?")}
-            required
-            maxLength={2000}
-            rows={4}
-            value={instruction}
-            disabled={generate.isPending}
-            onChange={(e) => setInstruction(e.target.value)}
-            placeholder={t("For example: write a step-by-step implementation guide with decisions, trade-offs, and unresolved questions.")}
-          />
-        </label>
-      )}
-      <label>
-        <span>{t("Questions, figures or comments")}{" "}<span className="muted">{t("(optional)")}</span></span>
-        <textarea
-          aria-label={t("Questions, figures or comments")}
-          maxLength={2000}
-          rows={2}
-          value={focus}
-          disabled={generate.isPending}
-          onChange={(e) => setFocus(e.target.value)}
-          placeholder={t("Which budget was approved? What changed?")}
-        />
-      </label>
-      <details ref={rangeDetails} className="report-create-settings">
-        <summary>
-          <span>{t("Report settings")}</span>
-          <span className="muted">
-            {language === "auto" ? t("Transcript language") : language === "es" ? t("Spanish") : t("English")} · {start === 0 && end === recording.duration
-              ? t("Full recording")
-              : `${stamp(start)}–${stamp(end)}`}{includeVisuals ? t(" · Visuals") : ""}
-          </span>
-        </summary>
-        <label>
-          {t("Language")}
-          <ValueSelect
-            label={t("Report language")}
-            value={language}
-            disabled={generate.isPending}
-            onChange={setLanguage}
-            items={[
-              { value: "auto", label: t("Transcript language") },
-              { value: "en", label: t("English") },
-              { value: "es", label: t("Spanish") },
-            ]}
-          />
-        </label>
-        {recording.has_video !== false && (
-          <label className="report-check">
-            <input
-              type="checkbox"
-              checked={visuals}
+          )}
+          <label>
+            <span>{t("Questions, figures or comments")}{" "}<span className="muted">{t("(optional)")}</span></span>
+            <textarea
+              aria-label={t("Questions, figures or comments")}
+              maxLength={2000}
+              rows={2}
+              value={focus}
               disabled={generate.isPending}
-              onChange={(e) => setVisuals(e.target.checked)}
-            />{" "}
-            {t("Let the agent inspect and embed relevant screenshots and clips")}
+              onChange={(e) => setFocus(e.target.value)}
+              placeholder={t("Which budget was approved? What changed?")}
+            />
           </label>
-        )}
+          <details ref={rangeDetails} className="report-create-settings">
+            <summary>
+              <span>{t("Report settings")}</span>
+              <span className="muted">
+                {language === "auto" ? t("Transcript language") : language === "es" ? t("Spanish") : t("English")} · {start === 0 && end === recording.duration
+                  ? t("Full recording")
+                  : `${stamp(start)}–${stamp(end)}`}{includeVisuals ? t(" · Visuals") : ""}
+              </span>
+            </summary>
+            <label>
+              {t("Language")}
+              <ValueSelect
+                label={t("Report language")}
+                value={language}
+                disabled={generate.isPending}
+                onChange={setLanguage}
+                items={[
+                  { value: "auto", label: t("Transcript language") },
+                  { value: "en", label: t("English") },
+                  { value: "es", label: t("Spanish") },
+                ]}
+              />
+            </label>
+            {recording.has_video !== false && (
+              <label className="report-check">
+                <input
+                  type="checkbox"
+                  checked={visuals}
+                  disabled={generate.isPending}
+                  onChange={(e) => setVisuals(e.target.checked)}
+                />{" "}
+                {t("Let the agent inspect and embed relevant screenshots and clips")}
+              </label>
+            )}
 
-        <div className="report-range">
-          <label>
-            {t("From (seconds)")}
-            <Input
-              type="number"
-              min={0}
-              max={recording.duration ?? 0}
-              step="any"
-              disabled={generate.isPending}
-              value={start}
-              onChange={(e) => setStart(Number(e.target.value))}
-            />
-          </label>
-          <label>
-            {t("To (seconds)")}
-            <Input
-              type="number"
-              min={start}
-              max={recording.duration ?? 0}
-              step="any"
-              disabled={generate.isPending}
-              value={end}
-              onChange={(e) => setEnd(Number(e.target.value))}
-            />
-          </label>
+            <div className="report-range">
+              <label>
+                {t("From (seconds)")}
+                <Input
+                  type="number"
+                  min={0}
+                  max={recording.duration ?? 0}
+                  step="any"
+                  disabled={generate.isPending}
+                  value={start}
+                  onChange={(e) => setStart(Number(e.target.value))}
+                />
+              </label>
+              <label>
+                {t("To (seconds)")}
+                <Input
+                  type="number"
+                  min={start}
+                  max={recording.duration ?? 0}
+                  step="any"
+                  disabled={generate.isPending}
+                  value={end}
+                  onChange={(e) => setEnd(Number(e.target.value))}
+                />
+              </label>
+            </div>
+          </details>
+          {firstReport && (
+            <Button variant="ghost" size="sm" type="button"
+              onClick={() => { save.reset(); setImportOpen(true) }}>
+              {t("Import draft")}
+            </Button>
+          )}
         </div>
       </details>
       <div className="report-price" role="status" aria-live="polite">
@@ -1378,12 +1301,16 @@ export function RecordingReports({
           t("Estimating cost…")
         ) : estimate.data ? (
           <>
-            <ReportEstimate estimate={estimate.data} />
-            {estimate.data.cached_batches > 0 && (
-              <p className="muted">
-                {t("Reusing saved transcript readings to reduce cost.")}
-              </p>
-            )}
+            <details className="cost-details">
+              <summary>{t("Estimated cost: $")}{estimate.data.estimated_cost_usd.toFixed(3)}</summary>
+              <p>{t("· Estimated range $")}{estimate.data.low_usd.toFixed(3)}–${estimate.data.high_usd.toFixed(3)}</p>
+              <p>{t("Checking sources and correcting drafts can add cost. This range is not a cap.")}</p>
+              {estimate.data.cached_batches > 0 && (
+                <p className="muted">
+                  {t("Reusing saved transcript readings to reduce cost.")}
+                </p>
+              )}
+            </details>
             {estimate.data.allowance_warning && (
               <p>
                 {t("This may exceed the server’s monthly cost guideline. Generation can still continue.")}
@@ -1419,13 +1346,13 @@ export function RecordingReports({
         {generate.isPending
           ? <LoaderCircle className="spin" size={15} aria-hidden="true" />
           : <Sparkles size={15} aria-hidden="true" />}
-        {generate.isPending ? t("Sending…") : t("Generate draft")}
+        {generate.isPending ? t("Sending…") : kind === "summary" ? t("Create summary") : t("Generate draft")}
       </Button>
     </form>
   )
   return (
     <div
-      ref={workspace}
+      aria-labelledby="reports-tab"
       className="reports-workspace"
       id="recording-reports-view"
       role="tabpanel"
@@ -1434,23 +1361,12 @@ export function RecordingReports({
         className="report-document recording-reports"
         aria-label={t("Recording reports")}
       >
-        {!firstReport && <div className="report-toolbar">
-          <div className="report-picker">
-            <FileText size={17} />
-            {reports.data?.reports.length ? (
-              <ValueSelect
-                label={t("Select report")}
-                value={selectedId ?? ""}
-                onChange={(id) => selectReport(id)}
-                items={reports.data.reports.map((r) => ({
-                  value: r.id,
-                  label: `${r.title}${r.archived ? t(" · Archived") : ""} · ${new Date(r.created * 1000).toLocaleString(t.locale)}${r.stale ? t(" · Stale") : ""}`,
-                }))}
-              />
-            ) : (
-              <strong>{t("Reports")}</strong>
-            )}
-          </div>
+        {!firstReport && !reports.isLoading && <div className="report-toolbar">
+          {selected ? (
+            <button className="report-back" onClick={() => selectReport(null)}>
+              <ArrowLeft size={16} /> {t("All reports")}
+            </button>
+          ) : <h2>{t("Recording reports")}</h2>}
           {canEdit && hasAudio && generation.data?.enabled && (
             <Button
               size="sm"
@@ -1466,7 +1382,8 @@ export function RecordingReports({
                 setPreviousReportId(null)
                 setUpdateExisting(false)
                 setProposeChanges(false)
-                setKind("report")
+                setCustomizing(false)
+                setKind("summary")
                 setLanguage("auto")
                 setVisuals(false)
                 setStart(0)
@@ -1477,18 +1394,17 @@ export function RecordingReports({
                 setCreateOpen(true)
               }}
             >
-              <Plus size={15} /> {t("New")}
+              <Plus size={15} /> {t("New report")}
             </Button>
           )}
         </div>}
-        {((reports.data?.archived_count ?? 0) > 0 || showArchived) && (
+        {!selected && ((reports.data?.archived_count ?? 0) > 0 || showArchived) && (
           <label className="report-check report-archive-filter">
             <input
               type="checkbox"
               checked={showArchived}
               onChange={(event) => {
-                selectReport(null)
-                setShowArchived(event.target.checked)
+                selectReport(null, event.target.checked, true)
               }}
             />{" "}
             {t("Show archived (")}{reports.data?.archived_count ?? 0})
@@ -1533,7 +1449,7 @@ export function RecordingReports({
             {latest.warning}
           </p>
         )}
-        {!active && latest?.state === "completed" && (
+        {!active && latest?.state === "completed" && (currentProposal || (submitted?.id === latest.id && selectedId === latest.report_id)) && (
           <div
             className="report-progress"
             role="status"
@@ -1565,12 +1481,12 @@ export function RecordingReports({
               )}
           </div>
         )}
-        {!active && latest?.state === "cancelled" && (
+        {!active && !selected && latest?.state === "cancelled" && (
           <div className="report-notice" role="status" ref={statusPanel}>
             {t("Generation cancelled. No new draft was saved.")}
           </div>
         )}
-        {latest?.state === "failed" && (
+        {latest?.state === "failed" && (!selected || latest.id === submitted?.id) && (
           <div className="report-notice" role="alert" ref={statusPanel}>
             <strong>{t("Report could not be created.")}</strong>
             <p>
@@ -1615,6 +1531,7 @@ export function RecordingReports({
                       setPreviousReportId(null)
                       setUpdateExisting(false)
                       setProposeChanges(false)
+                      setCustomizing(true)
                       setCreateOpen(true)
                     }}
                   >
@@ -1650,8 +1567,11 @@ export function RecordingReports({
           ))}
         {reports.isLoading || (selectedId && detail.isLoading) ? (
           <LoadingState label={t("Opening report…")} />
+        ) : selected && !selectedId ? (
+          <p className="report-notice" role="alert">{t("This report is no longer available.")}</p>
         ) : firstReport ? (
           <div className="report-create report-first">
+            <div className="report-welcome"><FileText size={26} /></div>
             <h2>{t("Create a report")}</h2>
             {creationForm}
           </div>
@@ -2044,6 +1964,25 @@ export function RecordingReports({
               )}
             </details>
           </article>
+        ) : visibleReports.length ? (
+          <ul className="report-list">
+            {visibleReports.map(report => (
+              <li key={report.id}>
+                <button onClick={() => selectReport(report.id)}>
+                  <FileText size={20} />
+                  <span>
+                    <strong>{report.title}</strong>
+                    <small>
+                      {new Date(report.created * 1000).toLocaleDateString(t.locale, { dateStyle: "medium" })}
+                      {" · "}{report.archived ? t("Archived") : report.stale ? t("Source changed")
+                        : report.status === "reviewed" ? t("Reviewed") : t("Draft")}
+                    </small>
+                  </span>
+                  <ChevronRight size={17} />
+                </button>
+              </li>
+            ))}
+          </ul>
         ) : (
           <div className="report-empty">
             <FileText size={32} />
@@ -2073,7 +2012,7 @@ export function RecordingReports({
             {!canEdit && <p>{t("Reports created by your team will appear here.")}</p>}
           </div>
         )}
-        {!saved && canEdit && (
+        {!saved && !selected && !firstReport && canEdit && (
           <details className="report-advanced">
             <summary>{t("More tools")}</summary>
             <Button
@@ -2089,14 +2028,13 @@ export function RecordingReports({
           </details>
         )}
       </section>
-      {source}
-      <Dialog open={screenshot !== null} onOpenChange={(open) => { if (!open) setScreenshot(null) }}>
+      <Dialog open={visible && screenshot !== null} onOpenChange={(open) => { if (!open) setScreenshot(null) }}>
         <DialogContent className="report-screenshot-dialog">
           <DialogHeader><DialogTitle>{t("Screenshot at")}{" "}{stamp(screenshot?.interval.start ?? 0)}</DialogTitle></DialogHeader>
           {screenshot && <img src={screenshotUrl(screenshot)} alt={t("Recording screenshot at {stamp}", { stamp: stamp(screenshot.interval.start) })} />}
         </DialogContent>
       </Dialog>
-      <Dialog open={manageOpen} onOpenChange={setManageOpen}>
+      <Dialog open={visible && manageOpen} onOpenChange={setManageOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("Manage report")}</DialogTitle>
@@ -2142,7 +2080,7 @@ export function RecordingReports({
         </DialogContent>
       </Dialog>
       <Dialog
-        open={!!deleteTarget}
+        open={visible && !!deleteTarget}
         onOpenChange={(open) => {
           if (!open && !remove.isPending) setDeleteTarget(null)
         }}
@@ -2172,7 +2110,7 @@ export function RecordingReports({
           </Button>
         </DialogContent>
       </Dialog>
-      <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
+      <Dialog open={visible && renameOpen} onOpenChange={setRenameOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("Rename report")}</DialogTitle>
@@ -2208,7 +2146,7 @@ export function RecordingReports({
         </DialogContent>
       </Dialog>
       <Dialog
-        open={createOpen}
+        open={visible && createOpen}
         onOpenChange={(open) => {
           if (!generate.isPending) setCreateOpen(open)
         }}
@@ -2222,7 +2160,7 @@ export function RecordingReports({
           {creationForm}
         </DialogContent>
       </Dialog>
-      <Dialog open={importOpen} onOpenChange={setImportOpen}>
+      <Dialog open={visible && importOpen} onOpenChange={setImportOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("Import report draft")}</DialogTitle>

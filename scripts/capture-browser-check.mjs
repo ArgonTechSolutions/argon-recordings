@@ -198,6 +198,8 @@ try {
     await dialog.getByRole("button",{name,exact:true}).click()
   }
   const openLive = async () => {
+    const library = page.getByRole("button",{name:"Back to library",exact:true})
+    if (await library.isVisible()) await library.click()
     await page.getByRole("button", { name: "Record live", exact: true }).click()
     dialog = page.getByTestId("live-capture-page")
     await dialog.waitFor()

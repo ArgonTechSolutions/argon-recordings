@@ -197,6 +197,7 @@ try {
  await page.locator('input[aria-label="Import report draft"]').setInputFiles({name:'report-draft.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(reportDraft))})
  await page.getByRole('button',{name:'Save draft',exact:true}).click()
  await reports.locator('article').getByText(/^AI draft · Not checked( · Version [0-9]+)?$/).waitFor()
+ await peerReports.locator('.report-list button').filter({hasText:title}).click()
  await peerReports.locator('article').getByText(/^AI draft · Not checked( · Version [0-9]+)?$/).waitFor()
  await reports.getByRole('button',{name:'Mark checked by me',exact:true}).click()
  await reports.locator('article').getByText(/^Checked by an editor( · Version [0-9]+)?$/).waitFor()

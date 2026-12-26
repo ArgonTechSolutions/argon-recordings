@@ -1,0 +1,278 @@
+/* Recording context stays the same across the transcript and its reports. */
+.is-reader, .report-create {
+  --tint: color-mix(in srgb, var(--primary) 9%, var(--card));
+  --accent-ink: color-mix(in srgb, var(--primary) 58%, var(--foreground));
+}
+.library-reports, .report-back, .citation-return {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  font-size: 13px;
+  min-height: 40px;
+}
+.library-reports {
+  padding: 0 11px;
+  color: var(--highlight);
+  margin-inline-end: 6px;
+  border-radius: 9px;
+}
+.library-reports:hover { background: var(--choice); }
+.is-library .recording-card:has(+ .library-reports) > svg { display: none; }
+.is-reader .topbar {
+  height: 60px;
+  gap: 10px;
+  max-width: 1280px;
+  margin: auto;
+}
+.is-reader .content-shell { max-width: 1280px; }
+.is-reader .library-back {
+  white-space: nowrap;
+  color: var(--foreground);
+  cursor: pointer;
+}
+.reader-project {
+  border-left: 1px solid var(--border);
+  padding-left: 12px;
+  font-size: 13px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.is-reader .switch-recording {
+  max-width: 100%;
+  border-radius: 9px;
+  color: var(--muted-foreground);
+}
+.is-reader .page-heading { gap: 10px; margin-bottom: 14px; }
+.is-reader .page-heading h1 { font-size: clamp(22px, 2.3vw, 31px); margin: 0; }
+.is-reader .recording-actions { border-radius: 10px; flex: none; }
+.is-reader .recording-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 0;
+  border-radius: 13px;
+  padding: 4px;
+  margin: 0 0 16px;
+  background: var(--muted);
+  width: min(100%, 460px);
+}
+.recording-tabs [role=tab] {
+  color: var(--muted-foreground);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 0;
+  border-radius: 10px;
+  font-size: 14px;
+  padding: 8px 4px;
+  min-height: 40px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.is-reader .recording-tabs [aria-selected=true] {
+  color: var(--accent-ink);
+  background: var(--background);
+  box-shadow: 0 1px 4px #0002;
+}
+.report-count {
+  border-radius: 99px;
+  font-size: 12px;
+  min-width: 20px;
+  padding: 1px 5px;
+  background: var(--tint);
+  color: var(--accent-ink);
+}
+.is-reader .audio-dock {
+  padding: 10px 14px;
+  border-radius: 12px;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.is-reader .play-button { border-radius: 50%; }
+.reader-unavailable { color: var(--muted-foreground); font-size: 13px; }
+.is-reader .transcript-panel, .is-reader .reference-panel {
+  border-radius: 14px;
+  align-self: start;
+}
+.is-reader .reference-panel { overflow: hidden; }
+.is-reader .audio-only .reference-panel { border: none; background: none; }
+.is-reader .audio-only .transcript-panel { max-width: 900px; width: 100%; margin-inline: auto; }
+.is-reader .transcript-tools[hidden] { display: none; }
+.passage-search, .citation-return {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 14px;
+  padding: 5px 10px 5px 16px;
+  min-height: 48px;
+}
+.passage-search input {
+  flex: 1;
+  min-width: 0;
+  color: var(--foreground);
+  outline: 0;
+  height: 36px;
+}
+.passage-search:focus-within { border-color: var(--primary); }
+.passage-search button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 38px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.passage-search button:is(:hover, [aria-expanded=true]), .citation-return {
+  background: var(--tint);
+  color: var(--accent-ink);
+}
+.citation-return { border-radius: 12px 12px 0 0; font-weight: 550; }
+.citation-return span { margin-left: auto; font-variant-numeric: tabular-nums; }
+.is-reader .transcript-scroll {
+  height: auto;
+  max-height: max(290px, 60dvh);
+  padding: 8px;
+}
+.is-reader .passage {
+  font-size: 15px;
+  line-height: 1.65;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 10px;
+  color: var(--foreground);
+  padding: 12px;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.is-reader .passage-time {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 24px;
+  color: var(--muted-foreground);
+}
+.is-reader .passage.is-current { background: var(--tint); }
+.is-reader .is-current .passage-time { color: var(--accent-ink); font-weight: 650; }
+.is-reader .passage-marker { display: none; }
+.is-reader .recording-reports {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  overflow: visible;
+}
+.is-reader .report-toolbar {
+  padding: 4px 0 14px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.report-toolbar h2 { font-weight: 550; font-size: 16px; }
+.report-back { color: var(--accent-ink); }
+.report-list { list-style: none; margin: 0; padding: 0; }
+.report-list button {
+  width: 100%;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  text-align: left;
+  padding: 16px 10px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--border);
+}
+.report-list button:hover { background: var(--tint); }
+.report-list button > svg { color: var(--accent-ink); flex: none; }
+.report-list button > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.report-list strong { font-size: 16px; font-weight: 550; }
+.report-list small { display: block; color: var(--muted-foreground); font-size: 13px; margin-top: 5px; }
+.is-reader .report-body { padding: 12px 0; }
+.is-reader .report-original:not(:where(.with-side-panel *)) {
+  background: transparent;
+  border: none;
+  padding: 16px 0;
+}
+.is-reader .report-original h1 { margin-bottom: 20px; }
+.is-reader .report-advanced { padding-inline: 0; }
+.is-reader .report-advanced summary { cursor: pointer; }
+.is-reader .report-document [data-slot=button], .report-create [data-slot=button] {
+  text-transform: none;
+  letter-spacing: normal;
+  border-radius: 9px;
+  white-space: normal;
+}
+.is-reader .report-citations [data-slot=button] {
+  color: var(--accent-ink);
+  padding-inline: 4px;
+  font-size: 13px;
+  text-decoration: none;
+}
+.is-reader .report-create.report-first {
+  margin: clamp(20px, 6vh, 68px) auto 0;
+  width: min(100%, 480px);
+  padding: 0;
+}
+.report-welcome {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 14px;
+  border-radius: 16px;
+  background: var(--tint);
+  color: var(--accent-ink);
+}
+.report-first h2 { text-align: center; font-size: 23px; margin-bottom: 18px; }
+.report-create .report-price { text-align: center; line-height: 1.5; }
+.report-create .cost-details summary {
+  display: list-item;
+  list-style-position: inside;
+  font-weight: 550;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+.report-create button[type=submit] {
+  min-height: 50px;
+  font-size: 15px;
+  border-radius: 12px;
+  font-weight: 550;
+}
+.report-create .report-customize > summary {
+  border-radius: 10px;
+  font-size: 14px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  color: var(--accent-ink);
+}
+.report-customize > summary::-webkit-details-marker { display: none; }
+.report-customize[open] > summary svg:last-child { transform: rotate(90deg); }
+.report-customize:not([open]) { order: 2; }
+.report-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-block: 12px; }
+.report-options .report-format label { border-radius: 10px; font-size: 13px; }
+.report-options .report-format label:has(:checked) { background: var(--tint); color: var(--accent-ink); }
+.report-create .report-options textarea { border-radius: 10px; font-size: 15px; }
+@media (max-width: 700px) {
+  .library-reports span { display: none; }
+  .library-reports { padding: 9px; margin: 0; }
+  .is-reader .topbar { height: 56px; padding-inline: 14px; }
+  .is-reader .switch-recording { width: 40px; height: 38px; padding: 8px; justify-content: center; }
+  .is-reader .switch-recording [data-slot=select-value] { display: none; }
+  .is-reader .recording-tabs { width: 100%; }
+  .is-reader .page-heading { margin-bottom: 12px; }
+  .is-reader .passage { padding: 10px 8px; grid-template-columns: 43px minmax(0, 1fr); gap: 8px; }
+  .is-reader .audio-dock { padding: 8px; flex-wrap: wrap; }
+  .reader-unavailable { flex-basis: 100%; text-align: center; }
+  .is-reader .report-toolbar h2 { font-size: 14px; }
+  .is-reader .report-toolbar > [data-slot=button] { padding-inline: 10px; }
+  .passage-search input { font-size: 16px; }
+}
+@media (max-width: 365px) {
+  .recording-tabs [role=tab] { font-size: 13px; gap: 4px; }
+  .is-reader .report-toolbar h2 { display: none; }
+  .is-reader .report-toolbar { justify-content: flex-end; }
+  .report-back { margin-right: auto; }
+}
