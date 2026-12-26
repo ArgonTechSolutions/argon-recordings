@@ -209,6 +209,16 @@ try {
   assert.ok((await page.request.patch(sampleUrl,{data:{title:reviewRecording.title}})).ok())
   await esPage.goto(base+`/?project=${reviewProject.id}&recording=${reviewRecording.id}`)
   await esPage.getByRole('button',{name:'Herramientas de transcripción'}).click()
+  for (const width of [320, 390]) {
+    await esPage.setViewportSize({width,height:844})
+    const rect = name => esPage.getByRole('button',{name,exact:true}).boundingBox()
+    const text = await rect('Corregir texto'), voices = await rect('Editar hablantes')
+    const filter = await esPage.getByRole('combobox',{name:'Filtrar por hablante'}).boundingBox()
+    assert.equal(text.y, voices.y)
+    assert.ok(Math.abs(text.width-voices.width)<1 && text.height>=44 && voices.height>=44)
+    assert.ok(filter.y>=text.y+text.height && filter.x===text.x && filter.width>=text.width+voices.width)
+  }
+  await esPage.setViewportSize({width:360,height:800})
   await esPage.getByRole('button',{name:'Editar hablantes',exact:true}).click()
   const esDialog=esPage.getByRole('dialog')
   await esDialog.getByText('¿Qué quieres hacer?').waitFor()
@@ -390,7 +400,18 @@ try {
   await speakerPanel.getByRole('combobox', { name: 'Filter speaker', exact: true }).click()
   await page.getByRole('option', { name: 'All speakers', exact: true }).click()
   assert.equal(await page.locator('.passage').count(), 3)
-  for (const width of [768,390,320]) { await page.setViewportSize({width,height:900}); await fits() }
+  // Let the portal finish closing at its original width before resizing.
+  const filterOptions = page.getByRole('listbox',{includeHidden:true})
+  await filterOptions.waitFor({state:'hidden'})
+  for (const width of [768,390,320]) {
+    await page.setViewportSize({width,height:900})
+    await fits()
+    await speakerPanel.getByRole('combobox', {name:'Filter speaker'}).click()
+    await page.getByRole('option',{name:'Presenter',exact:true}).waitFor()
+    await fits()
+    await page.keyboard.press('Escape')
+    await filterOptions.waitFor({state:'hidden'})
+  }
   await page.screenshot({path:path.join(evidence,'speaker-review-mobile.png'),fullPage:true})
 
   await page.setViewportSize({width:1440,height:1000})
@@ -498,6 +519,10 @@ try {
   await page.locator('.passage').filter({ hasText: 'Workspace access permissions' }).waitFor()
   await fits()
   await page.screenshot({ path: path.join(evidence, 'correction-accepted.png'), fullPage: true })
+  await page.getByRole('button',{name:'Correction history',exact:true}).click()
+  await page.locator('.correction-history').waitFor({state:'hidden'})
+  await page.getByRole('button',{name:'Correction history',exact:true}).click()
+  await page.locator('.correction-history').waitFor()
   result.checks.push('compact mobile correction dialog, candidate selection, queued retry, proposal and acceptance')
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.getByRole('button',{ name: /Recording actions for/ }).click()

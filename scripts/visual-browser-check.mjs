@@ -196,12 +196,13 @@ try {
  await reports.getByRole('button',{name:'Import draft',exact:true}).click()
  await page.locator('input[aria-label="Import report draft"]').setInputFiles({name:'report-draft.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(reportDraft))})
  await page.getByRole('button',{name:'Save draft',exact:true}).click()
- await reports.locator('article').getByText(/^AI draft · Not checked( · Version [0-9]+)?$/).waitFor()
+ await reports.locator('.report-original h1').waitFor()
  await peerReports.locator('.report-list button').filter({hasText:title}).click()
- await peerReports.locator('article').getByText(/^AI draft · Not checked( · Version [0-9]+)?$/).waitFor()
- await reports.getByRole('button',{name:'Mark checked by me',exact:true}).click()
- await reports.locator('article').getByText(/^Checked by an editor( · Version [0-9]+)?$/).waitFor()
- await peerReports.locator('article').getByText(/^Checked by an editor( · Version [0-9]+)?$/).waitFor()
+ await peerReports.locator('.report-original h1').waitFor()
+ for (const view of [reports,peerReports]) {
+  assert.equal(await view.getByRole('button',{name:'Mark checked by me'}).count(),0)
+  assert.equal(await view.getByText(/Checked by an editor|Not checked/).count(),0)
+ }
  assert.equal(await page.evaluate(()=>window.reportPwned??null),null)
  const downloadReady=page.waitForEvent('download')
  await reports.getByText('More tools',{exact:true}).click()
@@ -209,7 +210,7 @@ try {
  const download=await downloadReady,zipPath=path.join(evidence,'report.zip'),unpacked=path.join(evidence,'unpacked-report')
  await download.saveAs(zipPath)
  execFileSync('python',['-c',
-  "import hashlib,json,pathlib,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); names=z.namelist(); assert all(not pathlib.PurePosixPath(n).is_absolute() and '..' not in pathlib.PurePosixPath(n).parts for n in names); m=json.loads(z.read('manifest.json')); assert m['report']['status']=='reviewed'; assert {e['path'] for e in m['files']}==set(names)-{'manifest.json'}; assert all(hashlib.sha256(z.read(e['path'])).hexdigest()==e['sha256'] for e in m['files']); z.extractall(sys.argv[2])",zipPath,unpacked],{env,timeout:15000})
+  "import hashlib,json,pathlib,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); names=z.namelist(); assert all(not pathlib.PurePosixPath(n).is_absolute() and '..' not in pathlib.PurePosixPath(n).parts for n in names); m=json.loads(z.read('manifest.json')); assert m['report']['status']=='draft'; assert {e['path'] for e in m['files']}==set(names)-{'manifest.json'}; assert all(hashlib.sha256(z.read(e['path'])).hexdigest()==e['sha256'] for e in m['files']); z.extractall(sys.argv[2])",zipPath,unpacked],{env,timeout:15000})
  const offline=await browser.newPage(),unexpected=[]
  offline.on('pageerror',e=>result.console_errors.push(e.message))
  offline.on('request',request=>{if(/^https?:/.test(request.url()))unexpected.push(request.url())})
@@ -230,15 +231,15 @@ try {
  const latest=await(await page.request.get(base+`/api/recordings/${rid}/evidence`)).json()
  assert.equal((await page.request.post(base+`/api/recordings/${rid}/marks`,{data:{expected_revision:latest.versions.annotations,
   expected_source_sha256:latest.source_sha256,mark:{interval:{start:0,end:0},label:'Manual after report'}}})).status(),201)
- await reports.getByText(/^Checked by an editor · Source changed( · Version [0-9]+)?$/).waitFor()
- await peerReports.getByText(/^Checked by an editor · Source changed( · Version [0-9]+)?$/).waitFor()
+ await reports.getByText('The source has changed since this report was created.',{exact:true}).waitFor()
+ await peerReports.getByText('The source has changed since this report was created.',{exact:true}).waitFor()
  await reports.getByRole('button',{name:'Import draft',exact:true}).click()
  await page.locator('input[aria-label="Import report draft"]').setInputFiles({name:'report-draft.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(reportDraft))})
  await page.getByRole('button',{name:'Save draft',exact:true}).click()
  await page.getByRole('alert').filter({hasText:'Recording evidence changed'}).waitFor()
  assert.equal((await(await page.request.get(base+`/api/recordings/${rid}/reports`)).json()).reports.length,1)
  await reportPeer.close()
- result.checks.push('explicit report import/review, two-tab status/staleness, bounded ZIP/checksums, offline HTML/images/citations, hostile text, mobile report controls')
+ result.checks.push('report import without review, two-tab staleness, bounded ZIP/checksums, offline HTML/images/citations, hostile text, mobile report controls')
  assert.deepEqual(result.console_errors,[]);result.passed=true
 }catch(error){result.passed=false;result.error=error.stack;throw error}
 finally{fs.writeFileSync(path.join(evidence,'result.json'),JSON.stringify(result,null,2));await browser?.close();server.kill('SIGTERM');await new Promise(resolve=>{server.once('exit',resolve);setTimeout(()=>{server.kill('SIGKILL');resolve()},6000)});log.end()}

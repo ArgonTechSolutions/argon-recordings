@@ -64,10 +64,6 @@ class SaveReport(ReportDraft):
     expected_revision: int = Field(ge=0)
 
 
-class ReviewReport(Strict):
-    expected_revision: int = Field(ge=0)
-
-
 class RenameReport(Strict):
     title: str = Field(min_length=1, max_length=150, pattern=r'\S')
     expected_revision: int = Field(ge=0)
@@ -540,18 +536,6 @@ def install(app,get_store,reserve):
             db.execute('UPDATE report_generation SET report_id=NULL WHERE report_id=?',(report_id,))
             db.execute('DELETE FROM reports WHERE id=?',(report_id,))
             return {'deleted':True,'revision':revision}
-
-    @app.post('/api/recordings/{rid}/reports/{report_id}/review',response_model=ReportView)
-    def review(rid: str,report_id: str,body: ReviewReport):
-        store=get_store()
-        with store.db() as db:
-            db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid);row=report_row(db,rid,report_id)
-            if view(row,current).stale: raise HTTPException(409,'Stale report cannot be marked reviewed; import a reconciled draft')
-            if version(db,rid)!=body.expected_revision: raise HTTPException(409,'Reports changed; refresh before review')
-            if row['status']=='reviewed': return view(row,current)
-            revision=advance(db,rid,body.expected_revision)
-            db.execute("UPDATE reports SET status='reviewed',revision=?,reviewed=? WHERE id=?",(revision,time.time(),report_id))
-            return view(report_row(db,rid,report_id),current)
 
     @app.get('/api/recordings/{rid}/reports/{report_id}/clips/{asset_id}')
     def report_clip(rid: str,report_id: str,asset_id: str):

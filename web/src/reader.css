@@ -161,7 +161,93 @@
 .is-reader .reference-panel { overflow: hidden; }
 .is-reader .audio-only .reference-panel { border: none; background: none; }
 .is-reader .audio-only .transcript-panel { max-width: 900px; width: 100%; margin-inline: auto; }
-.is-reader .transcript-tools[hidden] { display: none; }
+/* Let the two editors share one toolbar while keeping their own state. */
+.is-reader .transcript-panel { container-type: inline-size; }
+.transcript-tools:not([hidden]):not(:empty) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.transcript-tools :is(.corrections, .correction-actions, .speaker-review) {
+  display: contents;
+}
+.transcript-tools .speaker-review > button,
+.transcript-tools .correction-actions > button {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 7px 5px;
+  gap: 6px;
+}
+.transcript-tools .speaker-review > button { order: 1; }
+.transcript-tools .speaker-filter {
+  grid-column: 1 / -1;
+  order: 2;
+  position: relative;
+  min-width: 0;
+}
+.speaker-filter > svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--muted-foreground);
+}
+.speaker-filter [data-slot=select-trigger] {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px 0 37px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--background);
+  font-size: 14px;
+  cursor: pointer;
+}
+.speaker-filter [data-slot=select-trigger]:focus-visible { outline: 2px solid var(--ring); }
+.transcript-tools .correction-actions .history-toggle {
+  order: 3;
+  width: 44px;
+  justify-self: end;
+}
+.transcript-tools .history-toggle svg { width: 18px; height: 18px; }
+.transcript-tools .history-toggle[aria-expanded=true] { background: var(--tint); color: var(--accent-ink); }
+.transcript-tools :is(.corrections, .speaker-review) > :is(p, .correction-history),
+.transcript-tools > p {
+  order: 4;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.transcript-tools .correction-history { max-height: 22rem; padding: 0; }
+.transcript-tools:not(:has(.speaker-review)) .correction-actions > button:only-child { grid-column: 1 / -1; }
+@container (width < 560px) {
+  .transcript-tools:not([hidden]):has(.history-toggle) {
+    grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr) 44px;
+  }
+  .transcript-tools:has(.history-toggle) :is(.correction-actions > button:first-child, .speaker-review > button) {
+    grid-column: span 2;
+  }
+  .transcript-tools:has(.history-toggle) .speaker-filter { grid-column: 1 / -2; }
+}
+@container (max-width: 340px) {
+  .transcript-tools .speaker-review > button,
+  .transcript-tools .correction-actions > button {
+    font-size: 13px;
+    gap: 4px;
+    padding-inline: 3px;
+  }
+}
+@container (min-width: 560px) {
+  .transcript-tools:not([hidden]):has(.speaker-review > button) {
+    grid-template-columns: minmax(145px, 1fr) minmax(150px, 1fr) minmax(175px, 1.3fr);
+  }
+  .transcript-tools:has(.speaker-review > button) .speaker-filter { grid-column: auto; }
+  .transcript-tools:not([hidden]):has(.history-toggle) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr) 44px;
+  }
+}
 .passage-search, .citation-return {
   width: 100%;
   display: flex;

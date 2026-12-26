@@ -1,7 +1,6 @@
 :root {
   color-scheme: light;
 }
-.speaker-review { border-bottom: 1px solid var(--border); padding: 16px; }
 .speaker-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .speaker-actions label { flex: 1; min-width: 80px; }
 .speaker-review h3 { font-size: 14px; margin: 0; }
@@ -1412,16 +1411,7 @@ h1 {
   letter-spacing: normal;
   padding-inline: 10px;
 }
-.speaker-review {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-}
-.speaker-review > .speaker-actions { min-width: 0; margin: 0; }
 .speaker-review > p { font-size: 12px; color: var(--muted-foreground); }
-.speaker-review > button { margin-left: auto; }
 .search-box:focus-within { box-shadow: 0 2px var(--primary); }
 .search-box input { font-size: 14px; color: var(--foreground); }
 .library-toolbar .search-box { width: 100%; min-width: 0; }
@@ -1439,8 +1429,6 @@ h1 {
   .audio-dock { padding: 8px; }
   .library-toolbar .search-box { border-top: 0; }
   .search-box input { font-size: 13px; }
-  .speaker-review > .speaker-actions { max-width: 100%; }
-  .speaker-review > .speaker-actions button { max-width: 145px; }
 }
 @media (max-width: 480px) {
   .breadcrumbs strong { display: none; }
@@ -1487,7 +1475,6 @@ h1 {
   }
 }
 
-.correction-actions { display: flex; gap: .25rem; padding: .25rem .75rem; border-bottom: 1px solid var(--border); }
 .correction-dialog label { display: grid; gap: .4rem; font-size: .85rem; }
 .correction-dialog[data-slot="dialog-content"] {
   width: calc(100vw - 2rem);
@@ -1687,7 +1674,6 @@ h1 {
 .tool-playback span { font-size: 12px; font-variant-numeric: tabular-nums; }
 .passage-navigation button { flex: 1; min-width: 0; height: auto; min-height: 36px; white-space: normal; }
 .passage-navigation > span { flex-shrink: 0; font-size: 12px; }
-.correction-actions { flex-wrap: wrap; }
 
 
 /* Reports use a single document with optional source context. */
@@ -2154,14 +2140,14 @@ h1 {
 }
 .report-quote { display:block; max-height:5em; overflow:auto; font-size:12px; color:var(--muted-foreground); overflow-wrap:anywhere; }
 @media(max-width:430px) {
-  .report-title-row .report-review-trigger { letter-spacing:normal; text-transform:none; padding-inline:10px; }
+  .report-title-row .report-comments-trigger { letter-spacing:normal; text-transform:none; padding-inline:10px; }
   .report-panel-tabs button { font-size:12px; text-transform:none; letter-spacing:normal; padding-inline:6px; }
 }
 .shared-audio-level { display:grid; width:100%; gap:4px; color:var(--foreground); }
 .shared-audio-level meter { width:100%; }
 .shared-audio-level small { color:var(--muted-foreground); }
 
-.recording-nav, .transcript-tools {
+.recording-nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2169,22 +2155,11 @@ h1 {
   gap: 4px;
 }
 .recording-nav .switch-recording { font-size: 12px; max-width: 50%; }
-.transcript-tools:not(:empty) { border-bottom: 1px solid var(--border); }
-.transcript-tools .correction-actions, .transcript-tools .speaker-review { border-bottom: 0; }
-.transcript-tools .speaker-review { flex: 1 1 210px; justify-content: space-between; }
-.transcript-tools .correction-actions { padding: 6px; }
-.transcript-tools .correction-actions button { color: var(--primary); }
 .passage > span, .transcript-tools > * { min-width: 0; overflow-wrap: anywhere; }
 .passage-time, .speaker-badge { font-size: 12px; }
 .passage { padding-inline: 15px; }
 .audio-dock:not(.report-audio-dock) { position: sticky; top: 0; z-index: 5; }
 @media (max-width: 540px) {
-  .transcript-tools .speaker-review { padding: 6px; gap: 6px; }
-  .transcript-tools .speaker-review > button, .transcript-tools .correction-actions button {
-    font-size: 12px;
-    padding: 0 6px;
-  }
-  .speaker-review > .speaker-actions button { max-width: 145px; font-size: 12px; }
   .passage { gap: 8px; padding-inline: 12px; }
 }
 

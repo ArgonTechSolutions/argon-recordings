@@ -844,16 +844,6 @@ export function RecordingReports({
       refresh()
     },
   })
-  const review = useMutation({
-    mutationFn: async () => {
-      const current = await request<Reports>(base)
-      return request(`${base}/${selectedId}/review`, {
-        method: "POST",
-        body: JSON.stringify({ expected_revision: current.revision }),
-      })
-    },
-    onSuccess: refresh,
-  })
   const save = useMutation({
     mutationFn: async () => {
       const current = await request<Reports>(base)
@@ -1553,7 +1543,6 @@ export function RecordingReports({
           addComment.error,
           resolveComment.error,
           generation.error,
-          review.error,
           archive.error,
           exportReport.error,
           cancel.error,
@@ -1578,16 +1567,17 @@ export function RecordingReports({
         ) : saved ? (
           <article className="report-body" ref={reportVideos}>
             <header>
-              <span className="report-eyebrow">
-                {saved.status === "reviewed"
-                  ? t("Checked by an editor")
-                  : t("AI draft · Not checked")}
-                {saved.archived ? t(" · Archived") : ""}
-                {saved.stale ? t(" · Source changed") : ""}
-                {currentContentVersion ? t(" · Version {value}", { value: viewingHistory ? historicalVersion : currentContentVersion }) : ""}
-              </span>
+              {(saved.archived || (currentContentVersion ?? 0) > 1) && (
+                <span className="report-eyebrow">
+                  {[
+                    saved.archived && t("Archived"),
+                    (currentContentVersion ?? 0) > 1 &&
+                      t("Version {value}", { value: viewingHistory ? historicalVersion : currentContentVersion }),
+                  ].filter(Boolean).join(" · ")}
+                </span>
+              )}
               <div className="report-title-row">
-                {!viewingHistory && <Button className="report-review-trigger" type="button" size="sm" variant="outline"
+                {!viewingHistory && <Button className="report-comments-trigger" type="button" size="sm" variant="outline"
                   aria-expanded={!!reportPanelMode}
                   onClick={() => openThread(null)}>
                   <MessageSquare aria-hidden="true" /> {canEdit && !saved.archived ? t("Comments & corrections") : t("Comments")}{openComments.length ? ` (${openComments.length})` : ""}
@@ -1595,7 +1585,7 @@ export function RecordingReports({
               </div>
               {saved.stale && (
                 <p className="report-notice">
-                  {t("This report refers to an earlier source revision. Generate a new draft before reviewing it.")}
+                  {t("The source has changed since this report was created.")}
                 </p>
               )}
             </header>
@@ -1842,16 +1832,6 @@ export function RecordingReports({
                   ? t("Preparing download…")
                   : t("Download report")}
               </Button>
-              {canEdit && !saved.archived && !viewingHistory && saved.status === "draft" && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  aria-busy={review.isPending} disabled={saved.stale || review.isPending}
-                  onClick={() => review.mutate()}
-                >
-                  {t("Mark checked by me")}
-                </Button>
-              )}
             </footer>
             <details className="report-advanced report-more-tools">
               <summary>{t("More tools")}</summary>
@@ -1974,8 +1954,8 @@ export function RecordingReports({
                     <strong>{report.title}</strong>
                     <small>
                       {new Date(report.created * 1000).toLocaleDateString(t.locale, { dateStyle: "medium" })}
-                      {" · "}{report.archived ? t("Archived") : report.stale ? t("Source changed")
-                        : report.status === "reviewed" ? t("Reviewed") : t("Draft")}
+                      {report.archived && " · " + t("Archived")}
+                      {report.stale && " · " + t("Source changed")}
                     </small>
                   </span>
                   <ChevronRight size={17} />

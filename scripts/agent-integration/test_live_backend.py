@@ -110,7 +110,7 @@ def test_real_backend_grants_and_images(tmp_path,remote):
 
 
 async def exercise(origin,token,pid,rid,image,browser,headers,grant_id,remote):
-    # Manual fallback -> marked video -> agent evidence -> reviewed report.
+    # Manual fallback -> marked video -> agent evidence -> saved report.
     # No diarization model or inference is required for this functional path.
     base=f'/api/recordings/{rid}'
     before=browser.get(base+'/transcript').json()
@@ -225,12 +225,11 @@ async def exercise(origin,token,pid,rid,image,browser,headers,grant_id,remote):
             'inspected_images':[{**image_meta,'inspected':True}]})
         assert saved.status_code==201,saved.text
         report_id=saved.json()['id']
-        assert browser.post(f'/api/recordings/{rid}/reports/{report_id}/review',headers=headers,json={'expected_revision':1}).status_code==200
         exported=browser.get(f'/api/recordings/{rid}/reports/{report_id}/export.zip')
         assert exported.status_code==200
         with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
             manifest=json.loads(archive.read('manifest.json'))
-            assert manifest['reference']==reference and manifest['report']['status']=='reviewed'
+            assert manifest['reference']==reference and manifest['report']['id']==report_id
             assert archive.read('images/asset-'+jid+'.jpg')==base64.b64decode(content.data)
             for item in manifest['files']:
                 assert hashlib.sha256(archive.read(item['path'])).hexdigest()==item['sha256']

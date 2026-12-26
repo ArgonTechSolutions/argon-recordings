@@ -9,6 +9,7 @@ import {
   AudioLines,
   Check,
   LoaderCircle,
+  ListFilter,
   MessageCircle,
   UserPlus,
   Play,
@@ -630,7 +631,8 @@ export function SpeakerReview({
     end <= (recording.duration ?? 0)
   return (
     <section className="speaker-review" aria-label={t("Speakers")}>
-      <div className="speaker-actions">
+      <div className="speaker-filter">
+        <ListFilter size={17} aria-hidden="true" />
         <ValueSelect
           label={t("Filter speaker")}
           value={filter}

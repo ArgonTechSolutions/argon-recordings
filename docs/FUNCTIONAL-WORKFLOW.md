@@ -20,6 +20,6 @@ The agent runs synthesis; the app does not need a hosted LLM account. A missing 
 
 ## Review and export
 
-Import the generated JSON under **Reports**, save the draft, inspect its citations/images and mark it reviewed. **Export ZIP** includes the report, selected images, transcript/speaker snapshot, source provenance and checksums. A later edit makes the report stale rather than silently rewriting the reviewed snapshot; regenerate against current evidence when needed.
+Import the generated JSON under **Reports**, save the draft and inspect its citations and images. **Export ZIP** includes the report, selected images, transcript/speaker snapshot, source provenance and checksums. A later edit makes the report stale rather than silently rewriting the saved snapshot; regenerate against current evidence when needed.
 
 The skill's draft schema and revision checks are described in [SUMMARY-WORKFLOW.md](SUMMARY-WORKFLOW.md) and [REPORTS.md](REPORTS.md). A structurally valid draft still needs your review for factual accuracy. Automatic model quality, Spanish/private-recording acceptance, installed Philemon behavior and actual owner-client pairing remain separate from this local workflow.

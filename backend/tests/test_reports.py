@@ -74,17 +74,16 @@ def unpack(client,rid,report_id):
     return archive,manifest
 
 
-def test_snapshot_review_and_portable_selected_bundle(client,tmp_path):
+def test_snapshot_and_portable_selected_bundle_without_review(client,tmp_path):
     rid,body,_=draft(client,tmp_path);saved=save(client,rid,body)
     assert saved['status']=='draft' and not saved['stale']
     root=f'/api/recordings/{rid}/reports'
     assert client.post(root,json=body).status_code==409
     assert client.get(root).json()['revision']==1
-    review=client.post(root+'/'+saved['id']+'/review',json={'expected_revision':1})
-    assert review.status_code==200 and review.json()['status']=='reviewed'
-    assert client.get(f'/api/projects/{client.app.state.store.recording(rid)["project_id"]}/recordings').json()[0]['report_revision']==2
+    assert client.post(root+'/'+saved['id']+'/review',json={'expected_revision':1}).status_code in (404,405)
+    assert client.get(f'/api/projects/{client.app.state.store.recording(rid)["project_id"]}/recordings').json()[0]['report_revision']==1
     archive,manifest=unpack(client,rid,saved['id'])
-    assert manifest['report']['status']=='reviewed' and manifest['reference']==body['report']['reference']
+    assert manifest['report']['status']=='draft' and manifest['reference']==body['report']['reference']
     assert manifest['generator']['version']=='1.0' and manifest['images'][0]['recipe_version']=='legacy-sparse-v1'
     assert manifest['coverage_is_importer_assertion'] and manifest['inspection_is_importer_assertion']
     assert archive.read('images/frame-0000.jpg')==JPEG
@@ -92,6 +91,8 @@ def test_snapshot_review_and_portable_selected_bundle(client,tmp_path):
     assert 'labels_are_user_assertions' in json.loads(archive.read('speakers.json'))
     assert not any(name.endswith(('.mp4','.wav','.sqlite')) for name in archive.namelist())
     html=archive.read('report.html').decode();transcript=archive.read('transcript.html').decode()
+    assert 'checked by an editor' not in html.lower()
+    assert b'Review status' not in archive.read('report.md')
     assert '<script>' not in html+transcript and '&lt;script&gt;' in transcript
     assert 'src="https://evil.invalid"' not in html and 'Content-Security-Policy' in html
     assert 'href="transcript.html#s0"' in html
@@ -99,12 +100,11 @@ def test_snapshot_review_and_portable_selected_bundle(client,tmp_path):
     assert str(tmp_path).encode() not in b''.join(archive.read(n) for n in archive.namelist())
 
 
-def test_stale_report_keeps_snapshot_but_cannot_be_reviewed_or_resaved(client,tmp_path):
+def test_stale_report_keeps_snapshot_but_cannot_be_resaved(client,tmp_path):
     rid,body,_=draft(client,tmp_path);saved=save(client,rid,body)
     with client.app.state.store.db() as db: db.execute('UPDATE segments SET text=? WHERE recording_id=?',('Changed source transcript',rid))
     root=f'/api/recordings/{rid}/reports'
     assert client.get(root).json()['reports'][0]['stale']
-    assert client.post(root+'/'+saved['id']+'/review',json={'expected_revision':1}).status_code==409
     body['expected_revision']=1
     assert client.post(root,json=body).status_code==409
     archive,manifest=unpack(client,rid,saved['id'])
@@ -118,11 +118,16 @@ def test_stale_report_keeps_snapshot_but_cannot_be_reviewed_or_resaved(client,tm
 
 def test_content_versions_manual_edits_and_comments_survive_reload(client,tmp_path):
     rid,body,_=draft(client,tmp_path);saved=save(client,rid,body);root=f'/api/recordings/{rid}/reports/{saved["id"]}'
-    reviewed=client.post(root+'/review',json={'expected_revision':1})
-    assert reviewed.status_code==200 and reviewed.json()['status']=='reviewed'
+    # Historical review metadata must not prevent opening or editing old reports.
+    with client.app.state.store.db() as db:
+        db.execute("UPDATE reports SET status='reviewed', reviewed=1 WHERE id=?",(saved['id'],))
+    legacy=client.get(root).json()
+    assert legacy['status']=='reviewed' and legacy['reviewed']==1
+    archive,_=unpack(client,rid,saved['id'])
+    assert b'Checked by an editor' not in archive.read('report.html')
     changed=json.loads(json.dumps(saved['report']))
     changed['items'][0]['text']='Send the patch by Friday and include a test.'
-    response=client.put(root+'/content',json={'expected_revision':reviewed.json()['revision'],'report':changed})
+    response=client.put(root+'/content',json={'expected_revision':legacy['revision'],'report':changed})
     assert response.status_code==200,response.text
     edited=response.json()
     assert edited['id']==saved['id'] and edited['status']=='draft' and edited['content_version']==2
@@ -131,7 +136,7 @@ def test_content_versions_manual_edits_and_comments_survive_reload(client,tmp_pa
     versions=client.get(root+'/versions').json()['versions']
     assert [(v['version'],v['origin']) for v in versions]==[(2,'manual'),(1,'initial')]
     assert client.get(root+'/versions/1').json()['report']==saved['report']
-    assert client.put(root+'/content',json={'expected_revision':reviewed.json()['revision'],'report':changed}).status_code==409
+    assert client.put(root+'/content',json={'expected_revision':legacy['revision'],'report':changed}).status_code==409
     comment=client.post(root+'/comments',json={'anchor_id':'action','text':'Please confirm the amount mentioned.','expected_revision':edited['revision']})
     assert comment.status_code==201,comment.text
     assert client.post(root+'/comments',json={'anchor_id':None,'text':'   ','expected_revision':edited['revision']}).status_code==422
@@ -214,7 +219,6 @@ def test_report_roles_revocation_and_explicit_review(team,tmp_path):
         assert viewer.get(root).status_code==200
         assert viewer.post(root,headers=vh,json=body).status_code==403
         report_id=saved.json()['id'];path=root+'/'+report_id
-        assert viewer.post(path+'/review',headers=vh,json={'expected_revision':1}).status_code==403
         assert viewer.patch(path,headers=vh,json={'title':'Hijacked','expected_revision':1}).status_code==403
         assert viewer.post(path+'/archive',headers=vh,json={'archived':True,'expected_revision':1}).status_code==403
         assert viewer.request('DELETE',path,headers=vh,json={'confirm':'delete-permanently','expected_revision':1}).status_code==403
