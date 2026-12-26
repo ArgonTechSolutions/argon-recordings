@@ -501,6 +501,92 @@ def test_scope_expansion_preserves_requested_fractional_video_bounds(client,tmp_
     assert request['start']==.03 and request['end']==1.037
 
 
+def test_report_uses_current_names_for_reader_and_writer_without_changing_quotes(client,tmp_path,monkeypatch):
+    from test_speaker_review import mutation
+    rid,body,_=draft(client,tmp_path)
+    base=f'/api/recordings/{rid}'
+    text='Yo llevo el postre.'
+    with client.app.state.store.db() as db:
+        db.execute("UPDATE segments SET text=?,words='[]' WHERE recording_id=?",(text,rid))
+    speaker=client.post(base+'/speakers',json={**mutation(client,rid),'label':'Luis'}).json()['id']
+    assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':{
+        'interval':{'start':0,'end':1},'speaker':speaker}}).is_success
+    sent=transport(monkeypatch,client,body,images=False)
+    report=body['report']
+    report['items'][0]['owner']=None
+    report['language']='es'
+    for name in ['Luis','Lucía']:
+        if name!='Luis':
+            assert client.put(base+'/speakers/'+speaker,json={**mutation(client,rid),'label':name}).is_success
+        report['reference']['versions']=client.get(base+'/evidence').json()['versions']
+        report['items'][0]['text']=name+' lleva el postre.'
+        estimate=client.post(base+'/report-generation/estimate',json={}).json()
+        assert estimate['cached_batches']==0
+        sent.clear()
+        client.portal.call(client.app.state.generation.run,queue(client,rid))
+        reader,writer=sent
+        for payload,key in ((reader,'passages'),(writer,'evidence')):
+            passage=json.loads(payload['input'][0]['content'])[key][0]
+            assert passage['speaker_names']==[name] and passage['text']==text
+            assert 'speaker_names' in payload['instructions'] and name not in payload['instructions']
+        assert 'speaker-0' not in encode(sent)
+        assert client.post(base+'/report-generation/estimate',json={}).json()['cached_batches']==1
+    assert 'Luis' not in encode(sent)
+
+
+def test_report_names_respect_manual_word_assignments_merges_and_unknown_ranges(client,tmp_path):
+    from test_speaker_review import mutation
+    rid,_,_=draft(client,tmp_path)
+    base=f'/api/recordings/{rid}'
+    with client.app.state.store.db() as db:
+        words=[{'word':'Uno','start':0,'end':.4},{'word':' dos','start':.5,'end':1}]
+        db.execute('UPDATE segments SET text=?,words=? WHERE recording_id=?',('Uno dos',json.dumps(words),rid))
+        db.execute('UPDATE recordings SET duration=3 WHERE id=?',(rid,))
+        for i in [1,2]:
+            db.execute('INSERT INTO segments(id,recording_id,start,end,text,words) VALUES(?,?,?,?,?,?)',
+                       (f'part-{i}',rid,i,i+1,'Sin palabras alineadas.','[]'))
+    def source():
+        with client.app.state.store.db() as db:
+            return client.app.state.generation.source(db,rid,GenerateReport(end=2))[2]
+    def assign(start,end,speaker):
+        assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':{
+            'interval':{'start':start,'end':end},'speaker':speaker}}).is_success
+    ana,luis,other=[client.post(base+'/speakers',json={**mutation(client,rid),'label':name}).json()['id']
+                    for name in ('Ana','Luis','Fuera del intervalo')]
+    assign(0,2,ana)
+    assign(.5,1,luis)
+    assign(1.5,2,None)
+    assign(2,3,other)
+    assert [p['speaker_names'] for p in source()]==[['Ana','Luis'],['Ana',None]]
+    assert client.post(base+'/speakers/merge',json={**mutation(client,rid),'source':ana,'destination':luis}).is_success
+    assert [p['speaker_names'] for p in source()]==[['Luis'],['Luis',None]]
+    assign(0,2,None)
+    assert all('speaker_names' not in p for p in source())
+
+
+def test_report_named_automatic_speaker_respects_edits_and_stale_diarization(client,tmp_path):
+    from test_speaker_review import mutation
+    rid,body,_=draft(client,tmp_path)
+    base=f'/api/recordings/{rid}'
+    ref=body['report']['reference']
+    with client.app.state.store.db() as db:
+        db.execute("INSERT INTO speaker_identities VALUES(?, 'speaker-0', '')",(rid,))
+        db.execute("INSERT INTO diarization_results VALUES(?,?,?,?,?,?)",(rid,'job',ref['source_sha256'],
+            ref['versions']['transcript'],'test',json.dumps([{'start':0,'end':1,'speaker':'speaker-0'}])))
+        unnamed=client.app.state.generation.source(db,rid,GenerateReport())[2][0]
+        assert unnamed['voice_id']=='speaker-0' and 'speaker_names' not in unnamed
+    assert client.put(base+'/speakers/speaker-0',json={**mutation(client,rid),'label':'Ana'}).is_success
+    with client.app.state.store.db() as db:
+        named=client.app.state.generation.source(db,rid,GenerateReport())[2][0]
+        assert named['speaker_names']==['Ana'] and 'voice_id' not in named
+        db.execute('UPDATE diarization_results SET transcript_version=transcript_version+1 WHERE recording_id=?',(rid,))
+        assert 'speaker_names' not in client.app.state.generation.source(db,rid,GenerateReport())[2][0]
+    assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':{
+        'interval':{'start':0,'end':1},'speaker':'speaker-0'}}).is_success
+    with client.app.state.store.db() as db:
+        assert client.app.state.generation.source(db,rid,GenerateReport())[2][0]['speaker_names']==['Ana']
+
+
 def test_writer_receives_corrections_and_unselected_passages(client,tmp_path,monkeypatch):
     rid,body,_=draft(client,tmp_path)
     correction='Corrección: se aprobaron 8 500 soles por trimestre.'
@@ -525,6 +611,17 @@ def test_writer_receives_corrections_and_unselected_passages(client,tmp_path,mon
     assert context['evidence'][0]['text'].endswith(correction)
     assert context['evidence'][5]['text']==agreement
     assert not writer['tools']
+
+
+def test_compact_report_evidence_keeps_names_aligned_across_unnamed_rows():
+    from argon_recordings.report_reading import evidence_columns
+    passages=[{'id':f'p{i}','start':i,'end':i+1,'text':'De acuerdo.'} for i in range(1100)]
+    passages[1001]['speaker_names']=['Lucía']
+    evidence,complete=writer_evidence(passages,[],{})
+    assert complete and isinstance(evidence[0],list)
+    columns=evidence_columns(passages)
+    assert dict(zip(columns,evidence[1001],strict=True))==passages[1001]
+    assert dict(zip(columns,evidence[1000],strict=True))['speaker_names'] is None
 
 
 def test_repeated_reader_note_does_not_crowd_out_a_different_request():
@@ -604,6 +701,12 @@ def test_long_source_page_is_citable_with_canonical_id_and_time(client,tmp_path,
         for i in range(1,201):
             db.execute('INSERT INTO segments(id,recording_id,start,end,text,words) VALUES(?,?,?,?,?,?)',
                        (f'canonical-{i}',rid,i,i+1,'General discussion. '*42,'[]'))
+    from test_speaker_review import mutation
+    base=f'/api/recordings/{rid}'
+    speaker=client.post(base+'/speakers',json={**mutation(client,rid),'label':'Ana'}).json()['id']
+    assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':{
+        'interval':{'start':0,'end':201},'speaker':speaker}}).is_success
+    with client.app.state.store.db() as db:
         ref,_,_=client.app.state.generation.source(db,rid,GenerateReport())
     jid=queue(client,rid)
     original=httpx.AsyncClient
@@ -613,13 +716,14 @@ def test_long_source_page_is_citable_with_canonical_id_and_time(client,tmp_path,
         if payload['model']==READER_MODEL: return reading_response(payload)
         context=json.loads(payload['input'][0]['content'])
         assert not context['evidence_complete']
+        assert all(p['speaker_names']==['Ana'] for p in context['evidence'])
         if not requested:
             visible={s['offset'] for s in context['evidence']}
             requested.append(next(i for i in range(1,201) if i not in visible))
             output=[{'type':'function_call','call_id':'read','name':'read_transcript','arguments':encode({'offset':requested[0]})}]
         else:
             row=json.loads(payload['input'][-1]['output'])['items'][0]
-            assert row['id']==f'p{requested[0]}'
+            assert row['id']==f'p{requested[0]}' and row['speaker_names']==['Ana']
             value={'reference':ref.model_dump(),'scope':context['scope'],'language':'en','coverage':'complete',
                    'citations':[{'id':'example','evidence_id':row['id']}],
                    'items':[{'id':'result','kind':'summary','basis':'explicit','text':row['text'],'citation_ids':['example']}]}

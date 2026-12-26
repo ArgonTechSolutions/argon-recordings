@@ -1275,7 +1275,7 @@ export function RecordingReports({
           t("Choose a valid time range to estimate cost.")
         )}
         <p className="muted">
-          {t("OpenAI receives the selected transcript")}{includeVisuals ? t(" and inspected images") : ""}{t(". Actual cost may vary.")}
+          {t("OpenAI receives the selected transcript with speaker names")}{includeVisuals ? t(" and inspected images") : ""}{t(". Actual cost may vary.")}
         </p>
       </div>
       {formError && <p role="alert">{formError}</p>}
@@ -1735,7 +1735,7 @@ export function RecordingReports({
                         </p>
                       )}
                       <p className="muted">
-                        {t("OpenAI will use this report’s sources")}{openComments.length > 0 ? t(" and open comments") : ""}{t(". You can review the changes before applying them.")}
+                        {t("OpenAI will use the report sources with speaker names")}{openComments.length > 0 ? t(" and open comments") : ""}{t(". You can review the changes before applying them.")}
                       </p>
                       <div className="report-price" role="status" aria-live="polite">
                         {estimatingGuidance || estimate.isFetching
