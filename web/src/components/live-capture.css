@@ -530,7 +530,19 @@
   background: var(--muted);
   font-size: 14px;
 }
-.screen-selection[aria-busy=true] .capture-preview {
+.recording-video {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font-size: 14px;
+  color: var(--foreground);
+}
+.recording-video .camera-facing {
+  background: var(--muted);
+  border-radius: 12px;
+  padding: 3px;
+}
+:is(.screen-selection, .recording-video)[aria-busy=true] .capture-preview {
   opacity: .5;
 }
 .camera-facing {

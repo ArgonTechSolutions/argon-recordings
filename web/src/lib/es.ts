@@ -663,6 +663,7 @@ export const es = {
   "Screen": "Pantalla",
   "Share a tab, a window or your screen with audio.": "Comparte una pestaña, una ventana o tu pantalla con audio.",
   "Camera": "Cámara",
+  "Video frozen. Select a camera to resume.": "Imagen en pausa. Elige una cámara para continuar.",
   "Switch camera": "Cambiar cámara",
   "Front": "Frontal",
   "Rear": "Trasera",

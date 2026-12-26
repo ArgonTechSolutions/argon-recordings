@@ -29,6 +29,7 @@ import { finalProvider, type FinalProvider, type LiveProvider } from "@/lib/reco
 import { CaptureInputs, CapturePage } from "@/components/capture-page"
 import { LiveTranscript } from "@/components/live-transcript"
 import "@/components/live-capture.css"
+import { createRecordingCamera } from "@/lib/recording-camera"
 import { useAudioLevel, useCaptureInput } from "@/lib/capture-input"
 import {
   preview,
@@ -131,6 +132,7 @@ export function UploadDialog({
   const [videoSource, setVideoSource] = useState<"camera" | "screen" | null>(null)
   const [cameraCount, setCameraCount] = useState(0)
   const [cameraFacing, setCameraFacing] = useState<CameraFacing>()
+  const [recordingCamera, setRecordingCamera] = useState<ReturnType<typeof createRecordingCamera>>(null)
   const [switchFailed, setSwitchFailed] = useState(false)
   const [addMicrophone, setAddMicrophone] = useState(true)
   const captureMode = source === "file" ? "file" : videoSource ?? "microphone"
@@ -273,6 +275,7 @@ export function UploadDialog({
     window.clearInterval(recordingTimer.current)
     if (captureAudioContext.current) void captureAudioContext.current.close()
     recordingStream.current = null
+    setRecordingCamera(null)
     captureAudioContext.current = null
     recordingStartedAt.current = null
     setTranscriptStream(null)
@@ -290,11 +293,14 @@ export function UploadDialog({
   }
 
   useEffect(() => {
-    if (capturePreview.current && video.track) {
-      capturePreview.current.srcObject = new MediaStream([video.track])
-      void capturePreview.current.play().catch(() => undefined)
+    const preview = capturePreview.current
+    if (!preview) return
+    if (video.track) {
+      preview.srcObject = new MediaStream([video.track])
+      void preview.play().catch(() => undefined)
     }
-  }, [recording, video.track])
+    return recordingCamera?.follow(preview, video.track)
+  }, [recording, recordingCamera, video.track])
 
   useEffect(() => {
     if (source !== "live" || !open || !navigator.mediaDevices?.enumerateDevices)
@@ -538,7 +544,7 @@ export function UploadDialog({
   const canSwitchCamera = videoSource === "camera" && cameraCount !== 1 &&
     (!!cameraFacing || (cameraCount > 1 && navigator.maxTouchPoints > 0 &&
       navigator.mediaDevices?.getSupportedConstraints?.().facingMode))
-  const switchingCamera = canSwitchCamera && video.pending
+  const switchingCamera = (canSwitchCamera || !!recordingCamera) && video.pending
 
   const requestVideo = (value: "camera" | "screen", includeAudio: boolean) => {
     if (value === "camera") {
@@ -617,9 +623,12 @@ export function UploadDialog({
     const requestToken = ++captureRequestToken.current
     const requestIsCurrent = () =>
       requestToken === captureRequestToken.current && open
+    let camera: ReturnType<typeof createRecordingCamera> = null
     try {
-      // Wrap the exact preview tracks. Only the two-source audio mix needs a new track.
-      const tracks = video.track ? [video.track] : []
+      // Keep direct capture for single cameras and browsers without canvas capture.
+      if (canSwitchCamera && video.track && capturePreview.current)
+        camera = createRecordingCamera(capturePreview.current, video.track)
+      const tracks = video.track ? [camera?.track ?? video.track] : []
       if (captureMode === "screen" && !shareAudio) {
         setCaptureMessage(addMicrophone
           ? t("Only your microphone will be recorded.")
@@ -674,6 +683,7 @@ export function UploadDialog({
       setSelectedFile(null)
       setTitle("")
       setMicrophoneMuted(false)
+      setRecordingCamera(camera)
       setRecording(true)
       setTranscriptStream(
         liveEnabled && hasAudio ? recorderStream : null
@@ -801,7 +811,9 @@ export function UploadDialog({
           )
       }, 1000)
     } catch (error) {
+      camera?.track.stop()
       if (requestIsCurrent()) {
+        setRecordingCamera(null)
         void captureAudioContext.current?.close()
         captureAudioContext.current = null
         recordingStream.current = null
@@ -873,6 +885,25 @@ export function UploadDialog({
     if (videoSource) requestVideo(videoSource, shareAudio && !computerInput)
     selectFile(null)
   }
+  const cameraSelector = (
+    <>
+      <div className="camera-facing" role="group" aria-busy={switchingCamera} aria-label={t("Switch camera")}>
+        {(["user", "environment"] as const).map((facing) => (
+          <button key={facing} type="button"
+            disabled={capturePending || switchingCamera}
+            aria-pressed={!video.error && cameraFacing === facing}
+            onClick={() => {
+              if (video.error || cameraFacing !== facing) void requestCamera(facing)
+            }}>
+            {!video.error && cameraFacing === facing && <Check size={16} aria-hidden="true" />}
+            {facing === "user" ? t("Front") : t("Rear")}
+          </button>
+        ))}
+      </div>
+      {video.error && <small role="alert">{t("Video frozen. Select a camera to resume.")}</small>}
+      {switchFailed && <small role="status">{t("Could not switch cameras.")}</small>}
+    </>
+  )
   const formContent = (
     <form
       className={source === "live" ? "live-capture-form" : "dialog-form"}
@@ -913,24 +944,7 @@ export function UploadDialog({
             <>
               <video key={videoSource} ref={capturePreview} className="capture-preview" autoPlay muted playsInline
                 aria-label={videoSource === "camera" ? t("Camera preview") : t("Screen preview")} />
-              {canSwitchCamera ? (
-                <>
-                  <div className="camera-facing" role="group" aria-label={t("Switch camera")}>
-                    {(["user", "environment"] as const).map((facing) => (
-                      <button key={facing} type="button"
-                        disabled={capturePending || switchingCamera}
-                        aria-pressed={cameraFacing === facing}
-                        onClick={() => {
-                          if (cameraFacing !== facing) void requestCamera(facing)
-                        }}>
-                        {cameraFacing === facing && <Check size={16} aria-hidden="true" />}
-                        {facing === "user" ? t("Front") : t("Rear")}
-                      </button>
-                    ))}
-                  </div>
-                  {switchFailed && <small role="status">{t("Could not switch cameras.")}</small>}
-                </>
-              ) : (
+              {canSwitchCamera ? cameraSelector : (
                 <div className="preview-caption">
                   <small role="status">{t("Preview")}</small>
                   {videoSource === "screen" && (
@@ -1173,13 +1187,18 @@ export function UploadDialog({
                 </div>
               )}
               {recording && captureMode !== "microphone" && (
-                <video
-                  ref={capturePreview}
-                  className="capture-preview"
-                  autoPlay
-                  muted
-                  playsInline
-                />
+                <div className="recording-video" aria-busy={switchingCamera}>
+                  <video
+                    ref={capturePreview}
+                    className="capture-preview"
+                    style={recordingCamera ? { aspectRatio: recordingCamera.aspectRatio } : undefined}
+                    aria-label={captureMode === "camera" ? t("Camera preview") : t("Screen preview")}
+                    autoPlay
+                    muted
+                    playsInline
+                  />
+                  {recordingCamera && cameraSelector}
+                </div>
               )}
               {captureMode === "screen" && recording && shareAudio && (
                 <label className="shared-audio-level">
