@@ -804,37 +804,6 @@ h1 {
   gap: 30px;
   background: var(--card);
 }
-.audio-controls {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  flex: 1;
-  min-width: 0;
-}
-.audio-controls > button {
-  color: var(--muted-foreground);
-  flex-shrink: 0;
-}
-.audio-controls .play-button {
-  color: var(--primary-foreground);
-}
-.audio-controls > span {
-  font-size: 9px;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted-foreground);
-}
-.audio-controls input {
-  min-width: 50px;
-  width: 100%;
-  accent-color: var(--primary);
-  height: 2px;
-}
-.audio-controls .speed-button {
-  font-size: 9px;
-  padding: 6px;
-  border: 1px solid var(--border);
-  min-width: 34px;
-}
 .page-footer {
   margin-top: 33px;
   padding-top: 18px;
@@ -1240,9 +1209,6 @@ h1 {
   .search-box {
     min-width: 220px;
   }
-  .audio-controls {
-    gap: 9px;
-  }
   .example-form {
     padding: 20px 14px 10px;
   }
@@ -1399,9 +1365,6 @@ h1 {
   .audio-dock {
     padding: 15px;
   }
-  .audio-controls {
-    gap: 9px;
-  }
 
   .page-footer > span:first-child {
     display: none;
@@ -1459,9 +1422,6 @@ h1 {
 .speaker-review > .speaker-actions { min-width: 0; margin: 0; }
 .speaker-review > p { font-size: 12px; color: var(--muted-foreground); }
 .speaker-review > button { margin-left: auto; }
-.audio-controls input { height: 32px; }
-.audio-controls > span, .audio-controls .speed-button { font-size: 12px; }
-.audio-controls > button:not(.play-button) { min-height: 36px; }
 .search-box:focus-within { box-shadow: 0 2px var(--primary); }
 .search-box input { font-size: 14px; color: var(--foreground); }
 .library-toolbar .search-box { width: 100%; min-width: 0; }
@@ -1476,11 +1436,7 @@ h1 {
   .topbar { padding: 0 12px; height: 58px; gap: 6px; }
   .top-actions [data-slot="button"] { font-size: 12px; text-transform: none; letter-spacing: normal; height: 38px; }
   .mobile-menu-button { width: 36px; height: 40px; align-items: center; flex: none; }
-  .audio-controls { gap: 6px; }
   .audio-dock { padding: 8px; }
-  .audio-controls input { min-width: 24px; }
-  .audio-controls > span { font-size: 11px; }
-  .audio-controls > button:not(.play-button) { min-width: 26px; }
   .library-toolbar .search-box { border-top: 0; }
   .search-box input { font-size: 13px; }
   .speaker-review > .speaker-actions { max-width: 100%; }

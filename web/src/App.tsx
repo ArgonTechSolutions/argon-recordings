@@ -31,8 +31,8 @@ import {
   Play,
   Plus,
   Search,
-  SkipBack,
-  SkipForward,
+  RotateCcw,
+  RotateCw,
   SlidersHorizontal,
   Sun,
   Upload,
@@ -1134,10 +1134,12 @@ function App() {
                       ) : (
                         <div className="audio-controls">
                           <button
+                            className="seek-button seek-back"
                             aria-label={t("Back ten seconds")}
                             onClick={() => seek(time - 10)}
                           >
-                            <SkipBack size={17} />
+                            <RotateCcw size={36} strokeWidth={1.5} aria-hidden="true" />
+                            <span aria-hidden="true">10</span>
                           </button>
                           <Button
                             size="icon-sm"
@@ -1160,25 +1162,30 @@ function App() {
                               }
                             }}
                           >
-                            {playing ? <Pause size={16} /> : <Play size={16} />}
+                            {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
                           </Button>
                           <button
+                            className="seek-button seek-forward"
                             aria-label={t("Forward ten seconds")}
                             onClick={() => seek(time + 10)}
                           >
-                            <SkipForward size={17} />
+                            <RotateCw size={36} strokeWidth={1.5} aria-hidden="true" />
+                            <span aria-hidden="true">10</span>
                           </button>
-                          <span>{stamp(time)}</span>
-                          <input
-                            aria-label={t("Recording position")}
-                            type="range"
-                            min={0}
-                            max={duration || 1}
-                            step={0.1}
-                            value={Math.min(time, duration)}
-                            onChange={(e) => seek(Number(e.target.value))}
-                          />
-                          <span>{stamp(duration)}</span>
+                          <div className="audio-timeline">
+                            <span>{stamp(time)}</span>
+                            <input
+                              aria-label={t("Recording position")}
+                              aria-valuetext={stamp(time) + " / " + stamp(duration)}
+                              type="range"
+                              min={0}
+                              max={duration || 1}
+                              step={0.1}
+                              value={Math.min(time, duration)}
+                              onChange={(e) => seek(Number(e.target.value))}
+                            />
+                            <span>{stamp(duration)}</span>
+                          </div>
                           <button
                             aria-label={t("Change playback speed")}
                             className="speed-button"
@@ -1347,7 +1354,7 @@ function App() {
                         {!!segments.length && !preview && (
                           <div className="passage-search">
                             <Search size={16} />
-                            <input type="search" placeholder={t("Find in transcript")} aria-label={t("Find in transcript")}
+                            <input type="search" placeholder={t("Find text")} aria-label={t("Find in transcript")}
                               value={findText} onChange={e => setFindText(e.target.value)} />
                             {term && <span role="status">{visibleSegments.length}</span>}
                             <button type="button" aria-expanded={toolsOpen} aria-controls="transcript-tools"

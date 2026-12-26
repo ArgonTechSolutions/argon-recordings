@@ -101,6 +101,31 @@ try {
   await page.waitForFunction(() => document.querySelector('audio')?.readyState >= 1)
   await page.locator('.passage').nth(1).click()
   assert.ok(Math.abs(await page.locator('audio').evaluate(a => a.currentTime) - 10) < .2)
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    await fits()
+    const controls = await page.locator('.audio-controls').evaluate(el => {
+      const buttons = [...el.querySelectorAll('button')].map(b => b.getBoundingClientRect())
+      const bar = el.querySelector('input').getBoundingClientRect()
+      return {
+        large: buttons.length === 4 && buttons.every(b => b.height >= 48 && b.width >= 48),
+        barHeight: bar.height,
+        separateRow: buttons.every(b => b.bottom <= bar.top),
+      }
+    })
+    assert.ok(controls.large && controls.barHeight >= 44, JSON.stringify({width, controls}))
+    if (width <= 390) assert.ok(controls.separateRow)
+    if (width === 1440) assert.ok(!controls.separateRow)
+  }
+  await page.getByRole('button', { name: 'Forward ten seconds' }).click()
+  await page.waitForFunction(() => Math.abs(document.querySelector('audio').currentTime - 20) < .2)
+  await page.getByRole('button', { name: 'Back ten seconds' }).click()
+  await page.waitForFunction(() => Math.abs(document.querySelector('audio').currentTime - 10) < .2)
+  await page.getByRole('button', { name: 'Play recording', exact: true }).click()
+  await page.getByRole('button', { name: 'Pause recording', exact: true }).click()
+  await page.waitForFunction(() => document.querySelector('audio').paused)
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  result.checks.push('large playback targets, mobile timeline, ten-second skips and play/pause')
   const download = page.waitForEvent('download')
   await page.getByRole('button',{ name: /Recording actions for/ }).click()
   await page.getByRole('menuitem', { name: 'Download transcript' }).click()

@@ -263,6 +263,7 @@ export const es = {
   "Transcript tools": "Herramientas de transcripción",
   "Reports for {title}": "Informes de {title}",
   "Back to report": "Volver al informe",
+  "Find text": "Buscar texto",
   "Find in transcript": "Buscar en la transcripción",
   "View in transcript": "Ver en la transcripción",
   "All reports": "Todos los informes",
