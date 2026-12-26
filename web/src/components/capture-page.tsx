@@ -11,12 +11,14 @@ const videoSources = [
 export function CaptureInputs({
   video,
   microphone,
+  microphonePreview,
   pending,
   onVideo,
   onMicrophone,
 }: {
   video: "camera" | "screen" | null
   microphone: boolean
+  microphonePreview: ReactNode
   pending: boolean
   onVideo: (value: "camera" | "screen" | null) => void
   onMicrophone: (enabled: boolean) => void
@@ -25,17 +27,20 @@ export function CaptureInputs({
   return (
     <fieldset className="capture-inputs" disabled={pending}>
       <legend className="sr-only">{t("Recording source")}</legend>
-      <label>
-        <Mic size={18} />
-        {t("Microphone")}
-        <input
-          type="checkbox"
-          aria-label={t("Include my microphone")}
-          disabled={!video}
-          checked={microphone}
-          onChange={(event) => onMicrophone(event.target.checked)}
-        />
-      </label>
+      <div className="microphone-input">
+        <label>
+          <Mic size={18} />
+          {t("Microphone")}
+          <input
+            type="checkbox"
+            aria-label={t("Include my microphone")}
+            disabled={!video}
+            checked={microphone}
+            onChange={(event) => onMicrophone(event.target.checked)}
+          />
+        </label>
+        {microphonePreview}
+      </div>
       {videoSources.map(({ id, title, icon: Icon }) => (
         <button
           type="button"

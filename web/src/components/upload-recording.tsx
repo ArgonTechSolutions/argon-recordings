@@ -28,7 +28,7 @@ import { finalProvider, type FinalProvider, type LiveProvider } from "@/lib/reco
 import { CaptureInputs, CapturePage } from "@/components/capture-page"
 import { LiveTranscript } from "@/components/live-transcript"
 import "@/components/live-capture.css"
-import "@/components/audio-test.css"
+import { useAudioLevel, useCaptureInput } from "@/lib/capture-input"
 import {
   preview,
   request,
@@ -42,21 +42,45 @@ const size = (bytes: number) =>
     ? `${Math.round(bytes / 1024)} KB`
     : `${(bytes / 1024 ** 2).toFixed(1)} MB`
 
-const missingScreenAudio =
-  "No shared audio. In Chrome or Edge, select the meeting tab and enable tab audio. Otherwise, choose a computer audio input or uncheck “Include shared audio” to continue without meeting sound."
-
 const signalMessage = (
   source: "microphone" | "shared",
-  signal: "idle" | "listening" | "signal" | "silent" | "muted"
+  signal: ReturnType<typeof useAudioLevel>["signal"]
 ) => {
   if (signal === "signal") return translate("Sound detected")
   if (signal === "listening") return translate("Waiting for sound…")
-  if (signal === "muted") return translate("Microphone muted")
-  if (signal === "silent")
+  if (signal === "unavailable") return translate("Audio meter unavailable")
+  if (signal === "muted" && source === "microphone") return translate("Microphone muted")
+  if (signal === "silent" || signal === "muted")
     return source === "shared"
       ? translate("No shared sound for 5s. Play audio and check your selected source.")
       : translate("No mic signal. Check the selected input or speak closer.")
   return ""
+}
+
+function InputLevel({
+  source, meter, fill, signal,
+}: {
+  source: "microphone" | "shared"
+} & ReturnType<typeof useAudioLevel>) {
+  const t = useTranslation()
+  const message = signalMessage(source, signal)
+  return (
+    <>
+      <span ref={fill} aria-hidden="true" className="level-fill" />
+      <meter
+        className="sr-only"
+        ref={meter}
+        min={0}
+        max={1}
+        value={0}
+        aria-label={source === "microphone" ? t("Microphone level") : t("Shared audio level")}
+        aria-valuetext={message}
+      />
+      <small className={signal === "muted" || signal === "unavailable" ? "level-warning" : "sr-only"}>
+        {message}
+      </small>
+    </>
+  )
 }
 
 function ExtraOptions({ live, children }: { live: boolean; children: React.ReactNode }) {
@@ -103,9 +127,7 @@ export function UploadDialog({
   const [urgent, setUrgent] = useState(false)
   const [videoSource, setVideoSource] = useState<"camera" | "screen" | null>(null)
   const [addMicrophone, setAddMicrophone] = useState(true)
-  const captureMode = source === "file" ? "file"
-    : videoSource === "camera" && !addMicrophone ? "camera-only"
-    : videoSource ?? "microphone"
+  const captureMode = source === "file" ? "file" : videoSource ?? "microphone"
   const [deviceStatus, setDeviceStatus] = useState("")
   const initialProvider = finalProvider(
     source === "live" ? user?.recording_preset : "auto", transcriptionApiAvailable
@@ -127,20 +149,28 @@ export function UploadDialog({
   const unavailableApi = transcriptionProvider === "openai" && !transcriptionApiAvailable && !uploadDraftActive
   const blocked = captureHasAudio !== false &&
     (unavailableApi || (inferenceOffline && transcriptionProvider === "local" && !queue.checked))
-  const [pendingAction, setPendingAction] = useState<"inputs" | "test" | "record" | null>(null)
+  const [pendingAction, setPendingAction] = useState<"inputs" | "record" | null>(null)
   const capturePending = pendingAction !== null
   const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([])
   const [audioDeviceId, setAudioDeviceId] = useState("__default__")
   const [microphoneMuted, setMicrophoneMuted] = useState(false)
-  const [microphoneAvailable, setMicrophoneAvailable] = useState(false)
-  const [selectedScreen, setSelectedScreen] = useState<MediaStream | null>(null)
-  const [audioTestActive, setAudioTestActive] = useState(false)
-  const [microphoneSignal, setMicrophoneSignal] = useState<
-    "idle" | "listening" | "signal" | "silent" | "muted"
-  >("idle")
-  const [sharedSignal, setSharedSignal] = useState<
-    "idle" | "listening" | "signal" | "silent"
-  >("idle")
+  const setup = source === "live" && !file && !recording
+  const {
+    track: mic,
+    prepare: prepareMic,
+    release: releaseMic,
+    error: micError,
+    setEnabled: enableMic,
+  } = useCaptureInput()
+  const video = useCaptureInput()
+  const loopback = useCaptureInput()
+  const { release: releaseVideo } = video
+  const { release: releaseLoopback } = loopback
+  const shared = videoSource === "screen" && shareAudio
+    ? computerInput ? loopback.track : video.audio
+    : undefined
+  const { meter: microphoneLevel, fill: microphoneFill, signal: microphoneSignal } = useAudioLevel(mic)
+  const { meter: sharedLevel, fill: sharedFill, signal: sharedSignal } = useAudioLevel(shared)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [transcriptStream, setTranscriptStream] = useState<MediaStream | null>(
     null
@@ -151,13 +181,7 @@ export function UploadDialog({
   const abort = useRef<AbortController | null>(null)
   const draft = useRef<{ id: string; projectId: string } | null>(null)
   const projectIdRef = useRef(project.id)
-  const mediaStream = useRef<MediaStream | null>(null)
-  const microphoneStream = useRef<MediaStream | null>(null)
   const recordingStream = useRef<MediaStream | null>(null)
-  const sharedLevel = useRef<HTMLMeterElement>(null)
-  const microphoneLevel = useRef<HTMLMeterElement>(null)
-  const levelTimer = useRef<number | undefined>(undefined)
-  const microphoneLevelTimer = useRef<number | undefined>(undefined)
   const recordingTimer = useRef<number | undefined>(undefined)
   const recordingStartedAt = useRef<number | null>(null)
   const leavingCapture = useRef(false)
@@ -199,67 +223,23 @@ export function UploadDialog({
     }
   }, [])
 
-  const clearAudioMonitors = useCallback(() => {
-    window.clearInterval(levelTimer.current)
-    window.clearInterval(microphoneLevelTimer.current)
-    levelTimer.current = undefined
-    microphoneLevelTimer.current = undefined
-    if (sharedLevel.current) sharedLevel.current.value = 0
-    if (microphoneLevel.current) microphoneLevel.current.value = 0
-  }, [])
+  const requestMicrophone = useCallback(() => {
+    void prepareMic(
+      "audio",
+      () => navigator.mediaDevices.getUserMedia({
+        audio: audioDeviceId === "__default__" ? true : { deviceId: { exact: audioDeviceId } },
+      }),
+      "Allow microphone access in your browser and try again.",
+      "Microphone disconnected. Check your device before recording again."
+    )
+  }, [audioDeviceId, prepareMic])
 
-  const monitorAudio = async (
-    stream: MediaStream,
-    kind: "microphone" | "shared"
-  ) => {
-    const track = stream
-      .getAudioTracks()
-      .find((item) => item.readyState === "live")
-    const setSignal =
-      kind === "microphone" ? setMicrophoneSignal : setSharedSignal
-    const meter = kind === "microphone" ? microphoneLevel : sharedLevel
-    if (!track) {
-      setSignal("silent")
-      return
-    }
-    const context = captureAudioContext.current ?? new AudioContext()
-    captureAudioContext.current = context
-    await context.resume()
-    if (context !== captureAudioContext.current) return
-    const analyser = context.createAnalyser()
-    analyser.fftSize = 2048
-    context.createMediaStreamSource(stream).connect(analyser)
-    const samples = new Float32Array(analyser.fftSize)
-    const startedAt = Date.now()
-    let lastSignalAt = 0
-    setSignal("listening")
-    const timer = window.setInterval(() => {
-      analyser.getFloatTimeDomainData(samples)
-      let sum = 0
-      for (const sample of samples) sum += sample * sample
-      const rms = Math.sqrt(sum / samples.length)
-      if (meter.current) meter.current.value = Math.min(1, rms * 16)
-      const now = Date.now()
-      if (kind === "microphone" && (!track.enabled || track.muted)) {
-        setMicrophoneSignal("muted")
-        if (meter.current) meter.current.value = 0
-        return
-      }
-      if (kind === "shared" && track.muted) {
-        setSignal("silent")
-        if (meter.current) meter.current.value = 0
-        return
-      }
-      if (rms >= 0.006) {
-        lastSignalAt = now
-        setSignal("signal")
-      } else if (now - (lastSignalAt || startedAt) >= 5000) {
-        setSignal("silent")
-      }
-    }, 150)
-    if (kind === "microphone") microphoneLevelTimer.current = timer
-    else levelTimer.current = timer
-  }
+  useEffect(() => {
+    if (!open || !setup || !addMicrophone) return
+    // Defer until mount is confirmed, including React's Strict Mode remount.
+    const timer = window.setTimeout(requestMicrophone, 0)
+    return () => window.clearTimeout(timer)
+  }, [open, setup, addMicrophone, project.id, requestMicrophone])
 
   const revealMicrophones = async () => {
     if (capturePending) return
@@ -267,24 +247,9 @@ export function UploadDialog({
     setPendingAction("inputs")
     setCaptureError(null)
     try {
-      const input = microphoneStream.current
-        ?.getAudioTracks()
-        .some((track) => track.readyState === "live")
-        ? microphoneStream.current
-        : await navigator.mediaDevices.getUserMedia({
-            audio:
-              audioDeviceId !== "__default__"
-                ? { deviceId: { exact: audioDeviceId } }
-                : true,
-          })
-      if (token !== captureRequestToken.current || !open) {
-        input.getTracks().forEach((track) => track.stop())
-        return
-      }
-      await refreshAudioInputs()
-      if (input !== microphoneStream.current) {
-        input.getTracks().forEach((track) => track.stop())
-      }
+      const input = await navigator.mediaDevices.getUserMedia({audio:true})
+      input.getTracks().forEach(track => track.stop())
+      if (token === captureRequestToken.current && open) await refreshAudioInputs()
     } catch {
       setCaptureError(t("Allow microphone access to list your devices."))
     } finally {
@@ -293,30 +258,20 @@ export function UploadDialog({
   }
 
   const releaseCapture = useCallback(() => {
-    recordingStream.current
-      ?.getTracks()
-      .filter((track) => !mediaStream.current?.getTracks().includes(track))
-      .forEach((track) => track.stop())
-    mediaStream.current?.getTracks().forEach((track) => track.stop())
-    microphoneStream.current?.getTracks().forEach((track) => track.stop())
-    clearAudioMonitors()
+    recordingStream.current?.getTracks().forEach(track => track.stop())
+    releaseMic()
+    releaseVideo()
+    releaseLoopback()
     window.clearInterval(recordingTimer.current)
     if (captureAudioContext.current) void captureAudioContext.current.close()
-    setSelectedScreen(null)
-    mediaStream.current = null
-    microphoneStream.current = null
     recordingStream.current = null
     captureAudioContext.current = null
     recordingStartedAt.current = null
     setTranscriptStream(null)
     setMicrophoneMuted(false)
-    setMicrophoneAvailable(false)
-    setAudioTestActive(false)
-    setMicrophoneSignal("idle")
-    setSharedSignal("idle")
     if (capturePreview.current) capturePreview.current.srcObject = null
     setRecording(false)
-  }, [clearAudioMonitors])
+  }, [releaseMic, releaseVideo, releaseLoopback])
 
   const stopCapture = () => {
     if (mediaRecorder.current?.state === "recording") {
@@ -327,11 +282,11 @@ export function UploadDialog({
   }
 
   useEffect(() => {
-    if ((recording || selectedScreen) && capturePreview.current && mediaStream.current) {
-      capturePreview.current.srcObject = mediaStream.current
+    if (capturePreview.current && video.track) {
+      capturePreview.current.srcObject = new MediaStream([video.track])
       void capturePreview.current.play().catch(() => undefined)
     }
-  }, [recording, captureMode, selectedScreen])
+  }, [recording, video.track])
 
   useEffect(() => {
     if (source !== "live" || !open || !navigator.mediaDevices?.enumerateDevices)
@@ -341,7 +296,7 @@ export function UploadDialog({
     navigator.mediaDevices.addEventListener?.("devicechange", refresh)
     return () =>
       navigator.mediaDevices.removeEventListener?.("devicechange", refresh)
-  }, [source, open, refreshAudioInputs])
+  }, [source, open, mic, refreshAudioInputs])
 
   useEffect(
     () => () => {
@@ -468,18 +423,9 @@ export function UploadDialog({
   ])
 
   const toggleMicrophone = () => {
-    const microphone = microphoneStream.current
-    const tracks =
-      microphone
-        ?.getAudioTracks()
-        .filter((track) => track.readyState === "live") ?? []
-    if (!tracks.length) return
-    const enable = !tracks[0].enabled
-    tracks.forEach((track) => {
-      track.enabled = enable
-    })
-    setMicrophoneMuted(!enable)
-    setMicrophoneSignal(enable ? "listening" : "muted")
+    if (mic?.readyState !== "live") return
+    enableMic(microphoneMuted)
+    setMicrophoneMuted(!microphoneMuted)
   }
 
   const requestLeave = () => {
@@ -552,175 +498,56 @@ export function UploadDialog({
     mutation.reset()
   }
 
-  const stopAudioTest = () => {
-    if (recording) return
-    captureRequestToken.current++
-    releaseCapture()
-    setPendingAction(null)
-    setCaptureMessage(null)
-  }
-
-  const resetAudioSelection = () => {
-    // A video-only selection is independent of the pending audio choice.
-    if (!selectedScreen || audioTestActive || selectedScreen.getAudioTracks().length)
-      stopAudioTest()
-  }
-
-  const requestScreen = async (isCurrent: () => boolean) => {
-    const browserAudio = shareAudio && !computerInput
+  const requestVideo = (value: "camera" | "screen", includeAudio: boolean) => {
+    if (value === "camera") {
+      void video.prepare("video", () => navigator.mediaDevices.getUserMedia({
+        video: true, audio: false,
+      }), "Camera unavailable. Check your permissions and try again.")
+      return
+    }
+    // The browser picker needs the user gesture that selected Screen.
     const options = {
-      video: browserAudio ? { displaySurface: "browser" } : true,
-      audio: browserAudio,
-      systemAudio: browserAudio ? "include" : "exclude",
-      windowAudio: browserAudio ? "window" : "exclude",
+      video: includeAudio ? { displaySurface: "browser" } : true,
+      audio: includeAudio,
+      systemAudio: includeAudio ? "include" : "exclude",
+      windowAudio: includeAudio ? "window" : "exclude",
       selfBrowserSurface: "exclude",
     }
-    const prepared = mediaStream.current
-    const screen = prepared?.getVideoTracks()[0]?.readyState === "live"
-      ? prepared
-      : await navigator.mediaDevices.getDisplayMedia(options)
-    try {
-      if (!isCurrent()) throw new Error(t("Screen sharing cancelled."))
-      const video = screen.getVideoTracks()[0]
-      if (video?.readyState !== "live")
-        throw new Error(t("Screen sharing ended. Choose the screen again."))
-      if (screen !== prepared) {
-        mediaStream.current = screen
-        setSelectedScreen(screen)
-        video.addEventListener("ended", () => {
-          if (mediaStream.current !== screen || recordingStream.current) return
-          captureRequestToken.current++
-          releaseCapture()
-          setCaptureError(t("Screen sharing ended. Choose the screen again."))
-        }, { once: true })
-      }
-      if (!shareAudio || (computerInput && screen !== prepared)) {
-        for (const track of screen.getAudioTracks()) {
-          screen.removeTrack(track)
-          track.stop()
-        }
-      }
-      if (shareAudio && computerInput && !screen.getAudioTracks().length) {
-        const input = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            deviceId: { exact: computerInput },
-            echoCancellation: false,
-            noiseSuppression: false,
-            autoGainControl: false,
-          },
-        })
-        for (const track of input.getAudioTracks()) screen.addTrack(track)
-        if (!isCurrent() || screen.getVideoTracks()[0]?.readyState !== "live")
-          throw new Error(t("Screen sharing ended. Choose the screen again."))
-      }
-      const shared = screen.getAudioTracks()[0]
-      if (shareAudio && (shared?.readyState !== "live" || !shared.enabled)) {
-        if (computerInput)
-          throw new Error(t("Computer audio input unavailable. Select another input."))
-        for (const track of screen.getAudioTracks()) {
-          screen.removeTrack(track)
-          track.stop()
-        }
-        return null
-      }
-      return screen
-    } catch (error) {
-      screen.getTracks().forEach((track) => track.stop())
-      throw error
-    }
+    void video.prepare(
+      "video",
+      () => navigator.mediaDevices.getDisplayMedia(options),
+      typeof navigator.mediaDevices?.getDisplayMedia === "function"
+        ? "Screen sharing cancelled."
+        : "Screen capture is not supported in this browser.",
+      "Screen sharing ended. Choose the screen again."
+    )
   }
 
-  const testAudio = async () => {
-    if (capturePending || recording) return
-    if (!window.isSecureContext) {
-      setCaptureError(t("Audio tests require HTTPS or localhost."))
-      return
+  const { prepare: prepareLoopback } = loopback
+  const requestLoopback = useCallback(() => {
+    void prepareLoopback("audio", () => navigator.mediaDevices.getUserMedia({
+      audio: {
+        deviceId: { exact: computerInput },
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      },
+    }), "Computer audio input unavailable. Select another input.")
+  }, [computerInput, prepareLoopback])
+
+  useEffect(() => {
+    if (!video.track || videoSource !== "screen" || !shareAudio || !computerInput) return
+    const timer = window.setTimeout(requestLoopback, 0)
+    return () => {
+      window.clearTimeout(timer)
+      releaseLoopback()
     }
-    const needsMicrophone =
-      captureMode === "microphone" ||
-      captureMode === "camera" ||
-      (captureMode === "screen" && addMicrophone)
-    const needsSharedAudio = captureMode === "screen" && shareAudio
-    if (!needsMicrophone && !needsSharedAudio) return
-    if (needsMicrophone && !navigator.mediaDevices?.getUserMedia) {
-      setCaptureError(t("Audio input is not supported in this browser."))
-      return
-    }
-    clearAudioMonitors()
-    if (captureAudioContext.current) {
-      void captureAudioContext.current.close().catch(() => undefined)
-      captureAudioContext.current = null
-    }
-    setAudioTestActive(false)
-    setMicrophoneSignal("idle")
-    setSharedSignal("idle")
-    setCaptureError(null)
-    setCaptureMessage(null)
-    setPendingAction("test")
-    const requestToken = ++captureRequestToken.current
-    const requestIsCurrent = () =>
-      requestToken === captureRequestToken.current && open
-    const microphoneConstraint: MediaTrackConstraints =
-      audioDeviceId !== "__default__"
-        ? { deviceId: { exact: audioDeviceId } }
-        : {}
-    try {
-      if (needsSharedAudio) {
-        if (!navigator.mediaDevices.getDisplayMedia) {
-          setCaptureError(
-            t("Screen audio testing is not supported in this browser.")
-          )
-          return
-        }
-        const screen = await requestScreen(requestIsCurrent)
-        if (!screen) return
-        if (!requestIsCurrent()) {
-          releaseCapture()
-          return
-        }
-        await monitorAudio(screen, "shared")
-        if (!requestIsCurrent()) return
-      }
-      if (needsMicrophone) {
-        const microphone = microphoneStream.current
-          ?.getAudioTracks()
-          .some((track) => track.readyState === "live")
-          ? microphoneStream.current
-          : await navigator.mediaDevices.getUserMedia({
-              audio: microphoneConstraint,
-            })
-        microphoneStream.current = microphone
-        if (!requestIsCurrent()) {
-          releaseCapture()
-          return
-        }
-        await monitorAudio(microphone, "microphone")
-      } else {
-        setMicrophoneSignal("idle")
-      }
-      if (!needsSharedAudio) {
-        setSharedSignal("idle")
-      }
-      if (!requestIsCurrent()) {
-        releaseCapture()
-        return
-      }
-      setAudioTestActive(true)
-      void refreshAudioInputs()
-    } catch (error) {
-      releaseCapture()
-      if (requestIsCurrent())
-        setCaptureError(
-          error instanceof DOMException && error.name === "NotAllowedError"
-            ? t("Permission was denied. Allow the selected audio source and try again.")
-            : error instanceof Error
-              ? error.message
-              : t("Could not test audio. Check your browser permissions and try again.")
-        )
-    } finally {
-      setPendingAction(null)
-    }
-  }
+  }, [video.track, videoSource, shareAudio, computerInput, requestLoopback, releaseLoopback])
+
+  const inputsReady =
+    (!addMicrophone || mic?.readyState === "live") &&
+    (!videoSource || video.track?.readyState === "live") &&
+    (videoSource !== "screen" || !shareAudio || shared?.readyState === "live")
 
   const startCapture = async () => {
     setCaptureError(null)
@@ -737,7 +564,7 @@ export function UploadDialog({
       )
       return
     }
-    if (captureStartPending.current) return
+    if (captureStartPending.current || !inputsReady || duplicateInput) return
     if (!maxUploadBytes) {
       setCaptureError(
         t("Upload settings are unavailable. Wait for them to load before recording.")
@@ -750,216 +577,34 @@ export function UploadDialog({
     const requestToken = ++captureRequestToken.current
     const requestIsCurrent = () =>
       requestToken === captureRequestToken.current && open
-    const microphoneConstraint: MediaTrackConstraints =
-      audioDeviceId !== "__default__"
-        ? { deviceId: { exact: audioDeviceId } }
-        : {}
-
-    clearAudioMonitors()
-    if (captureAudioContext.current) {
-      void captureAudioContext.current.close().catch(() => undefined)
-      captureAudioContext.current = null
-    }
-    setAudioTestActive(false)
-    setMicrophoneSignal("idle")
-    setSharedSignal("idle")
-
     try {
-      let stream: MediaStream
-      if (captureMode === "screen") {
-        if (!navigator.mediaDevices.getDisplayMedia) {
-          setCaptureError(t("Screen capture is not supported in this browser."))
-          return
-        }
-        const screen = await requestScreen(requestIsCurrent)
-        if (!screen || !requestIsCurrent()) return
-        stream = screen
-        if (!shareAudio) {
-          setCaptureMessage(
-            addMicrophone
-              ? t("Only your microphone will be recorded.")
-              : t("Screen only. This recording will have no sound.")
-          )
-        }
-      } else if (captureMode === "camera") {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: true,
-          audio: false,
-        })
-        mediaStream.current = stream
-        if (!requestIsCurrent()) {
-          releaseCapture()
-          return
-        }
-        const preparedMicrophone = microphoneStream.current
-          ?.getAudioTracks()
-          .some((track) => track.readyState === "live")
-          ? microphoneStream.current
-          : await navigator.mediaDevices.getUserMedia({
-              audio: microphoneConstraint,
-            })
-        microphoneStream.current = preparedMicrophone
-        if (!requestIsCurrent()) {
-          releaseCapture()
-          return
-        }
-      } else if (captureMode === "camera-only") {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: true,
-          audio: false,
-        })
-        mediaStream.current = stream
-        if (!requestIsCurrent()) {
-          releaseCapture()
-          return
-        }
-      } else {
-        const preparedMicrophone = microphoneStream.current
-          ?.getAudioTracks()
-          .some((track) => track.readyState === "live")
-          ? microphoneStream.current
-          : await navigator.mediaDevices.getUserMedia({
-              audio: microphoneConstraint,
-            })
-        stream = preparedMicrophone
-        microphoneStream.current = stream
-        mediaStream.current = stream
-        if (!requestIsCurrent()) {
-          releaseCapture()
-          return
-        }
+      // Wrap the exact preview tracks. Only the two-source audio mix needs a new track.
+      const tracks = video.track ? [video.track] : []
+      if (captureMode === "screen" && !shareAudio) {
+        setCaptureMessage(addMicrophone
+          ? t("Only your microphone will be recorded.")
+          : t("Screen only. This recording will have no sound."))
       }
-
-      if (captureMode === "screen" && addMicrophone) {
-        const microphone = microphoneStream.current
-          ?.getAudioTracks()
-          .some((track) => track.readyState === "live")
-          ? microphoneStream.current
-          : await navigator.mediaDevices.getUserMedia({
-              audio: microphoneConstraint,
-            })
-        microphoneStream.current = microphone
-        if (!requestIsCurrent()) {
-          releaseCapture()
-          return
-        }
-      }
-      if (
-        captureMode !== "screen" &&
-        captureMode !== "camera-only" &&
-        (captureMode === "camera"
-          ? !microphoneStream.current
-              ?.getAudioTracks()
-              .some((track) => track.readyState === "live")
-          : stream.getAudioTracks().length === 0)
-      ) {
-        releaseCapture()
-        setCaptureError(
-          t("No microphone audio track is available. Check the browser permission and try again.")
-        )
-        return
-      }
-
-      if (
-        captureMode === "screen" &&
-        !stream.getVideoTracks().some((track) => track.readyState === "live")
-      ) {
-        releaseCapture()
-        setCaptureError(
-          t("Screen sharing ended before recording started. Choose the screen again.")
-        )
-        return
-      }
-      if (
-        (captureMode === "screen" || captureMode === "camera") &&
-        addMicrophone &&
-        !microphoneStream.current
-          ?.getAudioTracks()
-          .some((track) => track.readyState === "live")
-      ) {
-        releaseCapture()
-        setCaptureError(
-          t("Microphone unavailable. Check permissions or turn off the microphone.")
-        )
-        return
-      }
-      if (
-        captureMode === "screen" &&
-        shareAudio &&
-        computerInput &&
-        microphoneStream.current?.getAudioTracks()[0]?.getSettings()
-          .deviceId === computerInput
-      ) {
-        throw new Error(
-          t("Choose different inputs for computer audio and microphone.")
-        )
-      }
-      let recorderStream = stream
-      if (captureMode === "screen") {
-        const shared = stream.getAudioTracks()[0]
-        const microphone = microphoneStream.current
-        if (shareAudio) {
-          const context = captureAudioContext.current ?? new AudioContext()
-          captureAudioContext.current = context
-          await context.resume()
-          if (!requestIsCurrent()) {
-            releaseCapture()
-            return
-          }
-          if (shared.readyState !== "live" || context.state !== "running") {
-            releaseCapture()
-            setCaptureError(
-              t("Shared audio is unavailable. Please share the meeting tab again.")
-            )
-            return
-          }
-          const source = context.createMediaStreamSource(stream)
-          if (microphone) {
-            const mix = context.createMediaStreamDestination()
-            source.connect(mix)
-            context.createMediaStreamSource(microphone).connect(mix)
-            recorderStream = new MediaStream([
-              ...stream.getVideoTracks(),
-              ...mix.stream.getAudioTracks(),
-            ])
-          }
-        } else {
-          recorderStream = new MediaStream([
-            ...stream.getVideoTracks(),
-            ...(microphone?.getAudioTracks() ?? []),
-          ])
-        }
-      } else if (captureMode === "camera") {
-        recorderStream = new MediaStream([
-          ...stream.getVideoTracks(),
-          ...(microphoneStream.current?.getAudioTracks() ?? []),
-        ])
-      }
-      const microphoneMeterStream = microphoneStream.current
-      const microphoneTrack = microphoneMeterStream?.getAudioTracks()[0]
-      if (microphoneMeterStream && microphoneTrack) {
-        setMicrophoneAvailable(true)
-        microphoneTrack.addEventListener(
-          "ended",
-          () => {
-            if (!requestIsCurrent()) return
-            setMicrophoneAvailable(false)
-            setCaptureError(
-              t("Microphone disconnected. Check your device before recording again.")
-            )
-          },
-          { once: true }
-        )
-        await monitorAudio(microphoneMeterStream, "microphone")
-        if (!requestIsCurrent()) {
-          releaseCapture()
-          return
-        }
-      }
-      if (captureMode === "screen" && shareAudio)
-        await monitorAudio(stream, "shared")
-      if (!requestIsCurrent()) return
-      setAudioTestActive(false)
+      if (shared && mic) {
+        const context = new AudioContext()
+        captureAudioContext.current = context
+        await context.resume()
+        if (!requestIsCurrent()) return
+        if (shared.readyState !== "live" || context.state !== "running")
+          throw new Error(t("Shared audio is unavailable. Please share the meeting tab again."))
+        const mix = context.createMediaStreamDestination()
+        for (const track of [shared, mic])
+          context.createMediaStreamSource(new MediaStream([track])).connect(mix)
+        tracks.push(...mix.stream.getAudioTracks())
+      } else if (shared) tracks.push(shared)
+      else if (mic) tracks.push(mic)
+      if (mic?.readyState === "ended" || video.track?.readyState === "ended")
+        throw new Error(t("Could not start recording. Check your browser permissions and try again."))
+      const recorderStream = new MediaStream(tracks)
+      mic?.addEventListener("ended", () => {
+        if (requestIsCurrent())
+          setCaptureError(t("Microphone disconnected. Check your device before recording again."))
+      }, { once: true })
 
       const preferredMime = (
         captureMode === "microphone"
@@ -1084,7 +729,7 @@ export function UploadDialog({
         clearUploadDraft()
         mutation.reset()
       }
-      stream.getVideoTracks().forEach((track) => {
+      recorderStream.getVideoTracks().forEach((track) => {
         track.addEventListener(
           "ended",
           () => {
@@ -1093,8 +738,8 @@ export function UploadDialog({
           { once: true }
         )
       })
-      if (captureMode === "screen" && shareAudio) {
-        stream.getAudioTracks()[0].addEventListener(
+      if (shared) {
+        shared.addEventListener(
           "ended",
           () => {
             if (recorder.state !== "recording") return
@@ -1116,8 +761,13 @@ export function UploadDialog({
           )
       }, 1000)
     } catch (error) {
-      releaseCapture()
-      if (requestIsCurrent())
+      if (requestIsCurrent()) {
+        void captureAudioContext.current?.close()
+        captureAudioContext.current = null
+        recordingStream.current = null
+        mediaRecorder.current = null
+        setRecording(false)
+        setTranscriptStream(null)
         setCaptureError(
           error instanceof DOMException && error.name === "NotAllowedError"
             ? t("Permission was denied. Allow access to the selected device and try again.")
@@ -1125,12 +775,12 @@ export function UploadDialog({
               ? error.message
               : t("Could not start recording. Check your browser permissions and try again.")
         )
+      }
     } finally {
       captureStartPending.current = false
       setPendingAction(null)
     }
   }
-  const setup = source === "live" && !file && !recording
   const audioEnabled = addMicrophone || (videoSource === "screen" && shareAudio)
   // Never change providers mid-stream or silently enable a paid fallback.
   if (setup && !capturePending) {
@@ -1149,7 +799,7 @@ export function UploadDialog({
     setDiarize(false)
   }
   const needsScreenAudio = Boolean(
-    selectedScreen && shareAudio && !computerInput && !selectedScreen.getAudioTracks().length
+    videoSource === "screen" && video.track && shareAudio && !computerInput && !shared
   )
   useEffect(() => {
     if (needsScreenAudio && !capturePending)
@@ -1160,13 +810,15 @@ export function UploadDialog({
     shareAudio &&
     addMicrophone &&
     !!computerInput &&
-    computerInput === audioDeviceId
+    (computerInput === audioDeviceId || mic?.getSettings().deviceId === computerInput)
   const compactReview = source === "live" && !blocked && !queue.checked
   const showOptions = !compactReview || reviewOptions
   const finalLabel = transcriptionProvider === "openai" ? "OpenAI"
     : transcriptionProvider === "device" ? t("On device") : t("Self-hosted")
   const changeVideo = (value: "camera" | "screen" | null) => {
-    stopAudioTest()
+    releaseLoopback()
+    if (value) requestVideo(value, true)
+    else releaseVideo()
     setShareAudio(true)
     setComputerInput("")
     if (!value) setAddMicrophone(true)
@@ -1178,6 +830,7 @@ export function UploadDialog({
     setAdvanced(false)
     setDiarize(false)
     setElapsedSeconds(0)
+    if (videoSource) requestVideo(videoSource, shareAudio && !computerInput)
     selectFile(null)
   }
   const formContent = (
@@ -1193,66 +846,100 @@ export function UploadDialog({
         <CaptureInputs
           video={videoSource}
           microphone={addMicrophone}
+          microphonePreview={addMicrophone && (
+            mic ? (
+              <InputLevel source="microphone" meter={microphoneLevel} fill={microphoneFill} signal={microphoneSignal} />
+            ) : micError ? (
+              <div className="input-retry">
+                <p role="alert">{t(micError)}</p>
+                <Button type="button" variant="outline" size="sm" onClick={requestMicrophone}>
+                  {t("Retry microphone")}
+                </Button>
+              </div>
+            ) : <small role="status">{t("Waiting for microphone access…")}</small>
+          )}
           pending={capturePending}
           onVideo={changeVideo}
           onMicrophone={(enabled) => {
-            resetAudioSelection()
+            if (!enabled) releaseMic()
             setAddMicrophone(enabled)
             setCaptureError(null)
           }}
         />
       )}
-      {setup && selectedScreen && (
+      {setup && videoSource && (
         <section className="screen-selection">
-          <video ref={capturePreview} className="capture-preview" autoPlay muted playsInline />
-          <strong role="status">{t("Screen selected · Not recording yet")}</strong>
-          {needsScreenAudio && <p role="alert">{t(missingScreenAudio)}</p>}
-          <div className="flex flex-wrap gap-2">
-            {needsScreenAudio && (
-              <Button type="button" size="sm" disabled={capturePending}
-                onClick={() => {
-                  stopAudioTest()
-                  void testAudio()
-                }}>
-                {t("Choose a tab with audio")}
+          {video.track && (
+            <>
+              <video ref={capturePreview} className="capture-preview" autoPlay muted playsInline
+                aria-label={videoSource === "camera" ? t("Camera preview") : t("Screen preview")} />
+              <div className="preview-caption">
+                <small role="status">{t("Preview")}</small>
+                {videoSource === "screen" && (
+                  <Button type="button" size="sm" variant="ghost" disabled={capturePending}
+                    onClick={() => changeVideo(null)}>
+                    {t("Stop sharing")}
+                  </Button>
+                )}
+              </div>
+            </>
+          )}
+          {(video.pending || loopback.pending) && <p role="status">{t("Waiting for device permission…")}</p>}
+          {video.error && (
+            <div className="input-retry">
+              <p role="alert">{t(video.error)}</p>
+              <Button type="button" size="sm" onClick={() => requestVideo(videoSource, shareAudio && !computerInput)}>
+                {t("Retry")}
               </Button>
-            )}
-            <Button type="button" size="sm" variant="outline" disabled={capturePending}
-              onClick={stopAudioTest}>
-              {t("Stop sharing")}
-            </Button>
-          </div>
+            </div>
+          )}
+          {videoSource === "screen" && video.track && (
+            <div className="screen-sound">
+              <label>
+                {t("Include shared audio")}
+                <input
+                  type="checkbox"
+                  checked={shareAudio}
+                  disabled={capturePending}
+                  onChange={(event) => {
+                    if (!event.target.checked) {
+                      video.removeAudio()
+                      releaseLoopback()
+                    }
+                    setShareAudio(event.target.checked)
+                    setComputerInput("")
+                    setCaptureError(null)
+                  }}
+                />
+              </label>
+              {shared && <InputLevel source="shared" meter={sharedLevel} fill={sharedFill} signal={sharedSignal} />}
+              {computerInput && <small>{t("Records all sound routed to the selected input.")}</small>}
+            </div>
+          )}
+          {loopback.error && (
+            <div className="input-retry">
+              <p role="alert">{t(loopback.error)}</p>
+              <Button type="button" size="sm" onClick={requestLoopback}>
+                {t("Retry")}
+              </Button>
+            </div>
+          )}
+          {needsScreenAudio && (
+            <div className="input-retry missing-sound">
+              <p role="alert">{t("No shared audio.")}</p>
+              <Button type="button" size="sm" variant="link" disabled={capturePending}
+                aria-label={t("Choose a tab with audio")}
+                onClick={() => requestVideo("screen", true)}>
+                {t("Change tab")}
+              </Button>
+            </div>
+          )}
         </section>
       )}
-      {captureMode === "screen" && setup && (
-        <label className="priority-option">
-          <input
-            type="checkbox"
-            checked={shareAudio}
-            disabled={capturePending}
-            onChange={(event) => {
-              resetAudioSelection()
-              setShareAudio(event.target.checked)
-              setComputerInput("")
-              setCaptureError(null)
-            }}
-          />
-          <span>
-            {t("Include shared audio")}
-            <small>
-              {shareAudio
-                ? computerInput
-                  ? t("Records all sound routed to the selected input.")
-                  : t("Select the meeting tab and enable tab audio in Chrome or Edge.")
-                : t("Other participants will not be recorded.")}
-            </small>
-          </span>
-        </label>
-      )}
-      {captureMode === "screen" && setup && shareAudio && (advanced || needsScreenAudio || computerInput) && (
+      {captureMode === "screen" && setup && video.track && shareAudio && (advanced || needsScreenAudio || computerInput) && (
         <details
           className="computer-audio-input"
-          open={!!computerInput || needsScreenAudio}
+          open={!!computerInput}
         >
           <summary>{t("Computer audio input")}</summary>
           <small>
@@ -1278,17 +965,21 @@ export function UploadDialog({
                   })),
               ]}
               onChange={(value) => {
-                resetAudioSelection()
+                const next = value === "__browser__" ? "" : value
+                if (next === computerInput) return
+                video.removeAudio()
+                releaseLoopback()
+                setComputerInput(next)
                 setCaptureError(null)
-                setComputerInput(value === "__browser__" ? "" : value)
               }}
             />
           ) : (
             <Button
               type="button"
               variant="outline"
-              disabled={capturePending}
-              aria-busy={pendingAction === "inputs"} onClick={() => void revealMicrophones()}
+              disabled={capturePending || (addMicrophone && !micError)}
+              aria-busy={pendingAction === "inputs"}
+              onClick={addMicrophone ? requestMicrophone : () => void revealMicrophones()}
             >
               {t("Show audio inputs")}
             </Button>
@@ -1317,7 +1008,6 @@ export function UploadDialog({
             aria-expanded={advanced}
             disabled={capturePending}
             onClick={() => {
-              if (audioTestActive) stopAudioTest()
               setAdvanced(!advanced)
             }}
           >
@@ -1335,7 +1025,7 @@ export function UploadDialog({
                   value={audioDeviceId}
                   disabled={recording || capturePending || mutation.isPending}
                   onChange={(value) => {
-                    resetAudioSelection()
+                    if (value !== audioDeviceId) releaseMic()
                     setAudioDeviceId(value)
                   }}
                   className="w-full"
@@ -1352,8 +1042,8 @@ export function UploadDialog({
               <Button
                 type="button"
                 variant="outline"
-                disabled={capturePending}
-                aria-busy={pendingAction === "inputs"} onClick={() => void revealMicrophones()}
+                disabled={capturePending || !micError}
+                onClick={requestMicrophone}
               >
                 <Mic size={15} /> {t("Enable microphone selection")}
               </Button>
@@ -1445,7 +1135,7 @@ export function UploadDialog({
                   <small>{signalMessage("shared", sharedSignal)}</small>
                 </label>
               )}
-              {recording && microphoneAvailable && (
+              {recording && mic && (
                 <div className="live-microphone-controls">
                   <Button
                     type="button"
@@ -1490,73 +1180,6 @@ export function UploadDialog({
             </p>
           )}
           {setup && advanced && audioEnabled && (
-            <section className="audio-test-panel" aria-label={t("Audio test")}>
-              <div className="audio-test-heading">
-                <div>
-                  <strong>{t("Check your audio")}</strong>
-                </div>
-                <div className="audio-test-actions">
-                  {audioTestActive ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      disabled={capturePending}
-                      onClick={stopAudioTest}
-                    >
-                      {t("Stop test")}
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={
-                        capturePending || needsScreenAudio || !audioEnabled || duplicateInput
-                      }
-                      aria-busy={pendingAction === "test"}
-                      onClick={() => void testAudio()}
-                    >
-                      <AudioLines size={14} /> {t("Test audio")}
-                    </Button>
-                  )}
-                </div>
-              </div>
-              {audioTestActive && (
-                <div className="audio-test-signals" aria-live="polite">
-                  {(captureMode !== "screen" || addMicrophone) && (
-                    <label className="audio-test-signal">
-                      <span>{t("Microphone")}</span>
-                      <meter
-                        ref={microphoneLevel}
-                        min={0}
-                        max={1}
-                        value={0}
-                        aria-label={t("Microphone test level")}
-                      />
-                      <small>
-                        {signalMessage("microphone", microphoneSignal)}
-                      </small>
-                    </label>
-                  )}
-                  {captureMode === "screen" && shareAudio && (
-                    <label className="audio-test-signal">
-                      <span>{t("Shared audio")}</span>
-                      <meter
-                        ref={sharedLevel}
-                        min={0}
-                        max={1}
-                        value={0}
-                        aria-label={t("Shared audio test level")}
-                      />
-                      <small>{signalMessage("shared", sharedSignal)}</small>
-                    </label>
-                  )}
-                </div>
-              )}
-            </section>
-          )}
-          {setup && advanced && audioEnabled && (
             <label className="advanced-live">
               {t("Live transcription provider")}
               <ValueSelect
@@ -1591,7 +1214,7 @@ export function UploadDialog({
           {setup && (
             <Button
               type="button"
-              disabled={capturePending || needsScreenAudio || duplicateInput}
+              disabled={capturePending || !inputsReady || duplicateInput}
               aria-busy={pendingAction === "record"}
               className="start-recording"
               onClick={() => void startCapture()}
