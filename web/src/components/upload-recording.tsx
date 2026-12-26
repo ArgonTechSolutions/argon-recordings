@@ -5,6 +5,7 @@ import { transcribeOnDevice } from "@/lib/device-transcript"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
+  Check,
   ChevronDown,
   Square,
   ArrowRight,
@@ -36,6 +37,8 @@ import {
   type Project,
   type Recording,
 } from "@/lib/api"
+
+type CameraFacing = "user" | "environment"
 
 const size = (bytes: number) =>
   bytes < 1024 ** 2
@@ -126,6 +129,9 @@ export function UploadDialog({
   const [language, setLanguage] = useState("auto")
   const [urgent, setUrgent] = useState(false)
   const [videoSource, setVideoSource] = useState<"camera" | "screen" | null>(null)
+  const [cameraCount, setCameraCount] = useState(0)
+  const [cameraFacing, setCameraFacing] = useState<CameraFacing>()
+  const [switchFailed, setSwitchFailed] = useState(false)
   const [addMicrophone, setAddMicrophone] = useState(true)
   const captureMode = source === "file" ? "file" : videoSource ?? "microphone"
   const [deviceStatus, setDeviceStatus] = useState("")
@@ -209,16 +215,18 @@ export function UploadDialog({
     setUploadDraftActive(false)
   }, [])
 
-  const refreshAudioInputs = useCallback(async () => {
+  const refreshInputs = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return
     try {
       const devices = await navigator.mediaDevices.enumerateDevices()
+      setCameraCount(devices.filter((device) => device.kind === "videoinput").length)
       setAudioInputs(
         devices.filter(
           (device) => device.kind === "audioinput" && device.deviceId
         )
       )
     } catch {
+      setCameraCount(0)
       setAudioInputs([])
     }
   }, [])
@@ -249,7 +257,7 @@ export function UploadDialog({
     try {
       const input = await navigator.mediaDevices.getUserMedia({audio:true})
       input.getTracks().forEach(track => track.stop())
-      if (token === captureRequestToken.current && open) await refreshAudioInputs()
+      if (token === captureRequestToken.current && open) await refreshInputs()
     } catch {
       setCaptureError(t("Allow microphone access to list your devices."))
     } finally {
@@ -291,12 +299,12 @@ export function UploadDialog({
   useEffect(() => {
     if (source !== "live" || !open || !navigator.mediaDevices?.enumerateDevices)
       return
-    const refresh = () => void refreshAudioInputs()
+    const refresh = () => void refreshInputs()
     refresh()
     navigator.mediaDevices.addEventListener?.("devicechange", refresh)
     return () =>
       navigator.mediaDevices.removeEventListener?.("devicechange", refresh)
-  }, [source, open, mic, refreshAudioInputs])
+  }, [source, open, mic, video.track, refreshInputs])
 
   useEffect(
     () => () => {
@@ -498,11 +506,43 @@ export function UploadDialog({
     mutation.reset()
   }
 
+  const requestCamera = async (target?: CameraFacing) => {
+    const previousId = videoSource === "camera" ? video.track?.getSettings().deviceId : undefined
+    const openCamera = (constraints: MediaTrackConstraints) =>
+      navigator.mediaDevices.getUserMedia({ video: constraints, audio: false })
+    setSwitchFailed(false)
+    let restored = false
+    // prepare releases just the previous video track first. Some phones cannot
+    // open both cameras at once. The microphone stays live across the switch.
+    const track = await video.prepare("video", async (isCurrent) => {
+      const preferred = { facingMode: { ideal: cameraFacing ?? "user" } }
+      if (!target) return openCamera(preferred)
+      try {
+        return await openCamera({ facingMode: { exact: target } })
+      } catch (error) {
+        if (!isCurrent() || !(error instanceof DOMException) ||
+          !["OverconstrainedError", "NotFoundError", "NotReadableError", "AbortError"].includes(error.name))
+          throw error
+        restored = true
+        return openCamera(previousId ? { deviceId: { exact: previousId } } : preferred)
+      }
+    }, "Camera unavailable. Check your permissions and try again.")
+    if (!track) return
+    const actual = track.getSettings().facingMode
+    const facing = actual === "user" || actual === "environment"
+      ? actual : restored ? cameraFacing : target
+    setCameraFacing(facing)
+    setSwitchFailed(restored || (!!target && facing !== target))
+  }
+
+  const canSwitchCamera = videoSource === "camera" && cameraCount !== 1 &&
+    (!!cameraFacing || (cameraCount > 1 && navigator.maxTouchPoints > 0 &&
+      navigator.mediaDevices?.getSupportedConstraints?.().facingMode))
+  const switchingCamera = canSwitchCamera && video.pending
+
   const requestVideo = (value: "camera" | "screen", includeAudio: boolean) => {
     if (value === "camera") {
-      void video.prepare("video", () => navigator.mediaDevices.getUserMedia({
-        video: true, audio: false,
-      }), "Camera unavailable. Check your permissions and try again.")
+      void requestCamera()
       return
     }
     // The browser picker needs the user gesture that selected Screen.
@@ -638,7 +678,7 @@ export function UploadDialog({
       setTranscriptStream(
         liveEnabled && hasAudio ? recorderStream : null
       )
-      void refreshAudioInputs()
+      void refreshInputs()
       recorder.ondataavailable = (event) => {
         if (event.data.size === 0) return
         const nextBytes = captureBytes.current + event.data.size
@@ -868,23 +908,42 @@ export function UploadDialog({
         />
       )}
       {setup && videoSource && (
-        <section className="screen-selection">
-          {video.track && (
+        <section className="screen-selection" aria-busy={switchingCamera}>
+          {(video.track || switchingCamera) && (
             <>
-              <video ref={capturePreview} className="capture-preview" autoPlay muted playsInline
+              <video key={videoSource} ref={capturePreview} className="capture-preview" autoPlay muted playsInline
                 aria-label={videoSource === "camera" ? t("Camera preview") : t("Screen preview")} />
-              <div className="preview-caption">
-                <small role="status">{t("Preview")}</small>
-                {videoSource === "screen" && (
-                  <Button type="button" size="sm" variant="ghost" disabled={capturePending}
-                    onClick={() => changeVideo(null)}>
-                    {t("Stop sharing")}
-                  </Button>
-                )}
-              </div>
+              {canSwitchCamera ? (
+                <>
+                  <div className="camera-facing" role="group" aria-label={t("Switch camera")}>
+                    {(["user", "environment"] as const).map((facing) => (
+                      <button key={facing} type="button"
+                        disabled={capturePending || switchingCamera}
+                        aria-pressed={cameraFacing === facing}
+                        onClick={() => {
+                          if (cameraFacing !== facing) void requestCamera(facing)
+                        }}>
+                        {cameraFacing === facing && <Check size={16} aria-hidden="true" />}
+                        {facing === "user" ? t("Front") : t("Rear")}
+                      </button>
+                    ))}
+                  </div>
+                  {switchFailed && <small role="status">{t("Could not switch cameras.")}</small>}
+                </>
+              ) : (
+                <div className="preview-caption">
+                  <small role="status">{t("Preview")}</small>
+                  {videoSource === "screen" && (
+                    <Button type="button" size="sm" variant="ghost" disabled={capturePending}
+                      onClick={() => changeVideo(null)}>
+                      {t("Stop sharing")}
+                    </Button>
+                  )}
+                </div>
+              )}
             </>
           )}
-          {(video.pending || loopback.pending) && <p role="status">{t("Waiting for device permission…")}</p>}
+          {((video.pending && !switchingCamera) || loopback.pending) && <p role="status">{t("Waiting for device permission…")}</p>}
           {video.error && (
             <div className="input-retry">
               <p role="alert">{t(video.error)}</p>

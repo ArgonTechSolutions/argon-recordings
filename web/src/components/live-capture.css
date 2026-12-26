@@ -530,6 +530,28 @@
   background: var(--muted);
   font-size: 14px;
 }
+.screen-selection[aria-busy=true] .capture-preview {
+  opacity: .5;
+}
+.camera-facing {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.camera-facing button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  border-radius: 9px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.camera-facing button[aria-pressed=true] {
+  color: var(--highlight);
+  background: var(--background);
+}
 .screen-selection .capture-preview {
   width: 100%;
   max-height: 20dvh;

@@ -392,6 +392,7 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   assert.equal(await dialog.getByText(/Google Meet|Change source/).count(),0)
   await choose("Camera")
   await page.waitForFunction(() => document.querySelector(".screen-selection video")?.videoWidth > 0)
+  assert.equal(await dialog.getByRole("group",{name:"Switch camera"}).count(),0)
   await page.evaluate(() => { window.testSharedAudio = true })
   assert.equal(await dialog.getByRole("button",{name:"Camera"}).getAttribute("aria-pressed"),"true")
   await choose("Screen")
@@ -733,6 +734,91 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
       await page.evaluate(() => window.stopTestSystemAudio())
     }
   }
+  // Simulate the phone's lens selection while keeping Chromium's real tracks
+  // and recorder. Fail if a second camera is opened before releasing the first.
+  await openLive()
+  await page.evaluate(() => {
+    const devices = navigator.mediaDevices
+    const list = devices.enumerateDevices.bind(devices)
+    const open = devices.getUserMedia.bind(devices)
+    window.firstMic = window.micTrack
+    devices.enumerateDevices = async () => [
+      ...(await list()).filter(d => d.kind !== "videoinput"),
+      ...["user","environment"].map(deviceId => ({ kind: "videoinput", deviceId })),
+    ]
+    devices.getUserMedia = async options => {
+      if (!options.video) return open(options)
+      if (window.cameraTrack?.readyState === "live" || options.audio !== false)
+        throw new Error("Only the camera should reopen")
+      const {facingMode, deviceId} = options.video
+      if (window.pauseSwitch && facingMode?.exact) {
+        window.pauseSwitch = false
+        await new Promise(resolve => { window.resumeSwitch = resolve })
+      }
+      if (window.rejectSwitch && facingMode?.exact) {
+        window.rejectSwitch = false
+        throw new DOMException("Unavailable", "OverconstrainedError")
+      }
+      const facing = facingMode?.exact ?? facingMode?.ideal ?? deviceId?.exact
+      const stream = await open({video:true, audio:false})
+      const track = stream.getVideoTracks()[0]
+      const settings = track.getSettings()
+      track.getSettings = () => ({...settings, deviceId:facing, facingMode:facing})
+      return stream
+    }
+  })
+  await choose("Camera")
+  const selectedLens = name => dialog.getByRole("button",{name,exact:true,pressed:true}).waitFor()
+  await selectedLens("Front")
+  await page.waitForFunction(() => document.querySelector(".screen-selection video")?.videoWidth > 0)
+  await page.evaluate(() => { window.pauseSwitch = true })
+  const rear = dialog.getByRole("button",{name:"Rear",exact:true})
+  const beforeSwitch = await rear.boundingBox()
+  await choose("Rear")
+  await page.waitForFunction(() => !!window.resumeSwitch)
+  assert.ok(await rear.isDisabled())
+  assert.ok(await dialog.getByRole("button",{name:"Start recording"}).isDisabled())
+  assert.equal((await rear.boundingBox()).y, beforeSwitch.y)
+  await page.evaluate(() => window.resumeSwitch())
+  await selectedLens("Rear")
+  await choose("Front")
+  await selectedLens("Front")
+  await page.evaluate(() => {
+    window.rejectSwitch = true
+    Object.defineProperty(navigator, "languages", { value: ["es-PE"], configurable: true })
+    window.dispatchEvent(new Event("languagechange"))
+  })
+  await choose("Trasera")
+  await dialog.getByText("No se pudo cambiar de cámara.").waitFor()
+  await selectedLens("Frontal")
+  await choose("Trasera")
+  await selectedLens("Trasera")
+  await page.waitForFunction(() => document.querySelector(".screen-selection video")?.videoWidth > 0)
+  for (const width of [320,390]) {
+    await checkDialogFit(width)
+    assert.ok(await dialog.getByRole("group",{name:"Cambiar cámara"}).locator("button")
+      .evaluateAll(buttons => buttons.length === 2 && buttons.every(b => b.offsetHeight >= 44)))
+    await page.screenshot({path:path.join(evidence,"camera-es-"+width+".png")})
+  }
+  await page.evaluate(() => {
+    delete navigator.languages
+    window.chosenCamera = window.cameraTrack
+    window.dispatchEvent(new Event("languagechange"))
+  })
+  await choose("Start recording")
+  await dialog.getByRole("button",{name:"Stop recording"}).waitFor()
+  assert.equal(await dialog.getByRole("group",{name:"Switch camera"}).count(),0)
+  assert.ok(await page.evaluate(() => window.micCalls === 1 && window.cameraCalls === 5 &&
+    window.chosenCamera.getSettings().facingMode === "environment" &&
+    window.recorderTracks.includes(window.chosenCamera) && window.recorderTracks.includes(window.firstMic)))
+  await page.waitForTimeout(1000)
+  await choose("Stop recording")
+  await choose("Record again")
+  await selectedLens("Rear")
+  await page.setViewportSize({width:1280,height:900})
+  await choose("Back to library")
+  await page.reload()
+
   // Losing shared audio must stop the take even when there is still live video.
   await openLive()
   await page.evaluate(() => { window.testSharedAudio = true })
