@@ -47,7 +47,7 @@ def test_openai_transcription_uses_coordinator_key_and_publishes_diarization(tmp
     with TestClient(app) as client:
         pid=project(client)
         response=client.post(f'/api/projects/{pid}/recordings',json={
-            'title':'API capture','filename':'capture.wav','language':'en',
+            'title':'API capture','filename':'capture.wav','language':'es' if dedicated else 'en',
             'transcription_provider':'openai','diarize':True,
         })
         assert response.status_code==201,response.text
@@ -80,7 +80,7 @@ def test_openai_transcription_uses_coordinator_key_and_publishes_diarization(tmp
             chunks=db.execute('SELECT state,start,end FROM chunks WHERE job_id=(SELECT id FROM jobs WHERE recording_id=?) ORDER BY ordinal',(rid,)).fetchall()
             assert len(chunks)==2 and all(row['state']=='completed' for row in chunks)
             assert max(row['end'] for row in chunks)==240
-        assert calls[0][0]=={'model':'gpt-4o-transcribe-diarize','response_format':'diarized_json','chunking_strategy':'auto','language':'en'}
+        assert calls[0][0]=={'model':'gpt-4o-transcribe-diarize','response_format':'diarized_json','chunking_strategy':'auto','language':'es' if dedicated else 'en'}
         assert calls[0][1:3]==('audio.mp3','audio/mpeg')
         mp3=tmp_path/'captured.mp3'; mp3.write_bytes(calls[0][3])
         probe=subprocess.run(['ffprobe','-v','error','-show_entries','format=duration','-of','json',str(mp3)],

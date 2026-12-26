@@ -1089,7 +1089,7 @@ h1 {
 }
 .upload-options {
   display: grid;
-  grid-template-columns: 1fr 1.1fr;
+  grid-template-columns: 1fr;
   gap: 18px;
   margin: 6px 0 12px;
 }

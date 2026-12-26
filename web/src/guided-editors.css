@@ -415,3 +415,48 @@
     transform: translateY(-5px);
   }
 }
+
+.transcript-tools .retranscribe-trigger {
+  grid-column: 1 / -1;
+  order: 4;
+  min-height: 44px;
+  white-space: normal;
+}
+.guided.retranscribe-dialog[data-slot="dialog-content"] { max-width: 520px; }
+.guided:is(.retranscribe-dialog, .project-setup) [data-slot="dialog-close"] {
+  top: 6px;
+  right: 10px;
+  width: 40px;
+  height: 40px;
+  background: transparent;
+}
+.guided.retranscribe-dialog footer { align-items: stretch; }
+.retranscribe-dialog .retry-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.retranscribe-dialog legend { margin-bottom: 8px; font-weight: 550; }
+.retranscribe-dialog fieldset small { display: block; margin-top: 6px; }
+.guided.retranscribe-dialog .retry-pair button[aria-pressed=true] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.retranscribe-dialog progress { width: 100%; accent-color: var(--primary); }
+.retranscribe-dialog footer button { flex: 1; min-width: 0; }
+.retranscribe-dialog .retry-selection,
+.retranscribe-dialog .retry-change > span:first-child { display: flex; align-items: center; gap: 10px; }
+.retranscribe-dialog .retry-selection { justify-content: space-between; font-size: 14px; }
+.guided .guide-body .retry-change {
+  display: grid;
+  gap: 4px;
+  cursor: pointer;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  font-weight: 400;
+}
+.retry-change small { margin-top: 6px; }
+.retry-change:has(:checked) { background: var(--guide-fill); }
+.retry-change input { width: 20px; height: 20px; accent-color: var(--primary); }

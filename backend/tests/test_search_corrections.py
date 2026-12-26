@@ -160,3 +160,68 @@ def test_dismissing_running_retry_fences_publication(c):
     h = dict(AUTH, **{'X-Lease-Id': job['lease_id']})
     assert c.post(f'/api/worker/corrections/{job["id"]}/complete', headers=h, json={'segments': [{'start': 0, 'end': 1, 'text': 'cancelled'}]}).status_code == 409
     assert c.get(f'/api/recordings/{rid}/transcript').json()['segments'][0]['text'].startswith('PostgreSQL')
+
+
+def test_retranscription_review_preserves_passages(c, tmp_path):
+    _, rid, sid = ready(c)
+    with c.app.state.store.db() as db:
+        db.execute("UPDATE recordings SET language='auto',transcription_provider='openai',diarize=1 WHERE id=?", (rid,))
+        db.execute("UPDATE segments SET end=.5 WHERE id=?", (sid,))
+        db.execute("INSERT INTO segments VALUES(?,?,?,?,?,?)", ('second', rid, .5, 1, 'claims', '[]'))
+    root = f'/api/recordings/{rid}'
+    path = root + '/retranscriptions'
+    before = c.get(root + '/transcript').json()['segments']
+    response = c.post(path, json={'language': 'es'})
+    assert response.status_code == 201, response.text
+    assert response.json()['queued'] == 2
+    review = path + '/' + response.json()['batch_id'] + '/review'
+    assert c.post(path, json={'language': 'es'}).status_code == 409
+
+    def forward(request):
+        if request.url.path.endswith('/audio'):
+            assert request.url.params.get('clip') == 'true'
+        return forward_to_api(c, request)
+
+    class Synthetic:
+        def transcribe(self, audio, language, advance, hint=None):
+            import wave
+            with wave.open(str(audio)) as source:
+                assert source.getnframes() == 8000
+            assert language == 'es' and hint is None
+            return [Segment(start=0, end=.5, text='reclamos')]
+
+    with httpx.Client(base_url='http://testserver', headers=AUTH, transport=httpx.MockTransport(forward)) as transport:
+        for _ in range(2):
+            assert run_once(transport, Synthetic(), tmp_path)
+    assert c.get(root + '/transcript').json()['segments'] == before
+    rows = {r['segment_id']: r for r in c.get(root + '/corrections').json()}
+    assert all(r['state'] == 'proposed' and r['requested_language'] == 'es' for r in rows.values()), rows
+    selected = rows['second']['id']
+    assert c.post(review, json={'accept': [selected, 'foreign']}).status_code == 409
+    assert c.post(root + '/corrections/' + selected + '/accept').status_code == 409
+    assert c.post(review, json={'accept': [selected]}).json() == {'accepted': 1}
+    after = c.get(root + '/transcript').json()['segments']
+    assert after[0] == before[0]
+    assert after[1] == dict(before[1], text='reclamos')
+    assert c.post(review, json={'accept': []}).status_code == 409
+
+
+def test_retranscription_range_and_inflight_cancellation(c):
+    _, rid, sid = ready(c)
+    with c.app.state.store.db() as db:
+        db.execute("UPDATE segments SET start=.5 WHERE id=?", (sid,))
+        db.execute("INSERT INTO segments VALUES(?,?,?,?,?,?)", ('first', rid, 0, .5, 'Hello', '[]'))
+    path = f'/api/recordings/{rid}/retranscriptions'
+    for body in [{'language': 'auto'}, {'language': 'es', 'start': 3}, {'language': 'es', 'start': .5, 'end': .4}]:
+        assert c.post(path, json=body).status_code == 422
+    batch = c.post(path, json={'language': 'en', 'start': .5, 'end': .75}).json()
+    assert batch['queued'] == 1
+    job = c.post('/api/worker/corrections/claim', headers=AUTH).json()
+    assert job['language'] == 'en' and job['segment_id'] == sid and job['end'] == 1
+    review = path + '/' + batch['batch_id'] + '/review'
+    assert c.post(review, json={'accept': [job['id']]}).status_code == 409
+    assert c.post(review, json={'accept': []}).status_code == 200
+    h = dict(AUTH, **{'X-Lease-Id': job['lease_id']})
+    assert c.post(f'/api/worker/corrections/{job["id"]}/complete', headers=h,
+                  json={'segments': [{'start': .5, 'end': 1, 'text': 'late'}]}).status_code == 409
+    assert c.post(path, json={'language': 'es'}).status_code == 201

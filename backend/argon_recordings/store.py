@@ -64,8 +64,11 @@ CREATE TABLE IF NOT EXISTS corrections(id TEXT PRIMARY KEY,recording_id TEXT NOT
  segment_id TEXT NOT NULL REFERENCES segments(id),original TEXT NOT NULL,hint TEXT NOT NULL,state TEXT NOT NULL,
  lease_id TEXT,lease_until REAL,attempts INTEGER DEFAULT 0,proposal TEXT,error TEXT,created REAL NOT NULL);
 """)
-            if 'worker' not in {r[1] for r in db.execute('PRAGMA table_info(corrections)')}:
-                db.execute('ALTER TABLE corrections ADD COLUMN worker TEXT')
+            correction_columns = {r[1] for r in db.execute('PRAGMA table_info(corrections)')}
+            for column in ('worker', 'batch_id', 'requested_language'):
+                if column not in correction_columns:
+                    db.execute(f'ALTER TABLE corrections ADD COLUMN {column} TEXT')
+            db.execute('CREATE INDEX IF NOT EXISTS corrections_queue ON corrections(state,created)')
             db.executescript("""
 CREATE TABLE IF NOT EXISTS preparations(job_id TEXT PRIMARY KEY REFERENCES jobs(id),lease_id TEXT NOT NULL,duration REAL NOT NULL,artifacts TEXT NOT NULL,result_sha TEXT NOT NULL,has_video INTEGER,has_audio INTEGER,openai_audio_mode TEXT);
 CREATE TABLE IF NOT EXISTS chunks(id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES jobs(id),ordinal INTEGER NOT NULL,boundary INTEGER NOT NULL DEFAULT 0,start REAL NOT NULL,end REAL NOT NULL,core_start REAL NOT NULL,core_end REAL NOT NULL,path TEXT NOT NULL,bytes INTEGER NOT NULL,sha256 TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'queued',lease_id TEXT,lease_until REAL,worker TEXT,attempts INTEGER NOT NULL DEFAULT 0,result TEXT,result_sha TEXT,error TEXT,UNIQUE(job_id,ordinal));

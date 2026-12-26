@@ -475,7 +475,7 @@ def crop_audio(source, target, start, end):
         if first < 0 or last > incoming.getnframes() + 160 or last <= first:
             raise RuntimeError('Passage is outside retained audio')
         incoming.setpos(first)
-        with wave.open(str(target), 'wb') as out:
+        with wave.open(target if hasattr(target, 'write') else str(target), 'wb') as out:
             out.setparams(incoming.getparams())
             out.writeframes(incoming.readframes(last - first))
 
@@ -503,7 +503,12 @@ def run_correction(client, transcriber, work_root=None):
         with tempfile.TemporaryDirectory(prefix='recordings-correction-', dir=work_root) as directory:
             audio, crop = Path(directory) / 'retained.wav', Path(directory) / 'passage.wav'
             size = 0
-            with client.stream('GET', base + '/audio', headers=headers) as response:
+            # New coordinators can send just the requested interval. Never
+            # download a long recording once per short passage in a batch.
+            clipped = bool(job.get('batch_id')) and job['end'] - job['start'] <= 60
+            if clipped:
+                audio = crop
+            with client.stream('GET', base + ('/audio?clip=true' if clipped else '/audio'), headers=headers) as response:
                 response.raise_for_status()
                 with audio.open('wb') as out:
                     for block in response.iter_bytes(1024**2):
@@ -511,11 +516,12 @@ def run_correction(client, transcriber, work_root=None):
                         if size > math.ceil(job['recording_duration'] * 32000) + 1024**2 or lost.is_set():
                             raise RuntimeError('Audio exceeds budget or lease lost')
                         out.write(block)
-            crop_audio(audio, crop, job['start'], job['end'])
+            if not clipped:
+                crop_audio(audio, crop, job['start'], job['end'])
             def advance(_):
                 if lost.is_set():
                     raise RuntimeError('Correction lease lost')
-            segments = transcriber.transcribe(crop, job['language'], advance, hint=job['hint'])
+            segments = transcriber.transcribe(crop, job['language'], advance, hint=job['hint'] or None)
             proposal = []
             for segment in segments:
                 value = segment.model_dump()

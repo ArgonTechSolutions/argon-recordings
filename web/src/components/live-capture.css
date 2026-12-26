@@ -16,6 +16,17 @@
   min-height: 72px;
   border-bottom: 1px solid var(--border);
 }
+.live-capture-header button.capture-destination {
+  min-width: 0;
+  flex-shrink: 1;
+  min-height: 44px;
+  color: var(--accent-ink);
+  gap: 4px;
+}
+.live-capture-header .capture-destination span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .live-capture-header > span {
   overflow: hidden;
   white-space: nowrap;

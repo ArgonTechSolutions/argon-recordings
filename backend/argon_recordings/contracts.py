@@ -243,6 +243,17 @@ class CorrectionCreate(CorrectionCandidates):
     segment_ids: list[str] = Field(min_length=1, max_length=10)
 
 
+class RetranscriptionRequest(Strict):
+    language: Literal['es', 'en']
+    start: float = Field(default=0, ge=0, allow_inf_nan=False)
+    end: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
+class RetranscriptionReview(Strict):
+    # Empty selection discards the entire request, including in-flight work.
+    accept: list[str] = Field(max_length=100000)
+
+
 class CorrectionCompletion(Strict):
     segments: list[Segment] = Field(min_length=1, max_length=100)
 
@@ -257,6 +268,8 @@ class CorrectionCandidateHit(Strict):
 
 class CorrectionView(Strict):
     id: str
+    batch_id: str | None = None
+    requested_language: Literal['es', 'en'] | None = None
     segment_id: str
     original: str
     hint: str

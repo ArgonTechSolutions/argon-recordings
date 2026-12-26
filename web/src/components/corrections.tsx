@@ -8,7 +8,8 @@ import {
   Check,
 } from "lucide-react"
 import { useTranslation } from "@/lib/i18n"
-import { useState } from "react"
+import { Retranscribe } from "./retranscribe"
+import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { PromiseButton } from "@/components/ui/promise-button"
 import { Button } from "@/components/ui/button"
@@ -30,10 +31,14 @@ const timestamp = (value: number) =>
 
 export function Corrections({
   recordingId,
+  language,
+  offline,
   segments,
   time,
 }: {
   recordingId: string
+  language: string
+  offline: boolean
   segments: Passage[]
   time: number
 }) {
@@ -98,10 +103,23 @@ export function Corrections({
     find.reset()
     queue.reset()
   }
-  const pending =
-    history.data?.filter((c) =>
-      ["queued", "running", "proposed", "failed"].includes(c.state)
-    ) ?? []
+  const { regular, batch } = useMemo(() => {
+    const rows = history.data ?? []
+    const active = rows.find(
+      (c) => c.batch_id && !["accepted", "dismissed"].includes(c.state)
+    )
+    return {
+      regular: rows.filter((c) => !c.batch_id || c.state === "accepted"),
+      batch: active
+        ? rows
+            .filter((c) => c.batch_id === active.batch_id)
+            .sort((a, b) => a.start - b.start)
+        : [],
+    }
+  }, [history.data])
+  const pending = regular.filter((c) =>
+    ["queued", "running", "proposed", "failed"].includes(c.state)
+  )
   const index = segments.findIndex((s) => s.id === segmentId)
   const passage = segments[index]
   const fold = (v: string) =>
@@ -144,7 +162,7 @@ export function Corrections({
         <Button
           size="sm"
           variant="ghost"
-          disabled={preview || !segments.length}
+          disabled={preview || !segments.length || !!batch.length}
           onClick={() => {
             if (unresolved) {
               setShowHistory(!showHistory)
@@ -176,7 +194,7 @@ export function Corrections({
           <PencilLine size={16} />
           {unresolved ? t("Review correction") : t("Correct text")}
         </Button>
-        {!!history.data?.length && !unresolved && (
+        {!!regular.length && !unresolved && (
           <Button
             size="sm"
             variant="ghost"
@@ -191,12 +209,21 @@ export function Corrections({
           </Button>
         )}
       </div>
+      <Retranscribe
+        recordingId={recordingId}
+        language={language}
+        time={time}
+        segments={segments}
+        batch={batch}
+        offline={offline}
+        disabled={preview || !history.isSuccess || unresolved}
+      />
       {history.isError && (
         <p role="alert">{t("Corrections could not be loaded.")}</p>
       )}
       {showHistory && (
         <div className="correction-history">
-          {history.data?.map((c) => (
+          {regular.map((c) => (
             <article key={c.id} className="correction-review">
               <small>
                 {timestamp(c.start)} · {t.label(c.state)}
@@ -221,7 +248,11 @@ export function Corrections({
                 {c.state === "proposed" && (
                   <Button
                     size="sm"
-                    aria-busy={review.isPending && review.variables?.id === c.id && review.variables.action === "accept"}
+                    aria-busy={
+                      review.isPending &&
+                      review.variables?.id === c.id &&
+                      review.variables.action === "accept"
+                    }
                     disabled={review.isPending}
                     onClick={() =>
                       review.mutate({ id: c.id, action: "accept" })
@@ -236,7 +267,11 @@ export function Corrections({
                   <Button
                     size="sm"
                     variant="ghost"
-                    aria-busy={review.isPending && review.variables?.id === c.id && review.variables.action === "dismiss"}
+                    aria-busy={
+                      review.isPending &&
+                      review.variables?.id === c.id &&
+                      review.variables.action === "dismiss"
+                    }
                     disabled={review.isPending}
                     onClick={() =>
                       review.mutate({ id: c.id, action: "dismiss" })

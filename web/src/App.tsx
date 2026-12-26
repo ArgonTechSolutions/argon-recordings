@@ -193,6 +193,11 @@ function App() {
   const destinations = scope.filter((p) => p.role !== "viewer")
   const canEdit = !scope.length || destinations.length > 0
   const [destinationIntent, setDestinationIntent] = useState<"file" | "live" | null>(null)
+  const [projectSearch, setProjectSearch] = useState("")
+  const normalizeName = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+  const searchName = normalizeName(projectSearch.trim())
+  const matchingProjects = destinationIntent
+    ? (projects.data ?? []).filter((p) => p.role !== "viewer" && normalizeName(p.name).includes(searchName)) : []
   const [returnToAll, setReturnToAll] = useState(() => Boolean(history.state?.allProjects))
   const projectById = new Map(projects.data?.map((p) => [p.id, p]))
   const inferenceOffline = health.isSuccess && !preview &&
@@ -297,7 +302,8 @@ function App() {
         p, ...rows.filter(row => row.id !== p.id),
       ])
       void cache.invalidateQueries({ queryKey: ["projects"] })
-      goToLibrary(p.id)
+      if (!liveCaptureOpen) goToLibrary(p.id)
+      setDestinationIntent(null)
       setProjectIntent(null)
       if (projectIntent === "live") openRecorder(p.id)
       if (projectIntent === "file") setUploadOpen(true)
@@ -550,12 +556,21 @@ function App() {
     window.scrollTo(0, 0)
   }
   const openRecorder = (id: string) => {
+    const url = "?" + new URLSearchParams({ project: id, capture: "live" })
+    if (liveCaptureOpen) {
+      setProjectId(id)
+      history.replaceState(null, "", url)
+      return
+    }
     setOpeningRecorder(true)
-    location.assign("?" + new URLSearchParams({ project: id, capture: "live" }))
+    location.assign(url)
   }
   const start = (intent: "live" | "file", destination?: Project) => {
     if (!scope.length) return setProjectIntent(intent)
-    if (!destination && destinations.length > 1) return setDestinationIntent(intent)
+    if (!destination && destinations.length > 1) {
+      setProjectSearch("")
+      return setDestinationIntent(intent)
+    }
     const project = destination ?? destinations[0]
     if (!project) return
     setDestinationIntent(null)
@@ -597,6 +612,90 @@ function App() {
   const hasFrames = preview || frames.length > 0
   if (openingRecorder || (liveCaptureOpen && (projects.isLoading || health.isLoading)))
     return <main><LoadingState label={t("Opening recorder…")} /></main>
+  const projectDialogs = (
+    <>
+      <Dialog open={!!destinationIntent && !projectIntent} onOpenChange={(open) => {
+        if (!open) setDestinationIntent(null)
+      }}>
+        <DialogContent className="guided project-setup project-picker" aria-describedby={undefined} initialFocus={false}>
+          <DialogHeader>
+            <DialogTitle>{t("Choose a project")}</DialogTitle>
+            <Input type="search" aria-label={t("Search projects")} placeholder={t("Search projects")}
+              value={projectSearch} onChange={(e) => setProjectSearch(e.target.value)} />
+          </DialogHeader>
+          <div className="guide-body" key={searchName}>
+            {matchingProjects.map((project) => (
+              <button key={project.id} className="guide-choice"
+                onClick={() => destinationIntent && start(destinationIntent, project)}>
+                <Folder /> <span>{project.name}</span> <ChevronRight />
+              </button>
+            ))}
+            {!matchingProjects.length && <p role="status">{t("No matching projects")}</p>}
+          </div>
+          <footer>
+            <Button className="guide-primary" onClick={() => {
+              setProjectName(projectSearch.trim().slice(0, 100))
+              setProjectIntent(destinationIntent)
+            }}><Plus /> {t("New project")}</Button>
+          </footer>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!projectIntent} onOpenChange={(open) => {
+        if (!open && !createProject.isPending) {
+          setProjectIntent(null)
+          setProjectName("")
+          createProject.reset()
+        }
+      }}>
+        <DialogContent className="guided project-setup" aria-describedby="project-hint">
+          <DialogHeader>
+            <DialogTitle>{t("Create project")}</DialogTitle>
+          </DialogHeader>
+          <form
+            id="project-setup"
+            className="guide-body"
+            onSubmit={(e) => {
+              e.preventDefault()
+              createProject.mutate()
+            }}
+          >
+            <p id="project-hint">
+              {projectIntent === "live" ? t("First, name the project. Then choose what to record.")
+                : projectIntent === "file" ? t("First, name the project. Then choose your file.")
+                : t("A project keeps related recordings and transcripts together.")}
+            </p>
+            <label htmlFor="project-name">{t("Project name")}</label>
+            <Input
+              id="project-name"
+              autoFocus
+              maxLength={100}
+              placeholder={t("e.g. Product walkthroughs")}
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              required
+            />
+            {createProject.error && (
+              <p className="form-error" role="alert">
+                {createProject.error.message}
+              </p>
+            )}
+          </form>
+          <footer>
+            <Button variant="outline" disabled={createProject.isPending} onClick={() => {
+              setProjectIntent(null)
+              setProjectName("")
+              createProject.reset()
+            }}>{t("Cancel")}</Button>
+            <Button type="submit" className="guide-primary" form="project-setup"
+              disabled={createProject.isPending || !projectName.trim() || preview}>
+              {createProject.isPending ? <LoaderCircle className="spin" /> : <Plus />}
+              {t("Create project")}
+            </Button>
+          </footer>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
   if (liveCaptureOpen && activeProject && canEdit) {
     const leave = (saved?: Recording) => {
       const params = new URLSearchParams({ project: activeProject.id })
@@ -608,19 +707,26 @@ function App() {
       setLiveCaptureOpen(false)
     }
     return (
-      <UploadDialog
-        open
-        source="live"
-        project={activeProject}
-        onOpenChange={(value) => {
-          if (!value) leave()
-        }}
-        onComplete={leave}
-        maxUploadBytes={health.data?.max_upload_bytes}
-        workerOffline={offline} inferenceOffline={inferenceOffline}
-        transcriptionApiAvailable={health.data?.transcription_api_available}
-        diarizationAvailable={health.data?.diarization_available}
-      />
+      <>
+        {projectDialogs}
+        <UploadDialog
+          open
+          source="live"
+          onChooseProject={() => {
+            setProjectSearch("")
+            setDestinationIntent("live")
+          }}
+          project={activeProject}
+          onOpenChange={(value) => {
+            if (!value) leave()
+          }}
+          onComplete={leave}
+          maxUploadBytes={health.data?.max_upload_bytes}
+          workerOffline={offline} inferenceOffline={inferenceOffline}
+          transcriptionApiAvailable={health.data?.transcription_api_available}
+          diarizationAvailable={health.data?.diarization_available}
+        />
+      </>
     )
   }
 
@@ -1393,6 +1499,8 @@ function App() {
                             <Corrections
                               key={current.id}
                               recordingId={current.id}
+                              language={current.language}
+                              offline={inferenceOffline}
                               segments={segments}
                               time={time}
                             />
@@ -1740,73 +1848,7 @@ function App() {
           </form>
         </DialogContent>
       </Dialog>
-      <Dialog open={!!destinationIntent} onOpenChange={(open) => {
-        if (!open) setDestinationIntent(null)
-      }}>
-        <DialogContent className="guided project-setup" aria-describedby={undefined}>
-          <DialogHeader><DialogTitle>{t("Choose a project")}</DialogTitle></DialogHeader>
-          <div className="guide-body">
-            {destinations.map((project) => (
-              <button key={project.id} className="guide-choice"
-                onClick={() => destinationIntent && start(destinationIntent, project)}>
-                <Folder /> {project.name} <ChevronRight />
-              </button>
-            ))}
-          </div>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={!!projectIntent} onOpenChange={(open) => {
-        if (!open && !createProject.isPending) {
-          setProjectIntent(null)
-          createProject.reset()
-        }
-      }}>
-        <DialogContent className="guided project-setup" aria-describedby="project-hint">
-          <DialogHeader>
-            <DialogTitle>{t("Create project")}</DialogTitle>
-          </DialogHeader>
-          <form
-            id="project-setup"
-            className="guide-body"
-            onSubmit={(e) => {
-              e.preventDefault()
-              createProject.mutate()
-            }}
-          >
-            <p id="project-hint">
-              {projectIntent === "live" ? t("First, name the project. Then choose what to record.")
-                : projectIntent === "file" ? t("First, name the project. Then choose your file.")
-                : t("A project keeps related recordings and transcripts together.")}
-            </p>
-            <label htmlFor="project-name">{t("Project name")}</label>
-            <Input
-              id="project-name"
-              autoFocus
-              maxLength={100}
-              placeholder={t("e.g. Product walkthroughs")}
-              value={projectName}
-              onChange={(e) => setProjectName(e.target.value)}
-              required
-            />
-            {createProject.error && (
-              <p className="form-error" role="alert">
-                {createProject.error.message}
-              </p>
-            )}
-          </form>
-          <footer>
-            <Button variant="outline" disabled={createProject.isPending} onClick={() => {
-              setProjectIntent(null)
-              createProject.reset()
-            }}>{t("Cancel")}</Button>
-            <Button type="submit" className="guide-primary" form="project-setup"
-              disabled={createProject.isPending || !projectName.trim() || preview}>
-              {createProject.isPending ? <LoaderCircle className="spin" /> : <Plus />}
-              {t("Create project")}
-            </Button>
-          </footer>
-        </DialogContent>
-      </Dialog>
+      {projectDialogs}
       {activeProject && (
         <UploadDialog
           open={uploadOpen}

@@ -2,7 +2,7 @@ import { OfflineQueue, useOfflineQueue } from "@/components/offline-queue"
 import { translate, useTranslation } from "@/lib/i18n"
 import { useAccountSession } from "@/components/accounts"
 import { transcribeOnDevice } from "@/lib/device-transcript"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
   Check,
@@ -103,6 +103,7 @@ export function UploadDialog({
   onOpenChange,
   source,
   project,
+  onChooseProject,
   maxUploadBytes,
   workerOffline,
   inferenceOffline,
@@ -114,6 +115,7 @@ export function UploadDialog({
   onOpenChange: (value: boolean) => void
   source: "file" | "live"
   project: Project
+  onChooseProject?: () => void
   maxUploadBytes?: number
   workerOffline?: boolean
   inferenceOffline?: boolean
@@ -249,7 +251,7 @@ export function UploadDialog({
     // Defer until mount is confirmed, including React's Strict Mode remount.
     const timer = window.setTimeout(requestMicrophone, 0)
     return () => window.clearTimeout(timer)
-  }, [open, setup, addMicrophone, project.id, requestMicrophone])
+  }, [open, setup, addMicrophone, requestMicrophone])
 
   const revealMicrophones = async () => {
     if (capturePending) return
@@ -468,9 +470,9 @@ export function UploadDialog({
     onOpenChange(false)
   }
 
-  useEffect(() => {
-    if (projectIdRef.current === project.id) return
-    projectIdRef.current = project.id
+  const onProjectChanged = useEffectEvent(() => {
+    // Before recording, only the destination changes. Keep the live previews.
+    if (setup && !capturePending) return
     captureRequestToken.current++
     abort.current?.abort()
     clearUploadDraft()
@@ -492,14 +494,12 @@ export function UploadDialog({
       if (!mediaRecorder.current) discardCapture.current = false
     }
     resetMutation()
-  }, [
-    project.id,
-    source,
-    resetMutation,
-    clearUploadDraft,
-    setSelectedFile,
-    releaseCapture,
-  ])
+  })
+  useEffect(() => {
+    if (projectIdRef.current === project.id) return
+    projectIdRef.current = project.id
+    onProjectChanged()
+  }, [project.id])
   const selectFile = (chosen: File | null) => {
     captureRequestToken.current++
     if (recording) stopCapture()
@@ -1343,6 +1343,23 @@ export function UploadDialog({
                 disabled={mutation.isPending || uploadDraftActive}
                 onChange={(e) => setTitle(e.target.value)}
               />
+              {captureHasAudio !== false && (
+                <label className="spoken-language">
+                  {t("Spoken language")}
+                  <ValueSelect
+                    label={t("Spoken language")}
+                    value={language}
+                    disabled={mutation.isPending || uploadDraftActive}
+                    onChange={setLanguage}
+                    className="min-w-0"
+                    items={[
+                      { value: "auto", label: t("Automatic") },
+                      { value: "es", label: t("Spanish") },
+                      { value: "en", label: t("English") },
+                    ]}
+                  />
+                </label>
+              )}
               {workerOffline && (
                 <p className="capture-message" role="status">
                   {t("No processor is online. You can save now, but server preparation will wait for a connection.")}
@@ -1451,21 +1468,6 @@ export function UploadDialog({
               {showOptions && (
                 <ExtraOptions live={source === "live"}>
                   <div className="upload-options">
-                    <label>
-                      {t("Spoken language")}
-                      <ValueSelect
-                        label={t("Spoken language")}
-                        value={language}
-                        disabled={mutation.isPending || uploadDraftActive}
-                        onChange={setLanguage}
-                        className="w-full"
-                        items={[
-                          { value: "auto", label: t("Detect automatically") },
-                          { value: "es", label: t("Spanish") },
-                          { value: "en", label: t("English") },
-                        ]}
-                      />
-                    </label>
                     <label className="priority-option">
                       <input
                         type="checkbox"
@@ -1552,6 +1554,7 @@ export function UploadDialog({
     return (
       <CapturePage
         project={project.name}
+        onChooseProject={setup && !capturePending ? onChooseProject : undefined}
         recording={recording}
         review={!!file}
         onLeave={requestLeave}
