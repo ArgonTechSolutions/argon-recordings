@@ -1258,6 +1258,8 @@ function App() {
                         selected={reportId}
                         showArchived={showArchived}
                         onSelect={openReport}
+                        audioRef={audio}
+                        speakerName={(id) => speakerPassages.get(id)?.speaker_ids.length ? speakerLabel(id) : ""}
                         pauseSource={() => audio.current?.pause()}
                         seek={(at) => navigateView("transcript", at)}
                       />

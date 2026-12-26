@@ -36,7 +36,9 @@ async def synthetic_response(request):
     if first.get('request')=='TEST_PROVIDER_FAILURE' and first['request'] not in _failed_requests:
         _failed_requests.add(first['request'])
         return httpx.Response(500,json={'error':'synthetic upstream rejection'})
-    if first['kind']=='report' and 'screen' not in outputs and any(t['name']=='inspect_image' for t in payload['tools']):
+    if first.get('previous_report') and not first.get('refining_proposal') and 'replacement' not in outputs and any(t['name']=='inspect_image' for t in payload['tools']):
+        output=[{'type':'function_call','call_id':'replacement','name':'inspect_image','arguments':'{"image_id":"frame:frame-0001.jpg"}'}]
+    elif first['kind']=='report' and 'screen' not in outputs and any(t['name']=='inspect_image' for t in payload['tools']):
         output=[{'type':'function_call','call_id':'screen','name':'inspect_image','arguments':'{"image_id":"frame:frame-0000.jpg"}'}]
     else:
         segments=first['evidence']
@@ -45,10 +47,17 @@ async def synthetic_response(request):
                     'interval':{'start':segments[0]['start'],'end':segments[0]['end']}}]
         if 'screen' in outputs:
             citations.append({'id':'screen','kind':'image','evidence_id':'frame:frame-0000.jpg','interval':{'start':0,'end':0}})
-        if first.get('previous_report'):
+        if first.get('refining_proposal'):
+            report=copy.deepcopy(first['previous_report'])
+            assert 'Clarified next step' in report['items'][0]['text']
+            report['items'][0]['text'] += ' Confirm by Friday.'
+        elif first.get('previous_report'):
             # Model a deterministic update while retaining valid source/evidence links.
             report=copy.deepcopy(first['previous_report'])
             report['items'][0]['text'] += ' Clarified next step: confirm the owner before delivery.'
+            if 'replacement' in outputs:
+                for c in report['citations']:
+                    if c['kind']=='image': c['evidence_id']='frame:frame-0001.jpg'
             removed_id=report['items'][-1]['id']
             report['items']=[item for item in report['items'] if item['id']!=removed_id]
             for block in report.get('blocks',[]):

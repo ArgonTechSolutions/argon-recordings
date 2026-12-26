@@ -7397,6 +7397,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ApplyChanges"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -9892,6 +9909,31 @@
         ],
         "title": "AnalysisResult"
       },
+      "ApplyChanges": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Revision"
+          },
+          "change_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2300,
+            "minItems": 1,
+            "title": "Change Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision",
+          "change_ids"
+        ],
+        "title": "ApplyChanges"
+      },
       "ArchiveBody": {
         "properties": {
           "archived": {
@@ -11241,6 +11283,18 @@
               }
             ],
             "title": "Previous Report Id"
+          },
+          "prior_proposal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{32}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prior Proposal Id"
           },
           "update_existing": {
             "type": "boolean",
@@ -13019,6 +13073,48 @@
         ],
         "title": "Proposal"
       },
+      "ProposalChange": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "item",
+              "media",
+              "title",
+              "structure",
+              "notes",
+              "order",
+              "document"
+            ],
+            "title": "Kind"
+          },
+          "item_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Item Ids"
+          },
+          "block_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Block Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "ProposalChange"
+      },
       "ProposalDecision": {
         "properties": {
           "expected_revision": {
@@ -13963,6 +14059,13 @@
       },
       "ReportProposal": {
         "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalChange"
+            },
+            "type": "array",
+            "title": "Changes"
+          },
           "base_revision": {
             "type": "integer",
             "title": "Base Revision"

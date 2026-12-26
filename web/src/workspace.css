@@ -1778,7 +1778,6 @@ h1 {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  border-top: 1px solid var(--border);
   padding-top: 20px;
   font-size: 12px;
 }
@@ -1790,8 +1789,10 @@ h1 {
 .report-provenance p {
   margin-top: 8px;
 }
-.report-advanced {
+.report-advanced:not(.report-more-tools) {
   border-top: 1px solid var(--border);
+}
+.report-advanced {
   padding: 14px 20px;
   font-size: 12px;
   color: var(--muted-foreground);

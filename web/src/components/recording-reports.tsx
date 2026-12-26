@@ -1,9 +1,11 @@
 import { LoadingState } from "@/components/loading-state"
-import { useTranslation, type Message } from "@/lib/i18n"
+import { useTranslation } from "@/lib/i18n"
+import { passageLabels } from "@/lib/report-labels"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowLeft,
+  Pencil, Play, Pause, TextQuote,
   ChevronRight,
   SlidersHorizontal,
   Check,
@@ -16,6 +18,7 @@ import {
   X,
 } from "lucide-react"
 import { CommentMargin, SelectionComment } from "@/components/report-margin"
+import { ReportProposalPanel } from "@/components/report-changes"
 import { ReportBlocks } from "@/components/report-blocks"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -47,10 +50,6 @@ const reportFormats = [
   { value: "actions", label: "Action list", description: "Commitments, owners, deadlines and dependencies mentioned in the recording." },
   { value: "custom", label: "Custom request", description: "Describe the document you need and who will read it." },
 ] as const
-
-const passageLabels: Record<string, Message> = {
-  summary: "Summary", action: "Action", chapter: "Chapter", question: "Open question", decision: "Decision",
-}
 
 function ReportEstimate({ estimate }: { estimate: Estimate }) {
   const t = useTranslation()
@@ -84,7 +83,7 @@ function ReportEditPanel({
   target,
   dirty,
   mode,
-  onModeChange,
+  adjusting,
   report,
   pending,
   error,
@@ -97,7 +96,7 @@ function ReportEditPanel({
   target: EditTarget | null
   dirty: boolean
   mode: "manual" | "comments" | "agent"
-  onModeChange: (mode: "manual" | "comments" | "agent") => void
+  adjusting: boolean
   report: ReportContent
   pending: boolean
   error?: string
@@ -115,12 +114,13 @@ function ReportEditPanel({
     const reducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     ).matches
-    heading.current?.closest(".report-workspace-layout")?.scrollIntoView({
+    const target=adjusting ? heading.current?.closest(".report-side-panel") : heading.current?.closest(".report-workspace-layout")
+    target?.scrollIntoView({
       block: "start",
       behavior: reducedMotion ? "instant" : "smooth",
     })
     heading.current?.focus({ preventScroll: true })
-  }, [])
+  }, [adjusting])
   const firstPassage = report.blocks?.find(block => block.item_ids.length)?.item_ids[0]
   const passage = report.items.find(item => item.id === (target?.id ?? firstPassage)) ?? report.items[0]
   const editingSection = target?.kind === "section"
@@ -146,18 +146,13 @@ function ReportEditPanel({
     <aside className="report-side-panel" aria-label={t("Comments & corrections")}>
       <header>
         <h2 ref={heading} tabIndex={-1}>
-          {mode === "manual" ? t("Edit text") : mode === "agent" ? t("Suggest edits with AI") : t("Comments")}
+          {mode === "manual" ? t("Edit text") : mode === "agent" ? (adjusting ? t("Adjust proposal") : t("What should change?")) : t("Comments")}
         </h2>
         {mode === "manual" && <p>{t("Select a heading or passage in the report to edit it.")}</p>}
         <Button type="button" size="icon" variant="ghost" aria-label={t("Close panel")} title={t("Close panel")} onClick={onCancel}>
           <X aria-hidden="true" />
         </Button>
       </header>
-      <div className="report-panel-tabs" role="group" aria-label={t("Report editing options")}>
-        <Button type="button" size="sm" disabled={pending} aria-pressed={mode === "manual"} variant={mode === "manual" ? "default" : "outline"} onClick={() => onModeChange("manual")}>{t("Edit text")}</Button>
-        <Button type="button" size="sm" disabled={pending} aria-pressed={mode === "comments"} variant={mode === "comments" ? "default" : "outline"} onClick={() => onModeChange("comments")}>{t("Comments")}</Button>
-        <Button type="button" size="sm" disabled={pending} aria-pressed={mode === "agent"} variant={mode === "agent" ? "default" : "outline"} onClick={() => onModeChange("agent")}>{t("Request changes")}</Button>
-      </div>
       {mode === "manual" ? <form className="report-edit-form" onSubmit={(event) => {
         event.preventDefault()
         onSave()
@@ -200,134 +195,6 @@ function ReportEditPanel({
   )
 }
 
-function ReportProposalPanel({
-  proposal,
-  original,
-  originalRevision,
-  canEdit,
-  busy,
-  applying,
-  discarding,
-  error,
-  onApply,
-  onDiscard,
-  renderMedia,
-  renderCitation,
-}: {
-  proposal: Proposal
-  original: VersionedDetail
-  originalRevision: number
-  canEdit: boolean
-  busy: boolean
-  applying: boolean
-  discarding: boolean
-  error?: string
-  onApply: () => void
-  onDiscard: () => void
-  renderCitation: (citation: Citation) => ReactNode
-  renderMedia: (item: ReportContent["items"][number], report: ReportContent) => ReactNode
-}) {
-  const t = useTranslation()
-  const heading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => {
-    const reducedMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches
-    heading.current?.closest(".report-workspace-layout")?.scrollIntoView({
-      block: "start",
-      behavior: reducedMotion ? "instant" : "smooth",
-    })
-    heading.current?.focus({ preventScroll: true })
-  }, [])
-  const archived = original.archived
-  const stale = proposal.base_revision !== originalRevision || archived
-  const byItem = new Map(original.report.items.map((item) => [item.id, item]))
-  const proposalItems = new Set(proposal.report.items.map((item) => item.id))
-  const currentSectionOrder = (original.report.blocks ?? []).map((block) => block.title).join(" / ")
-  const proposalSectionOrder = (proposal.report.blocks ?? []).map((block) => block.title).join(" / ")
-  return (
-    <aside className="report-side-panel report-proposal-panel" aria-label={t("Proposed report changes")}>
-      <header>
-        <span className="report-eyebrow">{t("Agent proposal · not applied")}</span>
-        <h2 ref={heading} tabIndex={-1}>
-          {t("Review proposed changes")}
-        </h2>
-        <p>
-          {t("Compare the proposal with the current report. Nothing changes until you choose Apply changes.")}
-        </p>
-      </header>
-      {stale && (
-        <p className="report-notice" role="alert">
-          {archived
-            ? t("Restore this archived report before applying the proposal.")
-            : t("This proposal is based on an earlier report version. Refresh and request a new proposal before applying it.")}
-        </p>
-      )}
-      {currentSectionOrder !== proposalSectionOrder && (
-        <div className="report-proposal-diff">
-          <p><small>{t("Current sections")}</small>{currentSectionOrder || t("No sections")}</p>
-          <p><small>{t("Proposed sections")}</small>{proposalSectionOrder || t("No sections")}</p>
-        </div>
-      )}
-      {JSON.stringify(original.report.limitations ?? []) !== JSON.stringify(proposal.report.limitations ?? []) && (
-        <div className="report-proposal-diff">
-          <h3>{t("Limitations")}</h3>
-          <p><small>{t("Current")}</small>{original.report.limitations?.join(" · ") || t("None")}</p>
-          <p><small>{t("Proposed")}</small>{proposal.report.limitations?.join(" · ") || t("None")}</p>
-        </div>
-      )}
-      <section className="report-proposal-comparison" aria-label={t("Proposed document compared with current report")}>
-        <h3>{t("Proposed report")}</h3>
-        <ReportBlocks
-          report={proposal.report}
-          renderMedia={(item) => renderMedia(item, proposal.report)}
-          renderItem={(item) => {
-            const current = byItem.get(item.id)
-            const metadataChanged = current && (
-              current.basis !== item.basis ||
-              JSON.stringify(current.citation_ids ?? []) !== JSON.stringify(item.citation_ids ?? []) ||
-              JSON.stringify(current.owner ?? null) !== JSON.stringify(item.owner ?? null) ||
-              JSON.stringify(current.due ?? null) !== JSON.stringify(item.due ?? null)
-            )
-            return (
-              <section className="report-section" key={item.id}>
-                <h4>{t(passageLabels[item.kind] ?? "Passage")}{!current ? t(" · New") : current.text === item.text && !metadataChanged ? t(" · Unchanged") : t(" · Changed")}</h4>
-                {current && current.text !== item.text && <p><small>{t("Current")}</small>{current.text}</p>}
-                <p><small>{t("Proposed")}</small>{item.text}</p>
-                {metadataChanged && <p className="report-edit-metadata">{t("Evidence, labels, owner or due date also changed.")}</p>}
-                {!current && <p className="report-edit-metadata">{t("This item is new in the proposal.")}</p>}
-                <div className="report-citations">
-                  {item.citation_ids?.map((id) => {
-                    const citation = proposal.report.citations.find((entry) => entry.id === id)
-                    return citation ? renderCitation(citation) : null
-                  })}
-                </div>
-                {renderMedia(item, proposal.report)}
-              </section>
-            )
-          }}
-        />
-      </section>
-      {original.report.items.filter((item) => !proposalItems.has(item.id)).map((item) => (
-        <article className="report-proposal-diff" key={item.id}>
-          <h4>{t("Removed")}{" "}{t(passageLabels[item.kind] ?? "Passage").toLowerCase()}</h4>
-          <p><small>{t("Current")}</small>{item.text}</p>
-        </article>
-      ))}
-      {error && <p className="report-notice" role="alert">{error} {t("The current report was not changed.")}</p>}
-      {canEdit && (
-        <div className="report-side-actions">
-          <Button type="button" variant="outline" disabled={busy || applying || discarding} onClick={onDiscard}>
-            {discarding ? t("Discarding…") : t("Discard proposal")}
-          </Button>
-          <Button type="button" disabled={stale || busy || applying || discarding} onClick={onApply}>
-            {applying ? t("Applying…") : t("Apply changes")}
-          </Button>
-        </div>
-      )}
-    </aside>
-  )
-}
 const stamp = (t: number) =>
   `${Math.floor(t / 60)}:${Math.floor(t % 60)
     .toString()
@@ -342,12 +209,14 @@ export function reportListQuery(recordingId: string, archived: boolean) {
 }
 
 export function RecordingReports({
-  recording, canEdit, seek, pauseSource, visible, selected, showArchived, onSelect,
+  recording, canEdit, seek, pauseSource, visible, selected, showArchived, onSelect, audioRef, speakerName,
 }: {
   recording: Recording
   canEdit: boolean
   seek: (time: number) => void
   pauseSource: () => void
+  audioRef: React.RefObject<HTMLAudioElement | null>
+  speakerName: (id:string) => string
   visible: boolean
   selected: string | null
   showArchived: boolean
@@ -377,6 +246,8 @@ export function RecordingReports({
   const [proposeChanges, setProposeChanges] = useState(false)
   const [reportPanelMode, setReportPanelMode] = useState<"manual" | "comments" | "agent" | null>(null)
   const [instruction, setInstruction] = useState("")
+  const [excludedChanges,setExcludedChanges] = useState<string[]>([])
+  const [adjusting, setAdjusting] = useState<string | null>(null)
   const [revisionRequest, setRevisionRequest] = useState("")
   const [focus, setFocus] = useState("")
   const taskText = updateExisting ? revisionRequest.trim() : kind === "custom" ? instruction.trim() : ""
@@ -483,6 +354,7 @@ export function RecordingReports({
     previous_report_id: previousReportId,
     update_existing: true,
     base_revision: updateRevision,
+    ...(adjusting ? {prior_proposal_id:adjusting} : {}),
     ...(proposeChanges ? { propose_changes: true } : {}),
   }
   const firstReport = !selected && canEdit && hasAudio && generation.data?.enabled &&
@@ -496,6 +368,7 @@ export function RecordingReports({
       previousReportId,
       updateExisting,
       updateRevision,
+      adjusting,
       proposeChanges,
       kind,
       language,
@@ -590,7 +463,7 @@ export function RecordingReports({
     (proposal) => proposal.state === "pending"
   )
   const proposalDetail = useQuery({
-    queryKey: ["report-proposal", recording.id, selectedId, currentProposal?.job_id],
+    queryKey: ["report-proposal", recording.id, selectedId, currentProposal?.job_id, currentProposal?.base_revision],
     queryFn: () =>
       request<Proposal>(
         `${base}/${selectedId}/proposals/${currentProposal!.job_id}`
@@ -604,6 +477,8 @@ export function RecordingReports({
     setRevisionRequest("")
     setReportPanelMode(null)
     setHistoricalVersion(null)
+    setAdjusting(null)
+    setExcludedChanges([])
     setEditTarget(null)
     setCommentAnchor(null)
     setCommentDrafts({})
@@ -681,16 +556,22 @@ export function RecordingReports({
     onSuccess: refresh,
   })
   const applyProposal = useMutation({
-    mutationFn: () =>
+    mutationFn: (ids: string[]) =>
       request<VersionedDetail>(
         `${base}/${selectedId}/proposals/${currentProposal!.job_id}/apply`,
-        { method: "POST" }
+        { method: "POST", body: JSON.stringify({expected_revision:proposalDetail.data!.base_revision,change_ids:ids}) }
       ),
     retry: false,
-    onSuccess: (result) => {
+    onSuccess: (result, ids) => {
       cache.setQueryData(["report", recording.id, result.id], result)
       setHistoricalVersion(null)
-      setLifecycleNotice(t("Proposed changes applied to this report."))
+      setExcludedChanges([])
+      setSubmitted(null)
+      setLifecycleNotice(
+        ids.length < (proposalDetail.data?.changes?.length ?? 0)
+          ? t("Selected changes saved. The rest are still pending.")
+          : t("Proposed changes applied to this report.")
+      )
       refresh()
     },
   })
@@ -702,6 +583,7 @@ export function RecordingReports({
       ),
     retry: false,
     onSuccess: () => {
+      setSubmitted(null)
       setLifecycleNotice(t("Proposal discarded. The report was not changed."))
       refresh()
     },
@@ -713,6 +595,7 @@ export function RecordingReports({
     if (!updateExisting && selected) selectReport(null)
     pendingReport.current = job.id
     if (updateExisting) setRevisionRequest("")
+    setAdjusting(null)
     setUpdateExisting(false)
     setProposeChanges(false)
     setReportPanelMode(null)
@@ -879,6 +762,8 @@ export function RecordingReports({
   const savedCurrent = detail.data
   const saved = historicalVersion === null ? savedCurrent : historicalDetail.data
   const viewingHistory = historicalVersion !== null
+  const pending = canEdit && !viewingHistory && proposalDetail.data?.state === "pending" ? proposalDetail.data : undefined
+  const reviewing = !!pending && (!reportPanelMode || !!adjusting)
   const currentContentVersion = versions.data?.versions.reduce(
     (latestVersion, item) => Math.max(latestVersion, item.version),
     0
@@ -893,14 +778,61 @@ export function RecordingReports({
   const screenshotUrl = (citation: Citation) => citation.evidence_id.startsWith("asset:")
     ? `/api/recordings/${recording.id}/visual-evidence/${citation.evidence_id.slice(6)}/media`
     : `/api/recordings/${recording.id}/media/${citation.evidence_id.slice(6)}`
-  const renderCitation = (citation: Citation) => {
-    const image = citation.kind === "image"
-    return (
-      <Button key={citation.id} size="sm" variant="ghost" onClick={() =>
-        image ? setScreenshot(citation) : seek(citation.interval.start)}>
-        {image ? t("View screenshot") : t("View in transcript")} · {stamp(citation.interval.start)}
-      </Button>
-    )
+  const audioAsset = recording.artifacts?.some(a=>a.kind==="audio")
+  const [playingSource, setPlayingSource] = useState<string | null>(null)
+  const [playError, setPlayError] = useState(false)
+  const stopSource = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    return () => stopSource.current?.()
+  }, [visible, selectedId, historicalVersion, reviewing, currentProposal?.job_id, currentProposal?.base_revision])
+  const playCitation = (citation: Citation, key: string) => {
+    const audio=audioRef.current
+    if (!audio) return
+    stopSource.current?.()
+    if (playingSource===key) return
+    setPlayError(false)
+    reportVideos.current?.querySelectorAll("video").forEach(video=>video.pause())
+    const {start,end}=citation.interval
+    const finish = () => {
+      audio.removeEventListener("timeupdate",tick)
+      audio.removeEventListener("pause",onPause)
+      audio.removeEventListener("ended",finish)
+      audio.pause()
+      stopSource.current=null
+      setPlayingSource(null)
+    }
+    const tick = () => { if(audio.currentTime >= (end>start?end:start+5)) finish() }
+    stopSource.current=finish
+    audio.addEventListener("timeupdate",tick)
+    const onPause = () => { if(audio.paused)finish() }
+    audio.addEventListener("pause",onPause)
+    audio.addEventListener("ended",finish)
+    audio.currentTime=start
+    setPlayingSource(key)
+    void audio.play().catch(()=>{
+      if(stopSource.current===finish) {finish();setPlayError(true)}
+    })
+  }
+  const renderSources = (item:ReportContent["items"][number],report=saved?.report) => {
+    const citations = report?.citations.filter(c=>c.kind==="transcript" && item.citation_ids?.includes(c.id))
+    if(!citations?.length) return null
+    return <span className="report-sources">{citations.map(c=>{
+      const label=saved?.stale?"":speakerName(c.evidence_id)
+      const key=[item.id,c.evidence_id,c.interval.start,c.interval.end].join(":")
+      const active=key===playingSource
+      const at=stamp(c.interval.start)
+      return <span key={c.id} className="source-pill">
+        {hasAudio && audioAsset && <button type="button" aria-pressed={active}
+          aria-label={t(active?"Pause excerpt at {time}":"Play excerpt at {time}",{time:at})}
+          onClick={()=>playCitation(c,key)}>
+          {active?<Pause size={13}/>:<Play size={13}/>} {at.padStart(5,"0")}{label && " · "+label}
+        </button>}
+        <button type="button" title={t("View in transcript")} aria-label={t("View in transcript")+" · "+at}
+          onClick={()=>{stopSource.current?.();seek(c.interval.start)}}>
+          {(!hasAudio || !audioAsset) && at}<TextQuote size={15}/>
+        </button>
+      </span>
+    })}</span>
   }
   const renderMediaWithReport = (
     item: Detail["report"]["items"][number],
@@ -917,11 +849,14 @@ export function RecordingReports({
             (c) =>
               c && (
                 <figure key={c.id}>
+                  <button type="button" className="report-image" aria-label={t("View screenshot")+" · "+stamp(c.interval.start)}
+                    onClick={()=>setScreenshot(c)}>
                   <img
                     loading="lazy"
                     alt={t("Supporting screenshot at {stamp}", { stamp: stamp(c.interval.start) })}
                     src={screenshotUrl(c)}
                   />
+                  </button>
                   <figcaption>
                     {t("Screenshot ·")}{" "}{stamp(c.interval.start)}
                   </figcaption>
@@ -1055,6 +990,8 @@ export function RecordingReports({
       }))
     }
     setCommentAnchor(id)
+    setUpdateExisting(false)
+    setAdjusting(null)
     setReportPanelMode("comments")
     requestAnimationFrame(() => {
       const thread = document.getElementById(`report-thread-${id ?? "document"}`)
@@ -1129,14 +1066,38 @@ export function RecordingReports({
       </CommentMargin>
     )
   }
-  const beginEdit = (current: VersionedDetail) => {
-    const section = current.report.blocks?.find(block => block.item_ids.length)
+  const beginEdit = (current: VersionedDetail, sectionId?:string) => {
+    setReportPanelMode("manual")
+    setUpdateExisting(false)
+    const section = current.report.blocks?.find(block => block.id===sectionId)
     const passageId = section?.item_ids[0] ?? current.report.items[0]?.id
     setEditTarget(passageId ? {kind:"passage", id:passageId, sectionId:section?.id} : null)
     setEditReport(structuredClone(current.report))
     setEditRevision(current.revision)
     saveContent.reset()
   }
+  const requestChanges = (current:VersionedDetail, parent:string|null=null) => {
+    generate.reset()
+    setFormError("")
+    setFocus("")
+    setKind("custom")
+    setPreviousReportId(current.id)
+    setUpdateRevision(current.revision)
+    setUpdateExisting(true)
+    setProposeChanges(true)
+    setLanguage(current.report.language)
+    setStart(current.report.scope.start)
+    setEnd(current.report.scope.end)
+    setVisuals(current.report.citations.some(c=>c.kind==="image") || !!current.report.video_references?.length)
+    if(!parent) setExcludedChanges([])
+    setAdjusting(parent)
+    setReportPanelMode("agent")
+    requestAnimationFrame(()=>instructionInput.current?.scrollIntoView({block:"center"}))
+  }
+  const pencil = (sectionId?:string) => savedCurrent && canEdit && !savedCurrent.archived && !viewingHistory && !reportPanelMode && !pending && (
+    <button type="button" className="report-pencil" aria-label={t("Edit text")} title={t("Edit text")}
+      onClick={()=>beginEdit(savedCurrent,sectionId)}><Pencil size={16}/></button>
+  )
   const load = async (file?: File) => {
     setDraft(null)
     setError("")
@@ -1377,6 +1338,7 @@ export function RecordingReports({
                 setInstruction("")
                 setFocus("")
                 setReportPanelMode(null)
+                setAdjusting(null)
                 setCreateOpen(true)
               }}
             >
@@ -1437,7 +1399,7 @@ export function RecordingReports({
         )}
         {!active && latest?.state === "completed" && (currentProposal || (submitted?.id === latest.id && selectedId === latest.report_id)) && (
           <div
-            className="report-progress"
+            className={reviewing ? "sr-only" : "report-progress"}
             role="status"
             aria-live="polite"
             ref={statusPanel}
@@ -1446,7 +1408,7 @@ export function RecordingReports({
             <span>
               {currentProposal ? (
                 <>
-                  <strong>{t("Your proposed changes are ready.")}</strong> {t("Review them alongside the original; they have not been applied.")}
+                  <strong>{t("Your proposed changes are ready.")}</strong>
                 </>
               ) : (
                 <>
@@ -1535,7 +1497,7 @@ export function RecordingReports({
           reports.error,
           detail.error,
           reportComments.error,
-          proposals.error,
+          proposals.error, proposalDetail.error,
           addComment.error,
           resolveComment.error,
           generation.error,
@@ -1572,12 +1534,19 @@ export function RecordingReports({
                   ].filter(Boolean).join(" · ")}
                 </span>
               )}
+              {playError && <p role="alert">{t("Could not play this excerpt.")}</p>}
               <div className="report-title-row">
-                {!viewingHistory && <Button className="report-comments-trigger" type="button" size="sm" variant="outline"
-                  aria-expanded={!!reportPanelMode}
-                  onClick={() => openThread(null)}>
-                  <MessageSquare aria-hidden="true" /> {canEdit && !saved.archived ? t("Comments & corrections") : t("Comments")}{openComments.length ? ` (${openComments.length})` : ""}
-                </Button>}
+                {!viewingHistory && !pending && reportPanelMode!=="manual" && <>
+                  <Button className="report-comments-trigger" type="button" variant="outline"
+                    aria-label={t("Comments")} title={t("Comments")} aria-expanded={reportPanelMode==="comments"}
+                    onClick={()=>openThread(null)}>
+                    <MessageSquare aria-hidden="true" />{openComments.length || null}
+                  </Button>
+                  {canEdit && !saved.archived && generation.data?.enabled && hasAudio && (
+                    <Button type="button" variant="outline" disabled={!!active || saved.stale}
+                      onClick={()=>requestChanges(saved)}><Sparkles/>{t("Improve report")}</Button>
+                  )}
+                </>}
               </div>
               {saved.stale && (
                 <p className="report-notice">
@@ -1598,9 +1567,28 @@ export function RecordingReports({
               </div>
             )}
             <div
-              className={`report-workspace-layout ${reportPanelMode === "comments" ? "with-comments" : ""} ${reportPanelMode || proposalDetail.data?.state === "pending" ? "with-side-panel" : ""}`}
+              className={`report-workspace-layout ${reportPanelMode === "comments" ? "with-comments" : ""} ${reportPanelMode && !reviewing ? "with-side-panel" : ""}`}
             >
-              <div
+              {reviewing && pending && savedCurrent && currentProposal ? (
+                <ReportProposalPanel
+                  key={currentProposal.job_id+":"+pending.base_revision}
+                  proposal={pending}
+                  original={savedCurrent}
+                  canEdit={canEdit}
+                  busy={!!active || applyProposal.isPending || discardProposal.isPending}
+                  adjusting={!!adjusting}
+                  error={applyProposal.error?.message ?? discardProposal.error?.message}
+                  onApply={ids=>applyProposal.mutate(ids)}
+                  onDiscard={()=>discardProposal.mutate()}
+                  excluded={excludedChanges}
+                  onAdjust={ids=>{
+                    setExcludedChanges(ids)
+                    requestChanges(savedCurrent,currentProposal.job_id)
+                  }}
+                  renderSources={renderSources}
+                  renderMedia={renderMediaWithReport}
+                />
+              ) : <div
                 className="report-original"
                 role="region"
                 tabIndex={0}
@@ -1612,10 +1600,11 @@ export function RecordingReports({
                 {canEdit && !saved.archived && !viewingHistory && (!reportPanelMode || reportPanelMode === "comments") && proposalDetail.data?.state !== "pending" && (
                   <SelectionComment onComment={openThread} />
                 )}
-                <h1>{saved.title}</h1>
+                <h1>{saved.title}{!saved.report.blocks?.length && pencil()}</h1>
                 <ReportBlocks
                   report={saved.report}
                   renderText={renderDocumentText}
+                  renderSources={item=>renderSources(item)}
                   renderTitle={block => reportPanelMode === "manual" && !viewingHistory ? (
                     <button type="button" className="report-annotation" aria-label={t("Edit heading: {title}", { title: block.title })}
                       aria-pressed={editTarget?.kind === "section" && editTarget.id === block.id}
@@ -1623,7 +1612,7 @@ export function RecordingReports({
                         setEditTarget({kind:"section", id:block.id})
                         requestAnimationFrame(() => document.getElementById(`report-heading-${block.id}`)?.focus())
                       }}>{block.title}</button>
-                  ) : block.title}
+                  ) : <>{block.title}{pencil(block.id)}</>}
                   renderMedia={renderMedia}
                   renderItem={(item, sectionId) => (
                     <section className="report-section" key={item.id}>
@@ -1649,12 +1638,7 @@ export function RecordingReports({
                           {item.due && <>{t("Due:")}{" "}{item.due.text}</>}
                         </p>
                       )}
-                      <div className="report-citations">
-                        {item.citation_ids?.map((id) => {
-                          const c = saved.report.citations.find((c) => c.id === id)
-                          return c ? renderCitation(c) : null
-                        })}
-                      </div>
+                      {renderSources(item)}
                       {!groupedMedia.has(item.id) && renderMedia(item)}
 
                     </section>
@@ -1666,7 +1650,7 @@ export function RecordingReports({
                     {saved.report.limitations.map((note, index) => <p key={index}>{note}</p>)}
                   </section>
                 )}
-              </div>
+              </div>}
               {reportPanelMode === "comments" && !viewingHistory && (!canEdit || saved.archived) && (
                 <aside className="report-side-panel" aria-label={t("Comments")}>
                   <header><h2>{t("Comments")}</h2><Button size="sm" variant="outline" onClick={() => setReportPanelMode(null)}>{t("Close panel")}</Button></header>
@@ -1675,6 +1659,7 @@ export function RecordingReports({
               )}
               {reportPanelMode && !viewingHistory && canEdit && !saved.archived && (
                 <ReportEditPanel
+                  key={reportPanelMode}
                   target={editTarget}
                   dirty={!!editReport && JSON.stringify(editReport) !== JSON.stringify(saved.report)}
                   mode={reportPanelMode}
@@ -1682,30 +1667,9 @@ export function RecordingReports({
                   pending={saveContent.isPending || generate.isPending || !!active}
                   error={saveContent.error?.message}
                   onChange={setEditReport}
-                  onModeChange={(mode) => {
-                    if (mode === reportPanelMode) return
-                    setReportPanelMode(mode)
-                    if (mode === "manual" && !editReport && savedCurrent)
-                      beginEdit(savedCurrent)
-                    if (mode === "agent" && savedCurrent) {
-                      generate.reset()
-                      setFormError("")
-                      setFocus("")
-                      setKind("custom")
-                      setPreviousReportId(savedCurrent.id)
-                      setUpdateRevision(savedCurrent.revision)
-                      setUpdateExisting(true)
-                      setProposeChanges(true)
-                      setLanguage(savedCurrent.report.language)
-                      setStart(savedCurrent.report.scope.start)
-                      setEnd(savedCurrent.report.scope.end)
-                      setVisuals(
-                        savedCurrent.report.citations.some((citation) => citation.kind === "image") ||
-                          (savedCurrent.report.video_references?.length ?? 0) > 0
-                      )
-                    }
-                  }}
+                  adjusting={!!adjusting}
                   onCancel={() => {
+                    setAdjusting(null)
                     setReportPanelMode(null)
                     setEditReport(null)
                     setEditRevision(null)
@@ -1744,7 +1708,6 @@ export function RecordingReports({
                     >
 
                       <label>
-                        {t("What should change?")}
                         <textarea
                           ref={instructionInput}
                           aria-label={t("Changes to request")}
@@ -1753,10 +1716,10 @@ export function RecordingReports({
                           value={revisionRequest}
                           disabled={generate.isPending}
                           onChange={(event) => setRevisionRequest(event.target.value)}
-                          placeholder={t("For example: add the approved budget and clarify which dates are confirmed.")}
+                          placeholder={adjusting?t("What should the agent adjust in this proposal?"):t("For example: add the approved budget and clarify which dates are confirmed.")}
                         />
                       </label>
-                      {!revisionRequest.trim() && (
+                      {!adjusting && !revisionRequest.trim() && (
                         <Button type="button" size="sm" variant="outline" disabled={generate.isPending}
                           onClick={() => {
                             setRevisionRequest(t("Compare this report with the full selected transcript. Add missing topics, decisions and their reasons, corrected figures with units, commitments, deadlines and open questions. Distinguish proposals from agreements and cite the supporting passages. Keep the existing material that is accurate."))
@@ -1789,31 +1752,13 @@ export function RecordingReports({
                       )}
                       <div className="report-side-actions">
                         <Button type="submit" disabled={generate.isPending || !!active || retryGeneration.isPending}>
-                          {generate.isPending ? t("Requesting…") : t("Generate proposal")}
+                          {generate.isPending ? t("Requesting…") : adjusting?t("Update proposal"):t("Generate proposal")}
                         </Button>
                       </div>
                     </form>
                   }
                 />
               )}
-              {!viewingHistory &&
-                proposalDetail.data?.state === "pending" &&
-                savedCurrent && (
-                  <ReportProposalPanel
-                    proposal={proposalDetail.data}
-                    original={savedCurrent}
-                    originalRevision={savedCurrent.revision}
-                    canEdit={canEdit}
-                    busy={!!active}
-                    applying={applyProposal.isPending}
-                    discarding={discardProposal.isPending}
-                    error={applyProposal.error?.message ?? discardProposal.error?.message}
-                    onApply={() => applyProposal.mutate()}
-                    onDiscard={() => discardProposal.mutate()}
-                    renderCitation={renderCitation}
-                    renderMedia={renderMediaWithReport}
-                  />
-                )}
             </div>
             <footer className="report-footer">
               <Button

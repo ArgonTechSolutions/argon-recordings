@@ -935,3 +935,102 @@ def test_summary_follows_transcript_unless_overridden(client,tmp_path,monkeypatc
         assert ('predominant language' in payload['instructions']) == (output=='es')
     report=client.get(f'/api/recordings/{rid}/reports').json()['reports'][0]
     assert report['title']==('Resumen' if output=='es' else 'Summary')
+
+
+def test_partial_apply_and_adjust_pending_proposal(client,tmp_path,monkeypatch):
+    rid,body,_=draft(client,tmp_path)
+    report=body['report']
+    report.update(template_version='argon-summary-v3',
+        blocks=[{'id':'tasks','kind':'actions','title':'Tasks','item_ids':['action','other']}])
+    report['items'].append(dict(report['items'][0],id='other',text='Check the build.'))
+    saved=save(client,rid,body)
+    root=f'/api/recordings/{rid}/reports/{saved["id"]}'
+    options=dict(kind='custom',instruction='Edit both tasks',update_existing=True,
+                 previous_report_id=saved['id'],base_revision=saved['revision'])
+    jid=queue(client,rid,**options)
+    report['items'][0]['text']='Ship patch'
+    report['items'][1]['text']='Verify build'
+    report['items'][1]['citation_ids']=['speech']
+    report['blocks'][0]['title']='Assignments'
+    sent=transport(monkeypatch,client,body)
+    client.portal.call(client.app.state.generation.run,jid)
+    path=root+'/proposals/'+jid
+    changes=client.get(path).json()['changes']
+    assert {c['id'] for c in changes}=={'title:tasks','item:action','item:other','media:other'}
+    selection={'expected_revision':saved['revision'],'change_ids':['item:action','title:tasks']}
+    for bad in ([], ['bad'], ['item:action']*2):
+        assert client.post(path+'/apply',json=dict(selection,change_ids=bad)).status_code in {409,422}
+    applied=client.post(path+'/apply',json=selection)
+    assert applied.is_success,applied.text
+    detail=client.get(root).json()
+    assert detail['content_version']==2
+    assert [i['text'] for i in detail['report']['items']]==['Ship patch','Check the build.']
+    assert detail['report']['blocks'][0]['title']=='Assignments'
+    assert client.post(path+'/apply',json=selection).status_code==409
+    remaining=client.get(path).json()
+    assert remaining['state']=='pending'
+    assert {c['id'] for c in remaining['changes']}=={'item:other','media:other'}
+    options.update(instruction='Clarify build',base_revision=detail['revision'],prior_proposal_id=jid)
+    assert client.post(f'/api/recordings/{rid}/report-generation/estimate',json=dict(options,prior_proposal_id='f'*32)).status_code==409
+    adjusted=queue(client,rid,**options)
+    report['items'][1]['text']='Verify the final build'
+    client.portal.call(client.app.state.generation.run,adjusted)
+    writer=[p for p in sent if p['model']==WRITER_MODEL][-1]
+    content=writer['input'][0]['content']
+    context=json.loads(content[0]['text'] if isinstance(content,list) else content)
+    assert context['refining_proposal'] and context['previous_request']=='Edit both tasks'
+    assert context['previous_report']['items'][1]['text']=='Verify build'
+    assert client.get(path).json()['state']=='discarded'
+    assert client.get(root).json()['content_version']==2
+    new=root+'/proposals/'+adjusted
+    result=client.post(new+'/apply',json=dict(expected_revision=detail['revision'],change_ids=['item:other']))
+    assert result.is_success,result.text
+    assert result.json()['report']['items'][1]['citation_ids']==['speech','screen']
+    assert [c['id'] for c in client.get(new).json()['changes']]==['media:other']
+    assert client.post(new+'/discard').is_success
+    assert client.get(root).json()['report']['items'][1]['text']=='Verify the final build'
+    assert client.get(root+'/versions/2').json()['report']['items'][1]['text']=='Check the build.'
+
+
+def test_discard_during_adjustment_does_not_publish_replacement(client,tmp_path,monkeypatch):
+    rid,body,_=draft(client,tmp_path)
+    original=save(client,rid,body)
+    opts=dict(previous_report_id=original['id'],update_existing=True,base_revision=original['revision'])
+    jid=queue(client,rid,**opts)
+    sent=transport(monkeypatch,client,body)
+    client.portal.call(client.app.state.generation.run,jid)
+    count=len(sent)
+    path=f'/api/recordings/{rid}/reports/{original["id"]}/proposals'
+    adjusted=queue(client,rid,**opts,prior_proposal_id=jid)
+    assert client.post(path+'/'+jid+'/discard').is_success
+    with pytest.raises(HTTPException) as error:
+        client.portal.call(client.app.state.generation.run,adjusted)
+    assert error.value.status_code==409 and len(sent)==count
+    assert [p['state'] for p in client.get(path).json()['proposals']]==['discarded']
+
+
+def test_partial_merge_preserves_aliased_sources_and_linked_sections(client,tmp_path):
+    from argon_recordings.report_changes import apply_selection, changes, harmonize
+    _, body, _ = draft(client,tmp_path)
+    old=Report.model_validate(body['report'])
+    old.template_version='argon-summary-v3'
+    old.items.append(old.items[0].model_copy(update={'id':'b','text':'Another task'}))
+    changed=old.model_copy(deep=True)
+    changed.citations[0].evidence_id='different-source'
+    changed.items[0].text='Change the first item'
+    changed.items[1].text='Change the second item'
+    result,complete=apply_selection(old,changed,['item:action'])
+    assert not complete and result.items[1].text=='Another task'
+    refs={c.id:c.evidence_id for c in result.citations}
+    assert refs[result.items[0].owner.citation_ids[0]]=='different-source'
+    assert refs[result.items[1].owner.citation_ids[0]]==old.citations[0].evidence_id
+    assert [c.id for c in changes(result,harmonize(result,changed))]==['item:b']
+    from argon_recordings.report_contract import ReportBlock
+    old.blocks=[ReportBlock(id='one',kind='actions',title='One',item_ids=['action','b'])]
+    changed.blocks=[ReportBlock(id='one',kind='actions',title='One',item_ids=['action']),
+                    ReportBlock(id='two',kind='actions',title='Two',item_ids=['b'])]
+    groups=changes(old,harmonize(old,changed))
+    assert groups[0].block_ids==['one','two'] and groups[0].item_ids==['b']
+    assert groups[1].id=='item:action'
+    moved,_=apply_selection(old,changed,[groups[0].id])
+    assert moved.blocks==changed.blocks and moved.items[0]==old.items[0]

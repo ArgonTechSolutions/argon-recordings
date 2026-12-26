@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { ArrowUp, LoaderCircle } from "lucide-react"
+import { ArrowUp, ChevronDown, LoaderCircle } from "lucide-react"
 import { request } from "@/lib/api"
 import { useTranslation } from "@/lib/i18n"
 import type { components } from "@/lib/schema"
@@ -73,21 +73,24 @@ export function RecordingQuestions({
           onChange={(e) => setText(e.target.value)}
         />
         <div>
-          <select
-            aria-label={t("Answer with")}
-            value={selected}
-            disabled={ask.isPending || !options.data}
-            onChange={(e) =>
-              setProvider(e.target.value as Question["provider"])
-            }
-          >
-            <option value="openai" disabled={!options.data?.openai}>
-              OpenAI
-            </option>
-            <option value="local" disabled={!options.data?.local}>
-              {t("Local model")}
-            </option>
-          </select>
+          <div className="question-provider">
+            <select
+              aria-label={t("Answer with")}
+              value={selected}
+              disabled={ask.isPending || !options.data}
+              onChange={(e) =>
+                setProvider(e.target.value as Question["provider"])
+              }
+            >
+              <option value="openai" disabled={!options.data?.openai}>
+                OpenAI
+              </option>
+              <option value="local" disabled={!options.data?.local}>
+                {t("Local model")}
+              </option>
+            </select>
+            <ChevronDown size={15} aria-hidden="true" />
+          </div>
           <Button type="submit" disabled={!ready}>
             {ask.isPending ? (
               <LoaderCircle className="animate-spin" />

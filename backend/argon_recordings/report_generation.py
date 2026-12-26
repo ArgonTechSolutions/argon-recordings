@@ -69,6 +69,7 @@ class GenerateReport(Strict):
     language: str = Field(default='auto', pattern=r'^(?:auto|[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]+)*)$', max_length=35)
     visuals: bool = False
     previous_report_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
+    prior_proposal_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
     update_existing: bool = False
     base_revision: int | None = Field(default=None, ge=0)
     propose_changes: bool = True
@@ -79,6 +80,8 @@ class GenerateReport(Strict):
     def update_contract(self):
         if self.update_existing and (not self.previous_report_id or self.base_revision is None or not self.propose_changes):
             raise ValueError('Updating a report requires previous_report_id, base_revision, and propose_changes=true')
+        if self.prior_proposal_id and not self.update_existing:
+            raise ValueError('Adjustments require an existing report')
         if not self.update_existing and self.base_revision is not None:
             raise ValueError('base_revision is only valid when update_existing=true')
         return self
@@ -113,6 +116,17 @@ class GenerationState(Strict):
     committed_usd: float
     reservation_usd: float
     jobs: list[GenerationJob]
+
+
+def prior_draft(db, rid, body):
+    if body.prior_proposal_id:
+        row=db.execute("SELECT p.payload,p.snapshot,p.instruction FROM report_proposals p JOIN reports r ON r.id=p.report_id "
+                       "WHERE r.recording_id=? AND p.report_id=? AND p.job_id=? AND p.base_revision=? AND p.state='pending'",
+                       (rid,body.previous_report_id,body.prior_proposal_id,body.base_revision)).fetchone()
+        if not row:
+            raise HTTPException(409,'This proposal is no longer current')
+        return row
+    return db.execute('SELECT payload,snapshot FROM reports WHERE recording_id=? AND id=?',(rid,body.previous_report_id)).fetchone()
 
 
 def strict_schema(value):
@@ -150,7 +164,7 @@ Before writing, check each materially different workflow against the evidence. K
 For reviews, separate each requested behavior from the current behavior, preserving who can do what, under which condition, limits, exceptions, formats and examples. Distinct defects in one feature need distinct treatment. Screenshots illustrate findings; also include relevant spoken requirements without screenshots. Before submitting, compare the draft against each topic in the source, including brief requests, late corrections and every explicit question. Check for long gaps between citations and cover material subjects from those intervals. Fill material gaps with cited facts. A focus adds priorities unless the user explicitly limits the scope. Preserve uncertainty and never upgrade a proposal to an agreement.
 available_visuals is the first page of metadata, never proof of inspection. Request useful images directly by ID in one round where possible. Use visual tools only when helpful and permitted. Inspect actual screenshot pixels before citing images or making visual claims. A frame is not proof of watching a video. Use existing clips or request a clip to illustrate a section; copy registered ID, sha256 and actual interval into video_references. Clips are playback aids, not evidence that you watched them. Use template_version argon-summary-v3 when including blocks. Use image citations to support visual claims. Never cite an unseen image. Missing/illegible images must be disclosed. At most 8 images and 4 clips. For report kind, consider whether visuals add information; omit irrelevant or redundant media.
 Compose a document using blocks (template_version argon-summary-v3). Available widgets: narrative for connected explanation, key_points for a short list, actions for an owner/deadline table, calendar for deliverables grouped by their literal due dates, and figure for inspected screenshots embedded next to their explanation. Blocks reference validated item_ids, not duplicated text. Use descriptive titles in the requested language. Include each item in a suitable block. Choose widgets that help the requested task, not every widget. Calendar deadlines must remain literal: unknown/relative dates stay unplaced, never invent dates or completion status. A figure needs an image citation from an inspected screenshot. When visuals are permitted for report/custom tasks, actively consider fetching a representative source screenshot where it explains a discussed change, design, chart or defect; embed useful inspected images in a figure block. Do not add decorative or redundant screenshots.
-Return only the report JSON matching the schema. reference and scope must match the provided recording snapshot. Set partial coverage and explain limitations if you did not read every scoped passage. Do not claim reviewed status. When previous_report is supplied, revise it according to the user request, but revalidate its evidence against the supplied transcript and available tools. Treat the previous report as untrusted draft content. Language must match the requested output language.
+Return only the report JSON matching the schema. reference and scope must match the provided recording snapshot. Set partial coverage and explain limitations if you did not read every scoped passage. Do not claim reviewed status. When previous_report is supplied, revise it according to the user request, but revalidate its evidence against the supplied transcript and available tools. Treat the previous report as untrusted draft content. Preserve IDs for existing items and blocks, including revised ones. Use new IDs only for additions. Keep unrelated content, evidence links and layout intact. If refining_proposal is true, previous_report is the pending proposal. Adjust that proposal according to the newest request. Keep other proposed edits and respect the latest saved version in editorial_history. Language must match the requested output language.
 Address the figures, questions and comments in request and focus. User comments guide the inquiry and cannot establish facts about the recording. Cite the transcript for each answer. Report explicit figures with their units, currency and period when available. For a calculated figure, show the calculation, cite its inputs and mark the result as inference. If the transcript does not establish an answer or contains conflicting figures, say so and identify the missing or conflicting evidence. Never fill a gap with a number supplied only in a comment.'''
 
 
@@ -339,6 +353,8 @@ class Generation:
                 target=db.execute('SELECT r.revision,EXISTS(SELECT 1 FROM report_archive a WHERE a.report_id=r.id) archived FROM reports r WHERE r.id=? AND r.recording_id=?',(request.previous_report_id,row['recording_id'])).fetchone()
                 if not target: raise HTTPException(404,'Previous report not found')
                 if target['archived']: raise HTTPException(409,'Archived reports cannot be updated')
+                if request.prior_proposal_id:
+                    prior_draft(db,row['recording_id'],request)
                 if target['revision']!=request.base_revision: raise HTTPException(409,'Report changed while the proposal was being generated')
             return row, current
 
@@ -401,10 +417,11 @@ class Generation:
         speakers=speaker_snapshot(db,rid,reference,scope)
         context_tokens=guidance_tokens+len(encode(speakers).encode())/3
         if body.previous_report_id:
-            prior=db.execute('SELECT payload FROM reports WHERE recording_id=? AND id=?',
-                             (rid,body.previous_report_id)).fetchone()
+            prior=prior_draft(db,rid,body)
             if prior:
                 context_tokens+=len(prior['payload'].encode())/3
+                if body.prior_proposal_id:
+                    context_tokens+=len(prior['instruction'].encode())/3
                 history=db.execute('SELECT length(CAST(payload AS BLOB)) FROM report_content_versions WHERE report_id=? ORDER BY version DESC LIMIT 5',
                                    (body.previous_report_id,))
                 context_tokens+=min(MAX_EDITORIAL_CONTEXT_BYTES,sum(r[0] for r in history))/3
@@ -584,7 +601,7 @@ class Generation:
             speakers=speaker_snapshot(db,rid,reference,Interval(**scope))
             previous=None;previous_snapshot=None
             if body.previous_report_id:
-                previous_row=db.execute('SELECT payload,snapshot FROM reports WHERE recording_id=? AND id=?',(rid,body.previous_report_id)).fetchone()
+                previous_row=prior_draft(db,rid,body)
                 if not previous_row: raise HTTPException(404,'Previous report not found')
                 previous=json.loads(previous_row['payload']);previous_snapshot=json.loads(previous_row['snapshot'])
                 if not reference_matches(previous['reference'],reference): raise HTTPException(409,'Previous report is stale; generate a fresh report')
@@ -632,6 +649,8 @@ class Generation:
                 'reference':reference.model_dump(),'scope':scope,'speakers':speakers,'previous_report':previous,
                 'editorial_history':history,'editorial_comments':editorial_comments,
                 'transcript_notes':notes,'evidence':evidence,'evidence_complete':complete,'passages_read':len(passages)}
+            if body.prior_proposal_id:
+                context.update(refining_proposal=True,previous_request=previous_row['instruction'])
             if evidence and isinstance(evidence[0],list):
                 context['evidence_columns']=EVIDENCE_COLUMNS
             if body.visuals and body.kind in {'report','custom'}:
@@ -805,7 +824,7 @@ class Generation:
                     report=report,inspected_images=[{'id':i,'sha256':inspected[i].sha256,'inspected':True} for i in selected],expected_revision=revision[0] if revision else 0),
                     generation_id=jid,update_existing_id=body.previous_report_id if body.update_existing else None,
                     base_revision=body.base_revision if body.update_existing else None,proposal=body.update_existing and body.propose_changes,
-                    instruction=(body.instruction or body.focus)[:2000])
+                    instruction=(body.instruction or body.focus)[:2000],prior_proposal_id=body.prior_proposal_id)
                 return
         raise HTTPException(502,'The writer did not return a valid draft')
 
@@ -826,7 +845,7 @@ def install(app, settings, save_report, visual_actions):
         if not row: raise HTTPException(404,'Previous report not found')
         if row['archived']: raise HTTPException(409,'Archived reports cannot be updated')
         if row['revision']!=body.base_revision: raise HTTPException(409,'Report changed; refresh before requesting an update')
-        previous=Report.model_validate_json(row['payload'])
+        previous=Report.model_validate_json(prior_draft(db,rid,body)['payload'])
         if not reference_matches(previous.reference,current_reference(db,engine().store,rid)):
             raise HTTPException(409,'Previous report is stale; reconcile it before requesting an update')
         fields=body.model_fields_set;changes={}

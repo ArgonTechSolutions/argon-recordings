@@ -3110,6 +3110,13 @@ export interface components {
             counts: components["schemas"]["AnalysisCounts"];
             budgets: components["schemas"]["AnalysisBudgets"];
         };
+        /** ApplyChanges */
+        ApplyChanges: {
+            /** Expected Revision */
+            expected_revision: number;
+            /** Change Ids */
+            change_ids: string[];
+        };
         /** ArchiveBody */
         ArchiveBody: {
             /** Archived */
@@ -3589,6 +3596,8 @@ export interface components {
             visuals: boolean;
             /** Previous Report Id */
             previous_report_id?: string | null;
+            /** Prior Proposal Id */
+            prior_proposal_id?: string | null;
             /**
              * Update Existing
              * @default false
@@ -4239,6 +4248,20 @@ export interface components {
             /** Fallback */
             fallback: boolean;
         };
+        /** ProposalChange */
+        ProposalChange: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "item" | "media" | "title" | "structure" | "notes" | "order" | "document";
+            /** Item Ids */
+            item_ids?: string[];
+            /** Block Ids */
+            block_ids?: string[];
+        };
         /** ProposalDecision */
         ProposalDecision: {
             /** Expected Revision */
@@ -4554,6 +4577,8 @@ export interface components {
         };
         /** ReportProposal */
         ReportProposal: {
+            /** Changes */
+            changes?: components["schemas"]["ProposalChange"][];
             /** Base Revision */
             base_revision: number;
             report: components["schemas"]["Report-Output"];
@@ -10147,7 +10172,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ApplyChanges"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

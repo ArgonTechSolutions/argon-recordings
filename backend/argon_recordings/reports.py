@@ -14,6 +14,7 @@ from fastapi.responses import StreamingResponse, FileResponse
 from pydantic import Field
 
 from .contracts import Strict
+from .report_changes import ApplyChanges, ProposalChange, apply_selection, changes, harmonize
 from .evidence import snapshot
 from .report_contract import (Report, Reference, Segment, InspectedImage, ImageAcknowledgement, Generator, ReportDraft,
                               ContractError, validate_citations, MAX_DRAFT_BYTES)
@@ -142,6 +143,7 @@ class ReportComments(Strict):
 
 
 class ReportProposal(Strict):
+    changes: list[ProposalChange] = Field(default_factory=list)
     base_revision: int
     report: Report
     state: Literal['pending','applied','discarded']
@@ -326,7 +328,7 @@ def install(app,get_store,reserve):
             db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid)
             return ReportsList(archived_count=db.execute('SELECT count(*) FROM report_archive a JOIN reports r ON r.id=a.report_id WHERE r.recording_id=?',(rid,)).fetchone()[0],revision=version(db,rid),reports=[view(row,current) for row in db.execute('SELECT r.*,EXISTS(SELECT 1 FROM report_archive a WHERE a.report_id=r.id) AS archived FROM reports r WHERE recording_id=? AND (? OR NOT EXISTS(SELECT 1 FROM report_archive a WHERE a.report_id=r.id)) ORDER BY created DESC,id',(rid,include_archived))])
 
-    def persist(rid: str,body: SaveReport,generation_id=None,*,update_existing_id=None,base_revision=None,proposal=False,instruction=''):
+    def persist(rid: str,body: SaveReport,generation_id=None,*,update_existing_id=None,base_revision=None,proposal=False,instruction='',prior_proposal_id=None):
         store=get_store();report=body.report
         with store.db() as db:
             db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid)
@@ -352,6 +354,11 @@ def install(app,get_store,reserve):
                 raise HTTPException(507,'Insufficient reserved space for report storage/export')
             now=time.time();report_id=identity()
             if proposal:
+                if prior_proposal_id:
+                    replaced = db.execute("UPDATE report_proposals SET state='discarded' WHERE job_id=? AND report_id=? AND base_revision=? AND state='pending'",
+                                          (prior_proposal_id,update_existing_id,base_revision))
+                    if not replaced.rowcount:
+                        raise HTTPException(409,'This proposal is no longer current')
                 db.execute('INSERT INTO report_proposals VALUES(?,?,?,?,?,?,?,?,?,?,NULL)',(generation_id,update_existing_id,base_revision,report.model_dump_json(),body.generator.model_dump_json(),encoded,json.dumps([i.model_dump() for i in images]),instruction[:2000],'pending',now))
                 report_id=update_existing_id
             elif update_existing_id:
@@ -455,18 +462,25 @@ def install(app,get_store,reserve):
     @app.get('/api/recordings/{rid}/reports/{report_id}/proposals/{jid}',response_model=ReportProposal)
     def proposal(rid: str,report_id: str,jid: str):
         with get_store().db() as db:
-            report_row(db,rid,report_id)
+            target=report_row(db,rid,report_id)
             row=db.execute('SELECT * FROM report_proposals WHERE report_id=? AND job_id=?',(report_id,jid)).fetchone()
             if not row: raise HTTPException(404,'Proposal not found')
-            return ReportProposal(base_revision=row['base_revision'],report=json.loads(row['payload']),state=row['state'])
+            report=Report.model_validate_json(row['payload'])
+            plan=[]
+            if row['state']=='pending' and row['base_revision']==target['revision']:
+                before=Report.model_validate_json(target['payload'])
+                plan=changes(before,harmonize(before,report))
+            return ReportProposal(base_revision=row['base_revision'],report=report,state=row['state'],changes=plan)
 
     @app.post('/api/recordings/{rid}/reports/{report_id}/proposals/{jid}/apply',response_model=ReportDetail)
-    def apply_proposal(rid: str,report_id: str,jid: str):
+    def apply_proposal(rid: str,report_id: str,jid: str,body: ApplyChanges | None = None):
         store=get_store()
         with store.db() as db:
             db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid);target=report_row(db,rid,report_id)
             p=db.execute('SELECT * FROM report_proposals WHERE report_id=? AND job_id=?',(report_id,jid)).fetchone()
             if not p: raise HTTPException(404,'Proposal not found')
+            if body and body.expected_revision!=p['base_revision']:
+                raise HTTPException(409,'This proposal is no longer current')
             if p['state']=='applied':
                 v=db.execute('SELECT * FROM report_content_versions WHERE report_id=? AND version=?',(report_id,p['applied_version'])).fetchone()
                 return historical_value(target,current,v)
@@ -480,13 +494,23 @@ def install(app,get_store,reserve):
                 role=db.execute('SELECT m.role FROM memberships m JOIN recordings r ON r.project_id=m.project_id JOIN users u ON u.id=m.user_id WHERE r.id=? AND m.user_id=? AND u.disabled=0',(rid,job['requester'])).fetchone()
                 if not role or role['role'] not in {'editor','owner'}: raise HTTPException(403,'Generation access was removed')
             report=Report.model_validate_json(p['payload']);previous=json.loads(target['snapshot'])
-            acknowledgements=[{'id':i['id'],'sha256':i['sha256'],'inspected':True} for i in json.loads(p['inspected_images'])]
+            complete=True
+            if body:
+                report,complete=apply_selection(Report.model_validate_json(target['payload']),report,body.change_ids)
+            images_by_id={i['id']:i for i in previous.get('images',[])}
+            images_by_id.update({i['id']:i for i in json.loads(p['inspected_images'])})
+            selected={c.evidence_id for c in report.citations if c.kind=='image'}
+            acknowledgements=[{'id':i,'sha256':images_by_id[i]['sha256'],'inspected':True} for i in selected]
             current,captured,images=validate_content(db,rid,report,acknowledgements,previous,allow_new_images=True)
             revision=advance(db,rid,version(db,rid));now=time.time();encoded=json.dumps(captured,ensure_ascii=False)
             db.execute("UPDATE reports SET payload=?,generator=?,snapshot=?,status='draft',revision=?,reviewed=NULL WHERE id=?",
                 (report.model_dump_json(),p['generator'],encoded,revision,report_id))
             content_version=append_content_version(db,report_id,target['title'],p['generator'],report,captured,'agent',p['instruction'],now)
-            db.execute("UPDATE report_proposals SET state='applied',applied_version=? WHERE job_id=?",(content_version,jid))
+            if complete:
+                db.execute("UPDATE report_proposals SET state='applied',applied_version=? WHERE job_id=?",(content_version,jid))
+            else:
+                # Keep the full target. Recompute the remaining diff against this saved version.
+                db.execute("UPDATE report_proposals SET base_revision=? WHERE job_id=?",(revision,jid))
             return detail_value(report_row(db,rid,report_id),current,content_version)
 
     @app.post('/api/recordings/{rid}/reports/{report_id}/proposals/{jid}/discard',response_model=ReportProposal)

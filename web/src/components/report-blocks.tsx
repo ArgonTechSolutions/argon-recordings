@@ -31,6 +31,7 @@ export function ReportBlocks({
   report,
   renderItem,
   renderMedia,
+  renderSources,
   renderText = (item) => item.text,
   renderTitle = (block) => block.title,
 }: {
@@ -39,6 +40,7 @@ export function ReportBlocks({
   renderTitle?: (block: NonNullable<Report["blocks"]>[number]) => ReactNode
   renderText?: (item: Item, sectionId?: string) => ReactNode
   renderMedia: (item: Item) => ReactNode
+  renderSources: (item: Item) => ReactNode
 }) {
   const t = useTranslation()
   const byId = new Map(report.items.map((item) => [item.id, item]))
@@ -77,7 +79,7 @@ export function ReportBlocks({
                     {items.map((item) => (
                       <tr key={item.id}>
                         <td>
-                          {renderText(item, block.id)}
+                          {renderText(item, block.id)}{renderSources(item)}
                           {item.basis !== "explicit" && (
                             <small> · {t.label(item.basis)}</small>
                           )}
@@ -135,7 +137,7 @@ export function ReportBlocks({
                                 .filter((item) => calendarDate(item) === date)
                                 .map((item) => (
                                   <p key={item.id}>
-                                    {renderText(item, block.id)}
+                                    {renderText(item, block.id)}{renderSources(item)}
                                     {item.owner && (
                                       <small>{item.owner.text}</small>
                                     )}
@@ -161,7 +163,7 @@ export function ReportBlocks({
                           <strong>
                             {item.due?.text ?? t("No deadline specified")}
                           </strong>{" "}
-                          · {renderText(item, block.id)}
+                          · {renderText(item, block.id)}{renderSources(item)}
                           {item.owner && <> · {item.owner.text}</>}
                         </p>
                       ))}
@@ -172,7 +174,7 @@ export function ReportBlocks({
               <ul className="report-key-points">
                 {items.map((item) => (
                   <li key={item.id}>
-                    {renderText(item, block.id)}
+                    {renderText(item, block.id)}{renderSources(item)}
                     {item.basis !== "explicit" && (
                       <small> · {t.label(item.basis)}</small>
                     )}
@@ -182,14 +184,8 @@ export function ReportBlocks({
             ) : null}
             {["actions", "calendar", "key_points"].includes(block.kind) &&
               items.map(renderMedia)}
-            {["actions", "calendar", "key_points"].includes(block.kind) ? (
-              <details className="report-block-evidence">
-                <summary>{t("Supporting evidence")}</summary>
-                {items.map(item => renderItem(item, block.id))}
-              </details>
-            ) : (
-              items.map(item => renderItem(item, block.id))
-            )}
+            {!["actions", "calendar", "key_points"].includes(block.kind) &&
+              items.map(item => renderItem(item, block.id))}
           </section>
         )
       })}
