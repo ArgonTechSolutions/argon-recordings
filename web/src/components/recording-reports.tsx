@@ -56,9 +56,26 @@ function ReportEstimate({ estimate }: { estimate: Estimate }) {
   const t = useTranslation()
   return (
     <>
-      <strong>{t("Estimated cost: $")}{estimate.estimated_cost_usd.toFixed(3)}</strong>
-      <span className="muted"> {t("· Estimated range $")}{estimate.low_usd.toFixed(3)}–${estimate.high_usd.toFixed(3)}</span>
-      <p className="muted">{t("Checking sources and correcting drafts can add cost. This range is not a cap.")}</p>
+      <details className="cost-details">
+        <summary>{t("Estimated cost: $")}{estimate.estimated_cost_usd.toFixed(3)}</summary>
+        <p>{t("· Estimated range $")}{estimate.low_usd.toFixed(3)}–${estimate.high_usd.toFixed(3)}</p>
+        <p>{t("Checking sources and correcting drafts can add cost. This range is not a cap.")}</p>
+        {estimate.cached_batches > 0 && (
+          <p className="muted">
+            {t("Reusing saved transcript readings to reduce cost.")}
+          </p>
+        )}
+      </details>
+      {estimate.allowance_warning && (
+        <p>
+          {t("This may exceed the server’s monthly cost guideline. Generation can still continue.")}
+        </p>
+      )}
+      {estimate.hard_limit_warning && (
+        <p>
+          {t("A configured hard limit may prevent this report from finishing. Ask an administrator to review the limits.")}
+        </p>
+      )}
     </>
   )
 }
@@ -1290,28 +1307,7 @@ export function RecordingReports({
         {estimatingGuidance || estimate.isFetching ? (
           t("Estimating cost…")
         ) : estimate.data ? (
-          <>
-            <details className="cost-details">
-              <summary>{t("Estimated cost: $")}{estimate.data.estimated_cost_usd.toFixed(3)}</summary>
-              <p>{t("· Estimated range $")}{estimate.data.low_usd.toFixed(3)}–${estimate.data.high_usd.toFixed(3)}</p>
-              <p>{t("Checking sources and correcting drafts can add cost. This range is not a cap.")}</p>
-              {estimate.data.cached_batches > 0 && (
-                <p className="muted">
-                  {t("Reusing saved transcript readings to reduce cost.")}
-                </p>
-              )}
-            </details>
-            {estimate.data.allowance_warning && (
-              <p>
-                {t("This may exceed the server’s monthly cost guideline. Generation can still continue.")}
-              </p>
-            )}
-            {estimate.data.hard_limit_warning && (
-              <p>
-                {t("A configured hard limit may prevent this report from finishing. Ask an administrator to review the limits.")}
-              </p>
-            )}
-          </>
+          <ReportEstimate estimate={estimate.data} />
         ) : estimate.error ? (
           t("Cost estimate unavailable. Actual usage will be shown.")
         ) : (

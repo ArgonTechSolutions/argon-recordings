@@ -2495,6 +2495,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recordings/{rid}/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Options */
+        get: operations["options_api_recordings__rid__questions_get"];
+        put?: never;
+        /** Ask */
+        post: operations["ask_api_recordings__rid__questions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/agent-grants": {
         parameters: {
             query?: never;
@@ -3527,6 +3545,15 @@ export interface components {
              */
             extraction: number;
         };
+        /** Excerpt */
+        Excerpt: {
+            /** Start */
+            start: number;
+            /** Text */
+            text: string;
+            /** Speakers */
+            speakers: string[];
+        };
         /** Failure */
         Failure: {
             /** Message */
@@ -4238,6 +4265,30 @@ export interface components {
             sustained_motion?: boolean | null;
             /** Stability Score */
             stability_score?: number | null;
+        };
+        /** Question */
+        Question: {
+            /** Question */
+            question: string;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "openai" | "local";
+        };
+        /** QuestionAnswer */
+        QuestionAnswer: {
+            /** Answer */
+            answer: string;
+            /** Sources */
+            sources: components["schemas"]["Excerpt"][];
+        };
+        /** QuestionProviders */
+        QuestionProviders: {
+            /** Openai */
+            openai: boolean;
+            /** Local */
+            local: boolean;
         };
         /** Recording */
         Recording: {
@@ -10681,6 +10732,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GenerationJob"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    options_api_recordings__rid__questions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionProviders"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_api_recordings__rid__questions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Question"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionAnswer"];
                 };
             };
             /** @description Validation Error */

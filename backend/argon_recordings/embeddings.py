@@ -142,11 +142,13 @@ class Embeddings:
         except Exception:
             logging.getLogger(__name__).exception('Embedding refresh failed for recording %s; search can retry', rid)
 
-    def search(self, store, pid, q):
+    def search(self, store, pid, q, recording_id=None):
+        scope = " AND r.id=?" if recording_id else ""
+        args = (recording_id,) if recording_id else ()
         import numpy as np
         with self.lock:
             with store.db() as db:
-                ids = [r[0] for r in db.execute('SELECT DISTINCT r.id FROM recordings r JOIN segments s ON s.recording_id=r.id WHERE r.project_id=?', (pid,))]
+                ids = [r[0] for r in db.execute('SELECT DISTINCT r.id FROM recordings r JOIN segments s ON s.recording_id=r.id WHERE r.project_id=?' + scope, (pid, *args))]
                 if len(ids) > 200:
                     raise RuntimeError('Local semantic search limit is 200 recordings per project')
             if not ids:
@@ -155,7 +157,7 @@ class Embeddings:
                 self.index(store, rid)
             vector = self.encode([q], query=True)[0]
             with store.db() as db:
-                rows = db.execute('SELECT e.*,r.title FROM embeddings e JOIN recordings r ON r.id=e.recording_id JOIN embedding_versions v ON v.recording_id=r.id AND v.model=e.model WHERE r.project_id=? AND e.model=? LIMIT 10001', (pid, self.model)).fetchall()
+                rows = db.execute('SELECT e.*,r.title FROM embeddings e JOIN recordings r ON r.id=e.recording_id JOIN embedding_versions v ON v.recording_id=r.id AND v.model=e.model WHERE r.project_id=? AND e.model=?' + scope + ' LIMIT 10001', (pid, self.model, *args)).fetchall()
             if len(rows) > 10000:
                 raise RuntimeError('Local semantic search limit is 10000 chunks per project')
             scored = [(float(np.dot(vector, np.frombuffer(r['vector'], dtype='<f4'))), r) for r in rows]

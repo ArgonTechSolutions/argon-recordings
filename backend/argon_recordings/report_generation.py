@@ -269,7 +269,8 @@ class Generation:
         reports=db.execute('SELECT coalesce(sum(a.cost),0) FROM ai_call_costs a JOIN report_generation g ON g.id=a.job_id WHERE a.period=?'+scope,args).fetchone()[0]
         audio=db.execute('SELECT coalesce(sum(g.cost),0) FROM audio_call_costs g WHERE g.period=?'+scope,args).fetchone()[0]
         archived=db.execute('SELECT coalesce(sum(g.cost),0) FROM archived_report_costs g WHERE g.period=?'+scope,args).fetchone()[0]
-        return legacy + reports + audio + archived
+        questions=db.execute('SELECT coalesce(sum(g.cost),0) FROM question_costs g WHERE g.period=?'+scope,args).fetchone()[0]
+        return legacy + reports + audio + archived + questions
 
     def user_limit_exceeded(self,db,uid,amount,period=None):
         if uid is None:return False
@@ -311,6 +312,7 @@ class Generation:
         with self.store.db() as db:
             # Preserve conservative reservations on uncertain in-flight calls across restart.
             self.interrupt(db)
+            db.execute("UPDATE question_costs SET status='uncertain' WHERE status='pending'")
             db.execute("UPDATE ai_call_costs SET status='uncertain' WHERE status='pending'")
         self.task=asyncio.create_task(self.loop())
 

@@ -49,13 +49,14 @@
 .is-reader .recording-actions { border-radius: 10px; flex: none; }
 .is-reader .recording-tabs {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   border: 0;
   border-radius: 13px;
   padding: 4px;
   margin: 0 0 16px;
   background: var(--muted);
-  width: min(100%, 460px);
+  width: min(100%, 540px);
 }
 .recording-tabs [role=tab] {
   color: var(--muted-foreground);
@@ -373,7 +374,8 @@
 }
 .report-first h2 { text-align: center; font-size: 23px; margin-bottom: 18px; }
 .report-create .report-price { text-align: center; line-height: 1.5; }
-.report-create .cost-details summary {
+.report-price .cost-details summary {
+  cursor: pointer;
   display: list-item;
   list-style-position: inside;
   font-weight: 550;
@@ -422,4 +424,65 @@
   .is-reader .report-toolbar h2 { display: none; }
   .is-reader .report-toolbar { justify-content: flex-end; }
   .report-back { margin-right: auto; }
+}
+
+@media (max-width: 520px) {
+  .recording-tabs [role=tab] svg { display: none; }
+  .recording-tabs [role=tab] { font-size: 13px; gap: 4px; padding-inline: 2px; min-height: 44px; }
+}
+@media (max-width: 365px) {
+  .recording-tabs .report-count { display: none; }
+  .recording-tabs [role=tab] { font-size: 12px; }
+}
+.recording-questions { max-width: 740px; overflow-wrap: anywhere; }
+.recording-questions form {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 12px;
+}
+.recording-questions textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  padding: 4px;
+  background: transparent;
+}
+.recording-questions form > div { display: flex; gap: 8px; justify-content: space-between; }
+.recording-questions select, .recording-questions form button {
+  min-height: 44px;
+  min-width: 0;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.recording-questions select { background: var(--muted); padding: 0 8px; }
+.question-note { font-size: 13px; color: var(--muted-foreground); margin: 8px 4px 20px; }
+.recording-questions article { padding-block: 18px; border-top: 1px solid var(--border); }
+.recording-questions h3 { font-weight: 600; }
+.recording-questions article p { margin: 8px 0 12px; white-space: pre-wrap; line-height: 1.65; }
+.question-source {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  align-items: baseline;
+  background: var(--tint);
+  border-radius: 12px;
+  padding: 12px;
+  min-height: 48px;
+  margin-top: 6px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.question-source strong { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--accent-ink); }
+.question-source span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+.recording-questions form button { padding-inline: 12px; text-transform: none; letter-spacing: normal; }
+.is-reader .report-side-actions button,
+.is-reader .report-comments-trigger,
+.is-reader .report-panel-tabs button { min-height: 44px; }
+.report-edit-form .report-side-actions button[type=submit] { flex: 1; }
+@media (max-width: 430px) {
+  .is-reader .report-panel-tabs { display: grid; grid-template-columns: 1fr 1.1fr 1.3fr; }
+  .is-reader .report-panel-tabs button { white-space: normal; line-height: 1.2; padding-inline: 2px; }
 }

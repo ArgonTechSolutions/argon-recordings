@@ -89,6 +89,7 @@ def test_disjoint_project_access_and_role_changes(team):
         assert guest.patch(f'/api/recordings/{rid}', json={'title':'Blocked'}, headers=guest_headers).status_code == 403
         assert guest.post(f'/api/projects/{pid}/recordings', json={'title':'Blocked','filename':'x.wav'}, headers=guest_headers).status_code == 403
         assert guest.post(f'/api/recordings/{rid}/corrections', json={}, headers=guest_headers).status_code == 403
+        assert guest.post(f'/api/recordings/{rid}/questions', json={}, headers=guest_headers).status_code == 403
         assert guest.post(f'/api/recordings/{rid}/visual-jobs', json={}, headers=guest_headers).status_code == 403
         assert guest.post(f'/api/recordings/{rid}/visual-jobs/unknown/cancel', headers=guest_headers).status_code == 403
         assert guest.get(f'/api/projects/{pid}/members').status_code == 403

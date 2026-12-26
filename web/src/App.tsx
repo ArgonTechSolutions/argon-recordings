@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   ArrowRight,
   AudioLines,
+  MessageCircle,
   Check,
   ChevronRight,
   CircleHelp,
@@ -44,6 +45,7 @@ import { TranscriptionProgress } from "@/components/transcription-progress"
 import { VisualMarks } from "@/components/visual-marks"
 import { VisualEvidence } from "@/components/visual-evidence"
 import { readRecordingRoute, writeRecordingRoute, type RecordingView } from "@/lib/recording-route"
+import { RecordingQuestions } from "@/components/recording-questions"
 import { RecordingReports, reportListQuery } from "@/components/recording-reports"
 import { SpeakerReview, type Speakers } from "@/components/speaker-review"
 import { Button } from "@/components/ui/button"
@@ -110,7 +112,7 @@ function App() {
   const [page, setPage] = useState<"library" | "workspace">(
     preview || sourceLink.recording ? "workspace" : "library"
   )
-  const [workspaceView, setWorkspaceView] = useState<RecordingView>(preview ? "transcript" : sourceLink.view)
+  const [requestedView, setWorkspaceView] = useState<RecordingView>(preview ? "transcript" : sourceLink.view)
   const [reportId, setReportId] = useState(sourceLink.report)
   const [showArchived, setShowArchived] = useState(sourceLink.archived)
   const [visitedReports, setVisitedReports] = useState(sourceLink.view === "reports")
@@ -118,6 +120,7 @@ function App() {
   const [toolsOpen, setToolsOpen] = useState(false)
   const [findText, setFindText] = useState("")
   const [citation, setCitation] = useState<number | null>(null)
+  const [citationFrom, setCitationFrom] = useState<RecordingView>("reports")
   const returnPoint = useRef<HTMLElement | null>(null)
   const transcriptPanel = useRef<HTMLDivElement>(null)
   const [mobileMenu, setMobileMenu] = useState(false)
@@ -243,6 +246,8 @@ function App() {
     ...reportListQuery(current?.id ?? "", false),
     enabled: !preview && page === "workspace" && current?.status === "ready",
   })
+  const canAsk = canEdit && current?.has_audio !== false && !preview
+  const workspaceView = requestedView === "questions" && !canAsk ? "transcript" : requestedView
   const speakers = useQuery({
     queryKey: ["speakers", current?.id],
     enabled: page === "workspace" && !preview && current?.status === "ready",
@@ -402,10 +407,8 @@ function App() {
         setFrameLimit(20)
         setToolsOpen(false)
       } else if (audio.current) audio.current.currentTime = route.at
-      if (route.view === "reports") {
-        audio.current?.pause()
-        setVisitedReports(true)
-      }
+      if (route.view !== "transcript") audio.current?.pause()
+      if (route.view === "reports") setVisitedReports(true)
       if (route.report !== reportId) setReportSession(n => n + 1)
       setPage(route.recording ? "workspace" : "library")
       setProjectId(route.project)
@@ -475,10 +478,12 @@ function App() {
     writeRecordingRoute(current.project_id, current.id, time, workspaceView, reportId, showArchived, true)
     writeRecordingRoute(current.project_id, current.id, at ?? time, view, reportId, showArchived)
     setWorkspaceView(view)
-    if (view === "reports") {
+    if (view !== "reports")
+      document.querySelectorAll<HTMLVideoElement>(".report-section video").forEach(v => v.pause())
+    if (view !== "transcript") {
       audio.current?.pause()
-      setVisitedReports(true)
-      if (citation !== null) {
+      if (view === "reports") setVisitedReports(true)
+      if (citation !== null && view === citationFrom) {
         requestAnimationFrame(() => {
           const target = returnPoint.current
           if (!target?.isConnected) return
@@ -487,8 +492,8 @@ function App() {
         })
       }
     } else {
-      document.querySelectorAll<HTMLVideoElement>(".report-section video").forEach(v => v.pause())
       if (at !== undefined) {
+        setCitationFrom(workspaceView)
         returnPoint.current = document.activeElement as HTMLElement
         audio.current?.pause()
         setFindText("")
@@ -1082,15 +1087,10 @@ function App() {
                               "[role=tab]"
                             )
                           )
-                          const next =
-                            e.key === "Home"
-                              ? tabs[0]
-                              : e.key === "End"
-                                ? tabs[1]
-                                : tabs.find(
-                                    (t) =>
-                                      t.getAttribute("aria-selected") !== "true"
-                                  )
+                          const index = tabs.findIndex(tab => tab.getAttribute("aria-selected") === "true")
+                          const delta = e.key === "ArrowLeft" ? -1 : 1
+                          const next = e.key === "Home" ? tabs[0] : e.key === "End" ? tabs.at(-1)
+                            : tabs[(index + delta + tabs.length) % tabs.length]
                           next?.focus()
                           next?.click()
                         }
@@ -1118,11 +1118,21 @@ function App() {
                         <FileText size={17} />{t("Reports")}
                         {!!reportList.data?.reports.length && <span className="report-count">{reportList.data.reports.length}</span>}
                       </button>
+                      {canAsk && (
+                        <button
+                          role="tab" id="questions-tab" aria-controls="recording-questions-view"
+                          tabIndex={workspaceView === "questions" ? 0 : -1}
+                          aria-selected={workspaceView === "questions"}
+                          onClick={() => navigateView("questions")}
+                        >
+                          <MessageCircle size={17} />{t("Ask")}
+                        </button>
+                      )}
                     </div>
                   )}
                   {current.status === "ready" && (
                     <div
-                      className={`audio-dock ${workspaceView === "reports" && !preview ? "report-audio-dock" : ""}`}
+                      className={`audio-dock ${workspaceView !== "transcript" && !preview ? "report-audio-dock" : ""}`}
                     >
                       {current.has_audio !== false && !audioAsset && (
                         <span className="reader-unavailable">{preview ? t("Example timeline · no audio attached") : t("Audio unavailable")}</span>
@@ -1228,6 +1238,15 @@ function App() {
                         />
                       )}
                     </div>
+                  )}
+                  {current.status === "ready" && canAsk && (
+                    <RecordingQuestions
+                      key={[current.id, current.evidence_versions?.transcript, current.evidence_versions?.speakers].join(":")}
+                      recordingId={current.id}
+                      visible={workspaceView === "questions"}
+                      seek={(at) => navigateView("transcript", at)}
+                      stamp={stamp}
+                    />
                   )}
                   {current.status === "ready" && visitedReports && !preview && (
                     <div hidden={workspaceView !== "reports"}>
@@ -1346,8 +1365,8 @@ function App() {
                         aria-label={t("Transcript")}
                       >
                         {citation !== null && (
-                          <button className="citation-return" onClick={() => navigateView("reports")}>
-                            <ArrowLeft size={15} /> {t("Back to report")}
+                          <button className="citation-return" onClick={() => navigateView(citationFrom)}>
+                            <ArrowLeft size={15} /> {citationFrom === "questions" ? t("Back to questions") : t("Back to report")}
                             <span>{stamp(citation)}</span>
                           </button>
                         )}
@@ -1423,7 +1442,7 @@ function App() {
                                   {stamp(s.start)}
                                 </span>
                                 <span>
-                                  {!preview && speakers.data?.model && (
+                                  {!preview && (speakers.data?.model || !!speakers.data?.overrides.length) && (
                                     <small className="speaker-badge">
                                       {speakerLabel(s.id)}
                                     </small>

@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS archived_report_costs(
  model TEXT, cost REAL NOT NULL, status TEXT NOT NULL, reason TEXT, created REAL NOT NULL,
  PRIMARY KEY(kind,id));
 CREATE INDEX IF NOT EXISTS archived_report_month ON archived_report_costs(period,requester);
+CREATE TABLE IF NOT EXISTS question_costs(
+ id TEXT PRIMARY KEY,requester TEXT,period TEXT NOT NULL,model TEXT NOT NULL,
+ cost REAL NOT NULL,status TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS question_month ON question_costs(period,requester);
 CREATE TABLE IF NOT EXISTS audio_call_costs(
  id TEXT PRIMARY KEY,chunk_id TEXT NOT NULL,recording_id TEXT NOT NULL,requester TEXT,
  period TEXT NOT NULL,model TEXT NOT NULL,seconds REAL NOT NULL,cost REAL NOT NULL,status TEXT NOT NULL);
@@ -89,6 +93,7 @@ def monthly_usage(g,db,uid):
     cap,source=user_cap(db,uid)
     pending=db.execute("SELECT coalesce(sum(a.cost),0) FROM ai_call_costs a JOIN report_generation g ON g.id=a.job_id WHERE a.period=? AND g.requester=? AND a.status='pending'",(g.period(),uid)).fetchone()[0]
     pending+=db.execute("SELECT coalesce(sum(cost),0) FROM audio_call_costs WHERE period=? AND requester=? AND status='pending'",(g.period(),uid)).fetchone()[0]
+    pending+=db.execute("SELECT coalesce(sum(cost),0) FROM question_costs WHERE period=? AND requester=? AND status='pending'",(g.period(),uid)).fetchone()[0]
     return MonthlyUsage(user_id=uid,period=g.period(),usage_usd=g.month_cost(db,requester=uid),
         pending_usd=pending,cap_usd=cap,cap_source=source)
 

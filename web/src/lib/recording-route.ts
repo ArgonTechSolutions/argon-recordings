@@ -1,4 +1,4 @@
-export type RecordingView = "transcript" | "reports"
+export type RecordingView = "transcript" | "reports" | "questions"
 
 export function readRecordingRoute() {
   const query = new URLSearchParams(location.search)
@@ -7,9 +7,11 @@ export function readRecordingRoute() {
     project: query.get("project") || undefined,
     recording: query.get("recording") || undefined,
     at: Number.isFinite(at) && at >= 0 ? at : 0,
-    view: (query.get("view") === "reports"
-      ? "reports"
-      : "transcript") as RecordingView,
+    view: (query.get("view") === "questions"
+      ? "questions"
+      : query.get("view") === "reports"
+        ? "reports"
+        : "transcript") as RecordingView,
     report: query.get("report") || null,
     archived: query.get("archived") === "1",
   }
@@ -26,7 +28,7 @@ export function writeRecordingRoute(
 ) {
   const query = new URLSearchParams({ project, recording })
   if (at > 0) query.set("at", String(Math.round(at * 1000) / 1000))
-  if (view === "reports") query.set("view", view)
+  if (view !== "transcript") query.set("view", view)
   if (report) query.set("report", report)
   if (archived) query.set("archived", "1")
   const url = "?" + query

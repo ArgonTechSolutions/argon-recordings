@@ -22,6 +22,11 @@ async def synthetic_response(request):
     else:
         context_text=user_content
     first=json.loads(context_text)
+    if 'excerpts' in first:
+        source=next(p for p in first['excerpts'] if 'mobile design' in p['text'])
+        answer={'answer':'Deliver the mobile design.', 'sources':[source['id']]}
+        return httpx.Response(200,json={'status':'completed','output':[{'type':'message','content':[
+            {'type':'output_text','text':json.dumps(answer)}]}],'usage':{'input_tokens':100,'output_tokens':30}})
     if payload['model']==READER_MODEL:
         passages=first.get('passages',first.get('notes'))
         ids=list(dict.fromkeys(sid for item in passages for sid in item.get('segment_ids',[item.get('id')])))[:4]

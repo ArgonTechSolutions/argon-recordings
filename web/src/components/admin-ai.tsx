@@ -67,10 +67,10 @@ function ControlsForm({
           onChange={(event) => setEnabled(event.target.checked)}
           disabled={busy}
         />{" "}
-        {t("Enable OpenAI transcription and report generation")}
+        {t("Enable OpenAI transcription, reports and recording questions")}
       </label>
       <p>
-        {t("Monthly hard limits cover both transcription and reports. Each paid call reserves its estimated cost before it starts. Per-report limits apply to report generation, and soft limits guide the report writer.")}
+        {t("Monthly limits include all paid calls. Each call reserves its estimated cost in advance. The hard limit per report also caps each paid question.")}
       </p>
       <div className="admin-ai-limits">
         {fields.map(([key, label]) => (

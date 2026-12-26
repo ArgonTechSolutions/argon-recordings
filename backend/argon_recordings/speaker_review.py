@@ -137,7 +137,7 @@ def stable_turns(db, rid, turns):
     return [{**t, 'speaker': mapping[t['speaker']]} for t in turns]
 
 
-def review_projection(db, rid, turns, offset=0, limit=500):
+def review_projection(db, rid, turns, offset=0, limit=500, *, segments=None):
     aliases = speaker_aliases(db, rid)
     apply_aliases(aliases, turns)
     overrides = [dict(id=r['id'], **json.loads(r['payload'])) for r in db.execute(
@@ -183,7 +183,7 @@ def review_projection(db, rid, turns, offset=0, limit=500):
         return ids, 'automatic' if ids else 'unknown'
     passages = []
     words_used = 0
-    rows = list(db.execute('SELECT id,start,end,words FROM segments WHERE recording_id=? ORDER BY start,id LIMIT ? OFFSET ?', (rid,limit+1,offset)))
+    rows = segments if segments is not None else list(db.execute('SELECT id,start,end,words FROM segments WHERE recording_id=? ORDER BY start,id LIMIT ? OFFSET ?', (rid,limit+1,offset)))
     for segment in rows[:limit]:
         source_words = json.loads(segment['words'])
         if words_used+len(source_words)>5000 and passages: break

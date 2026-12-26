@@ -521,7 +521,7 @@ def create_app(settings=None):
                 " AND segment_search MATCH ? ORDER BY bm25(segment_search) LIMIT 30", (*params,match)).fetchall()
             return list(map(dict,[*titles,*speech]))
 
-    def perform_search(project_id: str, q: str, mode: str = 'hybrid'):
+    def perform_search(project_id: str, q: str, mode: str = 'hybrid', recording_id=None):
         project_or_404(project_id)
         if mode not in {'hybrid', 'keyword', 'semantic'}:
             raise HTTPException(422, 'Unknown search mode')
@@ -530,13 +530,19 @@ def create_app(settings=None):
         terms = re.findall(r'\w+', q[:300], re.UNICODE)[:20]
         if not terms:
             return []
-        match = ' AND '.join('"' + t + '"' for t in terms)
+        scope, args, joiner = '', (), ' AND '
+        if recording_id:
+            scope, args, joiner = ' AND r.id=?', (recording_id,), ' OR '
+            # Natural questions rarely occur verbatim in the transcript.
+            stop = set('de el la los las una un en con para que qué quién cómo se me a y es do what who how where did is are the of to and a an'.split())
+            terms = [t for t in terms if t.lower() not in stop] or terms
+        match = joiner.join('"' + t + '"' for t in terms)
         with store().db() as db:
-            lexical = [dict(r) for r in db.execute('SELECT r.id AS recording_id,r.title,s.start,s.end,s.text FROM segment_search f JOIN segments s ON s.id=f.segment_id JOIN recordings r ON r.id=s.recording_id WHERE segment_search MATCH ? AND r.project_id=? ORDER BY bm25(segment_search) LIMIT 30', (match, project_id))]
+            lexical = [dict(r) for r in db.execute('SELECT r.id AS recording_id,r.title,s.start,s.end,s.text FROM segment_search f JOIN segments s ON s.id=f.segment_id JOIN recordings r ON r.id=s.recording_id WHERE segment_search MATCH ? AND r.project_id=?' + scope + ' ORDER BY bm25(segment_search) LIMIT 30', (match, project_id, *args))]
         if mode == 'keyword' or not settings.embeddings.configured:
             return lexical
         try:
-            semantic = settings.embeddings.search(store(), project_id, q[:300])
+            semantic = settings.embeddings.search(store(), project_id, q[:300], **({'recording_id': recording_id} if recording_id else {}))
         except Exception as exc:
             import logging
             logging.getLogger(__name__).exception('Semantic search failed')
@@ -559,11 +565,11 @@ def create_app(settings=None):
     from starlette.concurrency import run_in_threadpool
     search_slots = threading.BoundedSemaphore(4)
 
-    def bounded_agent_search(project_id, q, mode):
+    def bounded_agent_search(project_id, q, mode, recording_id=None):
         if not search_slots.acquire(blocking=False):
             raise HTTPException(429, 'Search is busy; try again shortly')
         try:
-            return perform_search(project_id, q, mode)
+            return perform_search(project_id, q, mode, recording_id)
         finally:
             search_slots.release()
 
@@ -687,6 +693,8 @@ def create_app(settings=None):
     save_report = install_reports(app, store, settings.reserve)
     from .report_generation import install as install_generation
     install_generation(app, settings, save_report, visual_actions)
+    from .questions import install as install_questions
+    install_questions(app, recording_or_404, bounded_agent_search)
     from .agent_grants import install as install_agent_grants
     install_agent_grants(app, lambda: app.state.accounts)
     from .agent_api import install as install_agent_api
