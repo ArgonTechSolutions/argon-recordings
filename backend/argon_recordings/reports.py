@@ -14,7 +14,7 @@ from fastapi.responses import StreamingResponse, FileResponse
 from pydantic import Field
 
 from .contracts import Strict
-from .report_names import ReportNameUpdate, name_update
+from .report_names import ReportNameBatch, ReportNameUpdate, apply_names, name_update
 from .report_changes import ApplyChanges, ProposalChange, apply_selection, changes, harmonize
 from .evidence import snapshot
 from .report_contract import (Report, Reference, Segment, InspectedImage, ImageAcknowledgement, Generator, ReportDraft,
@@ -389,14 +389,8 @@ def install(app,get_store,reserve):
         with store.db() as db:
             db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid);row=report_row(db,rid,report_id)
             result=detail_value(row,current,ensure_content_version(db,row))
-            original=result.report.reference
-            if not result.archived and original.versions.speakers != current.versions.speakers:
-                refreshed=original.model_copy(deep=True)
-                refreshed.versions.speakers=current.versions.speakers
-                if reference_matches(refreshed,current):
-                    previous=json.loads(row['snapshot']).get('speakers')
-                    latest=speaker_snapshot(db,rid,current,result.report.scope)
-                    result.name_update=name_update(db,result.report,current,previous,latest)
+            if not result.archived:
+                result.name_update=preview_names(db,rid,current,row,result.report)
             return result
 
     @app.put('/api/recordings/{rid}/reports/{report_id}/content',response_model=ReportDetail)
@@ -407,13 +401,78 @@ def install(app,get_store,reserve):
             ensure_content_version(db,row)
             if row['archived']: raise HTTPException(409,'Archived reports cannot be edited')
             if row['revision']!=body.expected_revision: raise HTTPException(409,'Report changed; refresh before saving')
-            revision=advance(db,rid,version(db,rid));prior=json.loads(row['snapshot'])
-            current,captured,_=validate_content(db,rid,body.report,[],prior)
-            encoded=json.dumps(captured,ensure_ascii=False);now=time.time()
-            db.execute("UPDATE reports SET payload=?,snapshot=?,status='draft',revision=?,reviewed=NULL WHERE id=?",
-                (body.report.model_dump_json(),encoded,revision,report_id))
-            content_version=append_content_version(db,report_id,row['title'],row['generator'],body.report,captured,'manual','',now)
-            return detail_value(report_row(db,rid,report_id),current,content_version)
+            return save_edit(db,rid,row,body.report)
+
+    def save_edit(db,rid,row,report):
+        report_id=row['id']
+        revision=advance(db,rid,version(db,rid));prior=json.loads(row['snapshot'])
+        current,captured,_=validate_content(db,rid,report,[],prior)
+        encoded=json.dumps(captured,ensure_ascii=False);now=time.time()
+        db.execute("UPDATE reports SET payload=?,snapshot=?,status='draft',revision=?,reviewed=NULL WHERE id=?",
+            (report.model_dump_json(),encoded,revision,report_id))
+        content_version=append_content_version(db,report_id,row['title'],row['generator'],report,captured,'manual','',now)
+        return detail_value(report_row(db,rid,report_id),current,content_version)
+
+    def preview_names(db,rid,current,row,report):
+        if report.reference.versions.speakers == current.versions.speakers:
+            return None
+        refreshed=report.reference.model_copy(deep=True)
+        refreshed.versions.speakers=current.versions.speakers
+        if not reference_matches(refreshed,current):
+            return None
+        previous=json.loads(row['snapshot']).get('speakers')
+        latest=speaker_snapshot(db,rid,current,report.scope)
+        return name_update(db,report,current,previous,latest)
+
+    def batch_names(db,rid,current,confirmed=None):
+        revision=version(db,rid)
+        conflict='The reports or speakers changed. Review the names again.'
+        if confirmed and (confirmed.revision!=revision or confirmed.reference!=current):
+            raise HTTPException(409,conflict)
+        # Materialize only IDs. Validate and save one snapshot at a time. Any
+        # mismatch (including a newly pending proposal) rolls back the whole batch.
+        rows=db.execute("""SELECT r.id, EXISTS(SELECT 1 FROM report_proposals p
+            WHERE p.report_id=r.id AND p.state='pending') AS pending
+            FROM reports r WHERE r.recording_id=? AND NOT EXISTS(
+            SELECT 1 FROM report_archive a WHERE a.report_id=r.id) ORDER BY r.id""",(rid,)).fetchall()
+        refining={json.loads(job['request']).get('previous_report_id') for job in db.execute(
+            "SELECT request FROM report_generation WHERE recording_id=? AND state IN ('queued','running')",(rid,))}
+        ids=[]
+        skipped=0
+        for info in rows:
+            row=report_row(db,rid,info['id'])
+            report=Report.model_validate_json(row['payload'])
+            if report.reference.versions.speakers==current.versions.speakers:
+                continue
+            update=None if info['pending'] or info['id'] in refining else preview_names(db,rid,current,row,report)
+            if update is None:
+                skipped+=1
+                continue
+            if not update.names and not update.edits:
+                continue
+            ids.append(row['id'])
+            if confirmed:
+                ensure_content_version(db,row)
+                apply_names(report,update)
+                save_edit(db,rid,row,report)
+        batch=ReportNameBatch(reference=current,revision=revision,report_ids=ids,skipped=skipped)
+        if confirmed and confirmed!=batch:
+            raise HTTPException(409,conflict)
+        return batch
+
+    @app.get('/api/recordings/{rid}/reports/name-updates/batch',response_model=ReportNameBatch)
+    def preview_batch(rid: str):
+        store=get_store()
+        with store.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            return batch_names(db,rid,current_reference(db,store,rid))
+
+    @app.post('/api/recordings/{rid}/reports/name-updates/batch',response_model=ReportNameBatch)
+    def apply_batch(rid: str,body: ReportNameBatch):
+        store=get_store()
+        with store.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            return batch_names(db,rid,current_reference(db,store,rid),body)
 
     @app.get('/api/recordings/{rid}/reports/{report_id}/versions',response_model=ContentVersions)
     def content_versions(rid: str,report_id: str):

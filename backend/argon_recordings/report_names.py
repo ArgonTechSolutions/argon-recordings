@@ -8,6 +8,13 @@ from .report_contract import Reference
 from .speaker_review import OverrideView, project_passage_speakers
 
 
+class ReportNameBatch(Strict):
+    reference: Reference
+    revision: int
+    report_ids: list[str]
+    skipped: int
+
+
 class SpeakerRename(Strict):
     before: str
     after: str
@@ -108,3 +115,16 @@ def name_update(db, report, current, previous, latest):
     for index, video in enumerate(report.video_references):
         suggest('caption', index, video.caption, speakers[video.item_id], 500)
     return ReportNameUpdate(reference=current, names=[v for sid, v in changes.items() if sid in present], edits=edits)
+
+
+def apply_names(report, update):
+    # This report was loaded from storage for this transaction. Only apply edits
+    # computed from its own current, citation-backed preview.
+    report.reference = update.reference
+    for edit in update.edits:
+        if edit.kind == 'passage':
+            report.items[edit.index].text = edit.text
+        elif edit.kind == 'heading':
+            report.blocks[edit.index].title = edit.text
+        else:
+            report.video_references[edit.index].caption = edit.text

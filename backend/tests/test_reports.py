@@ -218,6 +218,8 @@ def test_report_roles_revocation_and_explicit_review(team,tmp_path):
         assert owner.put(f'/api/projects/{pid}/members',headers=headers,json={'email':'report-viewer@example.com','role':'viewer'}).status_code==200
         assert viewer.get(root).status_code==200
         assert viewer.post(root,headers=vh,json=body).status_code==403
+        batch=root+'/name-updates/batch'
+        assert viewer.post(batch,headers=vh,json=owner.get(batch).json()).status_code==403
         report_id=saved.json()['id'];path=root+'/'+report_id
         assert viewer.patch(path,headers=vh,json={'title':'Hijacked','expected_revision':1}).status_code==403
         assert viewer.post(path+'/archive',headers=vh,json={'archived':True,'expected_revision':1}).status_code==403
@@ -434,3 +436,57 @@ def test_report_name_update_ignores_ambiguous_assignments_and_other_evidence_cha
     with client.app.state.store.db() as db:
         db.execute('UPDATE evidence_versions SET transcript=transcript+1 WHERE recording_id=?',(rid,))
     assert client.get(path).json()['name_update'] is None
+
+
+def test_batch_name_update_is_optional_atomic_and_preserves_history(client,tmp_path):
+    from test_speaker_review import mutation
+    rid,body,_=draft(client,tmp_path)
+    base=f'/api/recordings/{rid}'
+    sid=client.post(base+'/speakers',json={**mutation(client,rid),'label':'Ana'}).json()['id']
+    assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':{
+        'interval':{'start':0,'end':1},'speaker':sid}}).is_success
+    body['report']['reference']['versions']=client.get(base+'/evidence').json()['versions']
+    body['report']['items'][0]['text']='Ana habló. «Ana»'
+    ids=[]
+    for rev in range(4):
+        body['expected_revision']=rev
+        ids.append(save(client,rid,body)['id'])
+    reports=base+'/reports/'
+    batch=reports+'name-updates/batch'
+    assert client.post(reports+ids[2]+'/archive',json={'archived':True,'expected_revision':4}).is_success
+    assert client.get(batch).json()['report_ids']==[]
+
+    def rename(label):
+        assert client.put(base+'/speakers/'+sid,json={**mutation(client,rid),'label':label}).is_success
+        return client.get(batch).json()
+
+    outdated=rename('Anita')
+    preview=rename('Ana Lucía')
+    assert client.post(batch,json=outdated).status_code==409
+    assert preview['report_ids']==sorted([ids[0],ids[1],ids[3]])
+    with client.app.state.store.db() as db:
+        db.execute("""INSERT INTO report_generation(id,recording_id,request,reference,state,stage,created,updated,period,reserved,cost,report_id)
+            VALUES('test',?,'{}',?,'completed','Proposal ready',1,1,'2026-11',0,0,?)""",
+            (rid,json.dumps(body['report']['reference']),ids[3]))
+        db.execute("""INSERT INTO report_proposals(job_id,report_id,base_revision,payload,generator,snapshot,inspected_images,instruction,state,created)
+            SELECT 'test',id,revision,payload,generator,snapshot,'[]','Edit','pending',1 FROM reports WHERE id=?""",(ids[3],))
+    assert client.post(batch,json=preview).status_code==409
+    preview=client.get(batch).json()
+    assert preview['skipped']==1 and preview['report_ids']==sorted(ids[:2])
+    assert client.post(batch,json={**preview,'report_ids':ids[:1]}).status_code==409
+    for report_id in ids:
+        assert client.get(reports+report_id).json()['content_version']==1
+    response=client.post(batch,json=preview)
+    assert response.status_code==200,response.text
+    assert client.post(batch,json=preview).status_code==409
+    assert client.get(batch).json()['report_ids']==[]
+    for report_id in ids[:2]:
+        path=reports+report_id
+        updated=client.get(path).json()
+        assert updated['content_version']==2 and not updated['stale']
+        assert updated['report']['items'][0]['text']=='Ana Lucía habló. «Ana»'
+        assert client.get(path+'/versions/1').json()['report']['items'][0]['text']=='Ana habló. «Ana»'
+    for report_id in ids[2:]:
+        assert client.get(reports+report_id).json()['content_version']==1
+    with client.app.state.store.db() as db:
+        assert db.execute('SELECT count(*) FROM report_generation WHERE recording_id=?',(rid,)).fetchone()[0]==1

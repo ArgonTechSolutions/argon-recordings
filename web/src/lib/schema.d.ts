@@ -2116,6 +2116,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recordings/{rid}/reports/name-updates/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Batch */
+        get: operations["preview_batch_api_recordings__rid__reports_name_updates_batch_get"];
+        put?: never;
+        /** Apply Batch */
+        post: operations["apply_batch_api_recordings__rid__reports_name_updates_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recordings/{rid}/reports/{report_id}/versions": {
         parameters: {
             query?: never;
@@ -4575,6 +4593,26 @@ export interface components {
             selected_image_count: number;
             /** Content Version */
             content_version: number;
+        };
+        /** ReportNameBatch */
+        "ReportNameBatch-Input": {
+            reference: components["schemas"]["Reference"];
+            /** Revision */
+            revision: number;
+            /** Report Ids */
+            report_ids: string[];
+            /** Skipped */
+            skipped: number;
+        };
+        /** ReportNameBatch */
+        "ReportNameBatch-Output": {
+            reference: components["schemas"]["Reference"];
+            /** Revision */
+            revision: number;
+            /** Report Ids */
+            report_ids: string[];
+            /** Skipped */
+            skipped: number;
         };
         /** ReportNameUpdate */
         ReportNameUpdate: {
@@ -9941,6 +9979,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReportDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_batch_api_recordings__rid__reports_name_updates_batch_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportNameBatch-Output"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_batch_api_recordings__rid__reports_name_updates_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportNameBatch-Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportNameBatch-Output"];
                 };
             };
             /** @description Validation Error */
