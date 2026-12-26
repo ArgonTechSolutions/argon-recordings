@@ -1,5 +1,9 @@
 // English source messages are the keys. Keep interpolation names unchanged.
 export const es = {
+  "Update names": "Actualizar nombres",
+  "Video caption": "Descripción del video",
+  "Update the citations and the checked text. No AI charges.": "Se actualizarán las citas y los textos marcados. Sin costo de IA.",
+  "Only the citation labels will be refreshed. The report text will stay the same.": "Solo se actualizarán los nombres de las citas. El texto del informe se conservará.",
   "Selected changes saved. The rest are still pending.": "Se guardaron los cambios elegidos. Los demás siguen pendientes.",
   "Full coverage": "Cobertura completa",
   "Partial coverage": "Cobertura parcial",

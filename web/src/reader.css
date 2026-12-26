@@ -535,3 +535,14 @@
 .change-item > p { margin-bottom: 6px; }
 .report-proposal-panel + .report-side-panel { position: static; max-height: none; }
 .report-change .change-pair > div:has(> .report-inline-media:empty)::after { content: "—"; }
+
+.report-name-update { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; flex: 1 1 100%; padding: 8px 12px; border-radius: 12px; background: var(--tint); color: var(--accent-ink); font-size: 14px; overflow-wrap: anywhere; }
+.report-name-update button, .report-name-review button { min-height: 44px; padding-inline: 10px; white-space: normal; text-transform: none; letter-spacing: normal; border-radius: 10px; font-size: 14px; }
+.report-name-update button { flex: 1 0 auto; }
+.report-name-review button { min-width: 0; height: auto; }
+.report-name-review[data-slot="dialog-content"] { max-height: calc(100dvh - 32px); padding: 18px; border-radius: 16px; gap: 14px; overflow: auto; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.report-name-review [data-slot="dialog-title"] { text-transform: none; letter-spacing: normal; }
+.report-name-review .name-options { overflow-y: auto; min-height: 0; }
+.report-name-review .name-options strong { display: block; color: var(--accent-ink); }
+.report-name-review .report-change { padding: 6px 0 10px; }
+.report-name-review .report-change > label { margin-left: 0; font-size: 14px; }

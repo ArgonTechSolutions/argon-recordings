@@ -352,3 +352,85 @@ def test_delete_blocks_active_refinement_and_keeps_usage_receipt(client,tmp_path
     with store.db() as db:
         row=db.execute('SELECT report_id,cost,state FROM report_generation WHERE id=?',(jid,)).fetchone()
         assert row['report_id'] is None and row['cost']==0.01 and row['state']=='completed'
+
+
+def test_report_name_update_is_local_cited_versioned_and_race_safe(client,tmp_path):
+    from test_speaker_review import mutation
+    rid,body,_=draft(client,tmp_path)
+    base=f'/api/recordings/{rid}'
+    sid=client.post(base+'/speakers',json={**mutation(client,rid),'label':'Ana'}).json()['id']
+    assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':{
+        'interval':{'start':0,'end':1},'speaker':sid}}).is_success
+    report=body['report']
+    report['reference']['versions']=client.get(base+'/evidence').json()['versions']
+    report['template_version']='argon-summary-v3'
+    report['language']='es'
+    report['items'][0]['text']='Ana habló con Mariana y Ana Lucía. «Ana» y "Ana" son citas. Hablante 1.'
+    report['items'].append({'id':'visual','kind':'summary','text':'Ana en pantalla','basis':'explicit',
+                            'citation_ids':['screen'],'visual_observation':True})
+    report['blocks']=[{'id':'first','kind':'actions','title':'Tareas de Ana','item_ids':['action']},
+                      {'id':'second','kind':'figure','title':'Imagen','item_ids':['visual']}]
+    saved=save(client,rid,body)
+    path=base+'/reports/'+saved['id']
+
+    def rename(label):
+        assert client.put(base+'/speakers/'+sid,json={**mutation(client,rid),'label':label}).is_success
+        result=client.get(path).json()
+        assert result['stale'] and result['report']==saved['report']
+        return result['name_update']
+
+    def apply(update):
+        content={**saved['report'],'reference':update['reference']}
+        # Keep the original heading and accept just the passage.
+        content['items']=[{**content['items'][0],'text':update['edits'][0]['text']},content['items'][1]]
+        return client.put(path+'/content',json={'expected_revision':saved['revision'],'report':content})
+
+    previous=rename('Ana Luisa')
+    update=rename('Ana Lucía')
+    assert update['names']==[{'before':'Ana','after':'Ana Lucía'}]
+    assert update['edits']==[
+        {'kind':'passage','index':0,'text':'Ana Lucía habló con Mariana y Ana Lucía. «Ana» y "Ana" son citas. Ana Lucía.'},
+        {'kind':'heading','index':0,'text':'Tareas de Ana Lucía'}]
+    assert apply(previous).status_code==409
+    assert client.get(path).json()['content_version']==1
+    response=apply(update)
+    assert response.status_code==200,response.text
+    result=response.json()
+    assert not result['stale'] and result['content_version']==2
+    assert result['report']['items'][0]['owner']==saved['report']['items'][0]['owner']
+    assert result['report']['items'][0]['text']==update['edits'][0]['text']
+    assert result['report']['blocks']==saved['report']['blocks']
+    assert result['report']['citations']==saved['report']['citations']
+    assert client.get(path+'/versions/1').json()['report']==saved['report']
+    assert client.get(path).json()['name_update'] is None
+    assert apply(update).status_code==409
+    archive,_=unpack(client,rid,saved['id'])
+    assert json.loads(archive.read('speakers.json'))['speakers'][0]['label']=='Ana Lucía'
+    with client.app.state.store.db() as db:
+        assert db.execute('SELECT count(*) FROM report_generation WHERE recording_id=?',(rid,)).fetchone()[0]==0
+
+
+def test_report_name_update_ignores_ambiguous_assignments_and_other_evidence_changes(client,tmp_path):
+    from test_speaker_review import mutation
+    rid,body,_=draft(client,tmp_path)
+    base=f'/api/recordings/{rid}'
+    first,second=[client.post(base+'/speakers',json={**mutation(client,rid),'label':label}).json()['id']
+                  for label in ('Ana','Luis')]
+    def assign(start,end,speaker):
+        assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':{
+            'interval':{'start':start,'end':end},'speaker':speaker}}).is_success
+    assign(0,.5,first)
+    assign(.5,1,second)
+    body['report']['reference']['versions']=client.get(base+'/evidence').json()['versions']
+    body['report']['items'][0]['text']='Ana y Luis hablaron.'
+    saved=save(client,rid,body)
+    path=base+'/reports/'+saved['id']
+    assert client.put(base+'/speakers/'+first,json={**mutation(client,rid),'label':'María'}).is_success
+    assert client.get(path).json()['name_update']['edits']==[]
+    assign(0,1,first)
+    assert client.get(path).json()['name_update'] is None
+    assert client.post(base+'/speakers/undo',json=mutation(client,rid)).is_success
+    assert client.get(path).json()['name_update'] is not None
+    with client.app.state.store.db() as db:
+        db.execute('UPDATE evidence_versions SET transcript=transcript+1 WHERE recording_id=?',(rid,))
+    assert client.get(path).json()['name_update'] is None

@@ -339,6 +339,8 @@ export function SpeakerReview({
           queryKey: ["speakers", recording.id],
         })
         void cache.invalidateQueries({ queryKey: ["evidence", recording.id] })
+        for (const key of ["reports", "report", "report-version", "report-estimate"])
+          void cache.invalidateQueries({ queryKey: [key, recording.id] })
         void cache.invalidateQueries({
           queryKey: ["recordings", recording.project_id],
         })

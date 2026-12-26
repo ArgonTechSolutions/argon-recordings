@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Sparkles } from "lucide-react"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { useTranslation } from "@/lib/i18n"
 import { blockLabels, coverageLabels, passageLabels } from "@/lib/report-labels"
@@ -99,6 +106,124 @@ function TextDiff({ before, after }: { before: string; after: string }) {
           {next}
         </p>
       )}
+    </div>
+  )
+}
+
+export function ReportNameReview({
+  report,
+  update,
+  busy,
+  error,
+  onOpen,
+  onSave,
+}: {
+  report: Report
+  update: components["schemas"]["ReportNameUpdate"]
+  busy: boolean
+  error?: string
+  onOpen: () => void
+  onSave: (content: Report) => void
+}) {
+  const t = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [excluded, setExcluded] = useState<number[]>([])
+  const names = update.names.map((n) => n.before + " → " + n.after)
+  const labels = {
+    passage: t("Passage"),
+    heading: t("Section heading"),
+    caption: t("Video caption"),
+  }
+  function apply() {
+    const copy = structuredClone(report)
+    copy.reference = update.reference
+    update.edits.forEach(({ kind, index, text }, i) => {
+      if (excluded.includes(i)) return
+      if (kind === "passage") copy.items[index].text = text
+      if (kind === "heading") copy.blocks![index].title = text
+      if (kind === "caption") copy.video_references![index].caption = text
+    })
+    onSave(copy)
+  }
+  return (
+    <div className="report-name-update">
+      <span>{names.length === 1 ? names[0] : t("Speaker names")}</span>
+      <Button
+        variant="outline"
+        disabled={busy}
+        onClick={() => {
+          onOpen()
+          setExcluded([])
+          setOpen(true)
+        }}
+      >
+        {t("Update names")}
+      </Button>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!busy) setOpen(next)
+        }}
+      >
+        <DialogContent className="report-name-review" showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>{t("Update names")}</DialogTitle>
+            <DialogDescription>
+              {update.edits.length
+                ? t("Update the citations and the checked text. No AI charges.")
+                : t(
+                    "Only the citation labels will be refreshed. The report text will stay the same."
+                  )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="name-options">
+            {names.map((name, i) => (
+              <strong key={i}>{name}</strong>
+            ))}
+            {update.edits.map(({ kind, index, text }, i) => {
+              const before =
+                kind === "passage"
+                  ? report.items[index].text
+                  : kind === "heading"
+                    ? report.blocks![index].title
+                    : report.video_references![index].caption
+              return (
+                <div className="report-change" key={i}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={!excluded.includes(i)}
+                      disabled={busy}
+                      onChange={(e) =>
+                        setExcluded(
+                          e.target.checked
+                            ? excluded.filter((n) => n !== i)
+                            : [...excluded, i]
+                        )
+                      }
+                    />
+                    {labels[kind]} {index + 1}
+                  </label>
+                  <TextDiff before={before} after={text} />
+                </div>
+              )
+            })}
+          </div>
+          {error && <p role="alert">{error}</p>}
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => setOpen(false)}
+            >
+              {t("Cancel")}
+            </Button>
+            <Button className="flex-1" disabled={busy} onClick={apply}>
+              {busy ? t("Saving…") : t("Save changes")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

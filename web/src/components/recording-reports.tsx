@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react"
 import { CommentMargin, SelectionComment } from "@/components/report-margin"
-import { ReportProposalPanel } from "@/components/report-changes"
+import { ReportNameReview, ReportProposalPanel } from "@/components/report-changes"
 import { ReportBlocks } from "@/components/report-blocks"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -1094,7 +1094,7 @@ export function RecordingReports({
     setReportPanelMode("agent")
     requestAnimationFrame(()=>instructionInput.current?.scrollIntoView({block:"center"}))
   }
-  const pencil = (sectionId?:string) => savedCurrent && canEdit && !savedCurrent.archived && !viewingHistory && !reportPanelMode && !pending && (
+  const pencil = (sectionId?:string) => savedCurrent && canEdit && !savedCurrent.archived && !viewingHistory && !reportPanelMode && !pending && !savedCurrent.name_update && (
     <button type="button" className="report-pencil" aria-label={t("Edit text")} title={t("Edit text")}
       onClick={()=>beginEdit(savedCurrent,sectionId)}><Pencil size={16}/></button>
   )
@@ -1548,7 +1548,17 @@ export function RecordingReports({
                   )}
                 </>}
               </div>
-              {saved.stale && (
+              {saved.name_update && canEdit && !viewingHistory && !reportPanelMode && !pending ? (
+                <ReportNameReview
+                  key={[saved.id, saved.revision, saved.name_update.reference.versions.speakers].join(":")}
+                  report={saved.report}
+                  update={saved.name_update}
+                  busy={saveContent.isPending || !!active}
+                  error={saveContent.error?.message}
+                  onOpen={() => saveContent.reset()}
+                  onSave={report => saveContent.mutate({ id: saved.id, revision: saved.revision, report })}
+                />
+              ) : saved.stale && (
                 <p className="report-notice">
                   {t("The source has changed since this report was created.")}
                 </p>

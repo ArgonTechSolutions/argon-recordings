@@ -4569,11 +4569,20 @@ export interface components {
              */
             archived: boolean;
             generator: components["schemas"]["Generator"];
+            name_update?: components["schemas"]["ReportNameUpdate"] | null;
             report: components["schemas"]["Report-Output"];
             /** Selected Image Count */
             selected_image_count: number;
             /** Content Version */
             content_version: number;
+        };
+        /** ReportNameUpdate */
+        ReportNameUpdate: {
+            reference: components["schemas"]["Reference"];
+            /** Names */
+            names: components["schemas"]["SpeakerRename"][];
+            /** Edits */
+            edits: components["schemas"]["SpeakerNameEdit"][];
         };
         /** ReportProposal */
         ReportProposal: {
@@ -4764,6 +4773,18 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** SpeakerNameEdit */
+        SpeakerNameEdit: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "passage" | "heading" | "caption";
+            /** Index */
+            index: number;
+            /** Text */
+            text: string;
+        };
         /** SpeakerOptions */
         SpeakerOptions: {
             /**
@@ -4776,6 +4797,13 @@ export interface components {
              * @default 16
              */
             max_speakers: number;
+        };
+        /** SpeakerRename */
+        SpeakerRename: {
+            /** Before */
+            before: string;
+            /** After */
+            after: string;
         };
         /** SpeakerTurn */
         SpeakerTurn: {

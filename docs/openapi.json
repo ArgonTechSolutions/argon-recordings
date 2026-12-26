@@ -14028,6 +14028,16 @@
           "generator": {
             "$ref": "#/components/schemas/Generator"
           },
+          "name_update": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportNameUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "report": {
             "$ref": "#/components/schemas/Report-Output"
           },
@@ -14056,6 +14066,35 @@
           "content_version"
         ],
         "title": "ReportDetail"
+      },
+      "ReportNameUpdate": {
+        "properties": {
+          "reference": {
+            "$ref": "#/components/schemas/Reference"
+          },
+          "names": {
+            "items": {
+              "$ref": "#/components/schemas/SpeakerRename"
+            },
+            "type": "array",
+            "title": "Names"
+          },
+          "edits": {
+            "items": {
+              "$ref": "#/components/schemas/SpeakerNameEdit"
+            },
+            "type": "array",
+            "title": "Edits"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reference",
+          "names",
+          "edits"
+        ],
+        "title": "ReportNameUpdate"
       },
       "ReportProposal": {
         "properties": {
@@ -14564,6 +14603,35 @@
         ],
         "title": "SpeakerName"
       },
+      "SpeakerNameEdit": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "passage",
+              "heading",
+              "caption"
+            ],
+            "title": "Kind"
+          },
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "index",
+          "text"
+        ],
+        "title": "SpeakerNameEdit"
+      },
       "SpeakerOptions": {
         "properties": {
           "min_speakers": {
@@ -14584,6 +14652,25 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SpeakerOptions"
+      },
+      "SpeakerRename": {
+        "properties": {
+          "before": {
+            "type": "string",
+            "title": "Before"
+          },
+          "after": {
+            "type": "string",
+            "title": "After"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "SpeakerRename"
       },
       "SpeakerTurn": {
         "properties": {

@@ -14,6 +14,7 @@ from fastapi.responses import StreamingResponse, FileResponse
 from pydantic import Field
 
 from .contracts import Strict
+from .report_names import ReportNameUpdate, name_update
 from .report_changes import ApplyChanges, ProposalChange, apply_selection, changes, harmonize
 from .evidence import snapshot
 from .report_contract import (Report, Reference, Segment, InspectedImage, ImageAcknowledgement, Generator, ReportDraft,
@@ -99,6 +100,7 @@ class ReportsList(Strict):
 
 
 class ReportDetail(ReportView):
+    name_update: ReportNameUpdate | None = None
     report: Report
     selected_image_count: int
     content_version: int
@@ -386,7 +388,16 @@ def install(app,get_store,reserve):
         store=get_store()
         with store.db() as db:
             db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid);row=report_row(db,rid,report_id)
-            return detail_value(row,current,ensure_content_version(db,row))
+            result=detail_value(row,current,ensure_content_version(db,row))
+            original=result.report.reference
+            if not result.archived and original.versions.speakers != current.versions.speakers:
+                refreshed=original.model_copy(deep=True)
+                refreshed.versions.speakers=current.versions.speakers
+                if reference_matches(refreshed,current):
+                    previous=json.loads(row['snapshot']).get('speakers')
+                    latest=speaker_snapshot(db,rid,current,result.report.scope)
+                    result.name_update=name_update(db,result.report,current,previous,latest)
+            return result
 
     @app.put('/api/recordings/{rid}/reports/{report_id}/content',response_model=ReportDetail)
     def edit_content(rid: str,report_id: str,body: EditReport):
