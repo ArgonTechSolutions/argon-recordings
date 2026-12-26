@@ -1135,11 +1135,6 @@ h1 {
   gap: 8px;
   color: var(--foreground);
 }
-.capture-microphone-option {
-  align-self: stretch;
-  padding: 0 !important;
-  text-align: left;
-}
 .capture-message {
   color: var(--muted-foreground);
   font-size: 11px;

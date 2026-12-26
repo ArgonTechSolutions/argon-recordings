@@ -14,26 +14,18 @@ import { accountHeaders } from "@/lib/account-session"
 type Packet = { pcm: ArrayBuffer; finish: boolean }
 type Props = {
   mode: LiveProvider
-  setMode: (value: LiveProvider) => void
-  advanced: boolean
   debugId?: string
   setup: boolean
   pending: boolean
   projectId: string
   stream: MediaStream | null
-  apiAvailable?: boolean
-  inferenceOffline?: boolean
 }
 
 export function LiveTranscript({
   mode,
-  setMode,
-  advanced,
   debugId,
   projectId,
   stream,
-  apiAvailable,
-  inferenceOffline,
   setup,
   pending,
 }: Props) {
@@ -64,13 +56,7 @@ export function LiveTranscript({
     }
   }, [debugId])
   useEffect(() => {
-    // A completed take releases the worker. A retake keeps the user's choices.
-    if (mode !== "device") {
-      local.current?.close()
-      local.current = null
-      return
-    }
-    if (!setup || local.current) return
+    if (!setup || mode !== "device" || local.current) return
     const id = window.setTimeout(prepareLocal, 0)
     return () => clearTimeout(id)
   }, [setup, mode, prepareLocal])
@@ -98,7 +84,7 @@ export function LiveTranscript({
   }, [caption, following])
 
   useEffect(() => {
-    if (!stream || mode === "off") return
+    if (!stream) return
     previous.current?.abort()
     const controller = new AbortController()
     previous.current = controller
@@ -260,69 +246,30 @@ export function LiveTranscript({
   }, [mode, projectId, stream, previewLanguage, debugId])
 
   if (setup)
-    return (
-      <>
-        {advanced && (
-          <fieldset className="caption-options" disabled={pending}>
-            <legend>{t("Live preview")}</legend>
-            <div>
-              {(
-                [
-                  ["off", t("Off")],
-                  ["device", t("On device")],
-                  ["server", t("Self-hosted")],
-                  ...(apiAvailable
-                    ? [["openai", "OpenAI Realtime"] as const]
-                    : []),
-                ] as const
-              ).map(([value, label]) => (
-                <label key={value}>
-                  <input
-                    type="radio"
-                    name="preview"
-                    disabled={value === "server" && inferenceOffline}
-                    value={value}
-                    checked={mode === value}
-                    onChange={() => {
-                      previous.current?.abort()
-                      setMode(value)
-                      setCaption("")
-                      setError("")
-                    }}
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        )}
-        {mode === "device" && (
-          <small className="preview-model">
-            <select
-              aria-label={t("Preview language")}
-              disabled={pending}
-              value={previewLanguage}
-              onChange={(e) => setPreviewLanguage(e.target.value)}
-            >
-              <option value="es">{t("Spanish")}</option>
-              <option value="en">{t("English")}</option>
-            </select>
-            <span role="status">
-              {model === "ready" ? (
-                t("Whisper Tiny ready")
-              ) : model === "failed" ? (
-                <button type="button" disabled={pending} onClick={prepareLocal}>
-                  {t("Retry download")}
-                </button>
-              ) : (
-                t("Loading Whisper Tiny… (~41 MB)")
-              )}
-            </span>
-          </small>
-        )}
-      </>
-    )
-  if (mode === "off") return null
+    return mode === "device" ? (
+      <small className="preview-model">
+        <select
+          aria-label={t("Preview language")}
+          disabled={pending}
+          value={previewLanguage}
+          onChange={(e) => setPreviewLanguage(e.target.value)}
+        >
+          <option value="es">{t("Spanish")}</option>
+          <option value="en">{t("English")}</option>
+        </select>
+        <span role="status">
+          {model === "ready" ? (
+            t("Whisper Tiny ready")
+          ) : model === "failed" ? (
+            <button type="button" disabled={pending} onClick={prepareLocal}>
+              {t("Retry download")}
+            </button>
+          ) : (
+            t("Loading Whisper Tiny… (~41 MB)")
+          )}
+        </span>
+      </small>
+    ) : null
   return (
     <section
       className="live-transcript-panel"

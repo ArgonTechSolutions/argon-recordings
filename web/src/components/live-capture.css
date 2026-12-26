@@ -27,7 +27,7 @@
   max-width: 640px;
   margin: clamp(32px, 7vh, 80px) auto;
 }
-.capture-title, .advanced-final {
+.advanced-live {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -96,7 +96,7 @@
   line-height: 1.5;
   margin-top: 12px;
 }
-.preset-description p + p { margin-top: 4px; }
+.preset-description:empty { display: none; }
 .live-capture-form .advanced-toggle {
   align-self: center;
   text-transform: none;
@@ -112,45 +112,85 @@
   letter-spacing: -0.03em;
   outline: none;
 }
-.capture-sources,
-.live-capture-form,
-.capture-preparation {
+.live-capture-form, .capture-preparation {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
-.capture-sources,
-.live-capture-form {
-  margin-top: 24px;
-}
-.capture-sources {
-  gap: 10px;
-}
-.capture-sources button {
+.live-capture-form { margin-top: 20px; }
+.capture-inputs {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  min-width: 0;
+}
+.capture-inputs label, .capture-inputs button, .live-switch {
+  display: flex;
   align-items: center;
-  gap: 20px;
-  width: 100%;
-  text-align: left;
-  cursor: pointer;
-  padding: 21px;
-  background: var(--card);
+  gap: 9px;
+  min-height: 46px;
+  padding: 10px 14px;
+  font-size: 14px;
+  font-weight: 500;
   border: 1px solid var(--border);
+  border-radius: 10px;
 }
-.capture-sources button:hover,
-.capture-sources button:focus-visible {
-  background: var(--accent);
-  border-color: var(--primary);
+.capture-inputs label { grid-column: 1 / -1; }
+.capture-inputs :is(button, label:has(:enabled)), .live-switch:has(:enabled) {
+  cursor: pointer;
 }
-.capture-sources button svg:first-child {
-  color: var(--primary);
+.capture-inputs button[aria-pressed=true], .capture-inputs label:has(:checked) {
+  background: var(--choice);
+  color: var(--highlight);
+  border-color: color-mix(in srgb, var(--highlight) 40%, transparent);
 }
-.capture-sources strong {
-  font-size: 16px;
-  font-weight: 550;
+.capture-inputs input, .capture-inputs button svg:last-child {
+  margin-left: auto;
 }
-.capture-sources small,
+.capture-inputs input {
+  accent-color: var(--primary);
+  width: 18px;
+  height: 18px;
+}
+.capture-inputs label:has(input:disabled:checked) input {
+  appearance: none;
+  background: var(--primary);
+  clip-path: polygon(10% 45%, 37% 72%, 86% 19%, 96% 29%, 37% 92%, 0 55%);
+}
+.live-switch { justify-content: space-between; }
+.live-switch small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  margin-top: 3px;
+  color: var(--muted-foreground);
+}
+.live-switch input {
+  appearance: none;
+  cursor: inherit;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 20px;
+  background: var(--muted-foreground);
+}
+.live-switch input::before {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: white;
+}
+.live-switch input:checked { background: var(--primary); }
+.live-switch input:checked::before { transform: translateX(18px); }
+.live-switch input:disabled { opacity: .5; }
+.live-switch input:focus-visible, .capture-inputs input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
 .caption-options p,
 .caption-options small {
   display: block;
@@ -202,9 +242,6 @@
   border: 1px solid var(--border);
   padding: 12px 8px;
   font-size: 13px;
-}
-.caption-options label:nth-child(4) {
-  flex: 1.6;
 }
 .caption-options input {
   accent-color: var(--primary);
@@ -336,10 +373,7 @@
   .capture-workspace {
     margin: 24px auto;
   }
-  .capture-sources button {
-    gap: 12px;
-    padding: 15px 12px;
-  }
+  .capture-inputs button { gap: 6px; padding-inline: 9px; }
   .live-capture-form .capture-panel {
     padding: 14px;
   }
@@ -393,10 +427,6 @@
     width: 18px;
     height: 18px;
   }
-  .caption-options:not(.final-engine) > div:has(label:nth-child(4)) {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
 }
 .computer-audio-input {
   font-size: 13px;
@@ -412,7 +442,7 @@
   margin-block: 8px;
 }
 
-.live-capture-header button, .capture-title > button {
+.live-capture-header button {
   text-transform: none;
   letter-spacing: normal;
   font-size: 13px;

@@ -742,7 +742,7 @@ export function AdminPanel() {
               </section>
               <section className="admin-card">
                 <h2>{t("Users")}</h2>
-                <p>{t("Automatic uses your server when online. OpenAI bills live and saved transcripts separately. Users can change the preset before recording.")}</p>
+                <p>{t("This preset applies when saving. Live transcription starts off for every recording and may cost extra.")}</p>
                 {users.data?.map((user) => (
                   <article className="admin-row" key={user.id}>
                     <div>

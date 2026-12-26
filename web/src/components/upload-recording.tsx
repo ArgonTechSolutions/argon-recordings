@@ -23,10 +23,9 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { ValueSelect } from "@/components/value-select"
-import { MeetingCapture } from "@/components/meeting-capture"
 import { RecordingPresets } from "@/components/recording-presets"
-import { recordingDefaults, type FinalProvider } from "@/lib/recording-preset"
-import { CapturePage } from "@/components/capture-page"
+import { finalProvider, type FinalProvider, type LiveProvider } from "@/lib/recording-preset"
+import { CaptureInputs, CapturePage } from "@/components/capture-page"
 import { LiveTranscript } from "@/components/live-transcript"
 import "@/components/live-capture.css"
 import "@/components/audio-test.css"
@@ -102,23 +101,25 @@ export function UploadDialog({
   const [title, setTitle] = useState("")
   const [language, setLanguage] = useState("auto")
   const [urgent, setUrgent] = useState(false)
-  const [captureMode, setCaptureMode] = useState(
-    source === "file" ? "file" : "microphone"
-  )
+  const [videoSource, setVideoSource] = useState<"camera" | "screen" | null>(null)
+  const [addMicrophone, setAddMicrophone] = useState(true)
+  const captureMode = source === "file" ? "file"
+    : videoSource === "camera" && !addMicrophone ? "camera-only"
+    : videoSource ?? "microphone"
   const [deviceStatus, setDeviceStatus] = useState("")
-  const defaults = recordingDefaults(
-    source === "live" ? user?.recording_preset : "auto",
-    inferenceOffline,
-    transcriptionApiAvailable
+  const initialProvider = finalProvider(
+    source === "live" ? user?.recording_preset : "auto", transcriptionApiAvailable
   )
-  const [liveProvider, setLiveProvider] = useState(defaults.live)
-  const [transcriptionProvider, setTranscriptionProvider] = useState<FinalProvider>(defaults.final)
+  const [transcriptionProvider, setTranscriptionProvider] = useState<FinalProvider>(initialProvider)
+  const [liveEnabled, setLiveEnabled] = useState(false)
+  const [liveProvider, setLiveProvider] = useState<LiveProvider>(
+    initialProvider === "local" ? "server" : initialProvider
+  )
   const [advanced, setAdvanced] = useState(false)
   const [reviewOptions, setReviewOptions] = useState(false)
   const [diarize, setDiarize] = useState(false)
   const [shareAudio, setShareAudio] = useState(true)
   const [computerInput, setComputerInput] = useState("")
-  const [addMicrophone, setAddMicrophone] = useState(true)
   const [recording, setRecording] = useState(false)
   const [captureHasAudio, setCaptureHasAudio] = useState<boolean | null>(null)
   const queue = useOfflineQueue(inferenceOffline && captureHasAudio !== false ? file : null)
@@ -426,7 +427,9 @@ export function UploadDialog({
       setSelectedFile(null)
       setTitle("")
       setShareAudio(true)
-      setCaptureMode(source === "file" ? "file" : "microphone")
+      setVideoSource(null)
+      setAddMicrophone(true)
+      setLiveEnabled(false)
       setCaptureHasAudio(null)
       setTranscriptionProvider("local")
       setDiarize(false)
@@ -513,7 +516,9 @@ export function UploadDialog({
     clearUploadDraft()
     setSelectedFile(null)
     setTitle("")
-    setCaptureMode(source === "file" ? "file" : "microphone")
+    setVideoSource(null)
+    setAddMicrophone(true)
+    setLiveEnabled(false)
     setCaptureHasAudio(null)
     setCaptureError(
       translate("The project changed. Start a new recording in the selected project.")
@@ -986,7 +991,7 @@ export function UploadDialog({
       setMicrophoneMuted(false)
       setRecording(true)
       setTranscriptStream(
-        recorderStream.getAudioTracks().length ? recorderStream : null
+        liveEnabled && hasAudio ? recorderStream : null
       )
       void refreshAudioInputs()
       recorder.ondataavailable = (event) => {
@@ -1126,17 +1131,21 @@ export function UploadDialog({
     }
   }
   const setup = source === "live" && !file && !recording
+  const audioEnabled = addMicrophone || (videoSource === "screen" && shareAudio)
   // Never change providers mid-stream or silently enable a paid fallback.
   if (setup && !capturePending) {
-    if ((liveProvider === "server" && inferenceOffline) ||
-        (liveProvider === "openai" && !transcriptionApiAvailable)) setLiveProvider("off")
+    if (liveEnabled && (!audioEnabled || (liveProvider === "server" && inferenceOffline) ||
+        (liveProvider === "openai" && !transcriptionApiAvailable))) setLiveEnabled(false)
+    if (liveProvider === "openai" && !transcriptionApiAvailable)
+      setLiveProvider("server")
     if (transcriptionProvider === "openai" && !transcriptionApiAvailable)
       setTranscriptionProvider("local")
   }
   const choosePreset = (value: FinalProvider) => {
-    const preset = recordingDefaults(value, inferenceOffline, transcriptionApiAvailable)
-    setLiveProvider(preset.live)
-    setTranscriptionProvider(preset.final)
+    setTranscriptionProvider(value)
+    // A final-transcript selection cannot authorize a new live stream.
+    setLiveEnabled(false)
+    setLiveProvider(value === "local" ? "server" : value)
     setDiarize(false)
   }
   const needsScreenAudio = Boolean(
@@ -1152,20 +1161,20 @@ export function UploadDialog({
     addMicrophone &&
     !!computerInput &&
     computerInput === audioDeviceId
-  const audioEnabled =
-    captureMode !== "camera-only" &&
-    (captureMode !== "screen" || shareAudio || addMicrophone)
   const compactReview = source === "live" && !blocked && !queue.checked
   const showOptions = !compactReview || reviewOptions
   const finalLabel = transcriptionProvider === "openai" ? "OpenAI"
     : transcriptionProvider === "device" ? t("On device") : t("Self-hosted")
-  const chooseSource = (value: string) => {
-    captureRequestToken.current++
-    releaseCapture()
+  const changeVideo = (value: "camera" | "screen" | null) => {
+    stopAudioTest()
     setShareAudio(true)
     setComputerInput("")
-    setAddMicrophone(true)
-    setCaptureMode(value)
+    if (!value) setAddMicrophone(true)
+    setVideoSource(value)
+    setCaptureError(null)
+  }
+  const retake = () => {
+    setLiveEnabled(false)
     setAdvanced(false)
     setDiarize(false)
     setElapsedSeconds(0)
@@ -1176,23 +1185,22 @@ export function UploadDialog({
       className={source === "live" ? "live-capture-form" : "dialog-form"}
       onSubmit={(e) => {
         e.preventDefault()
-        if (captureMode !== "meet" && file && !blocked && !mutation.isPending)
+        if (file && !blocked && !mutation.isPending)
           mutation.mutate()
       }}
     >
-      {setup && (captureMode === "camera" || captureMode === "camera-only") && (
-        <label className="priority-option">
-          <input
-            type="checkbox"
-            checked={captureMode === "camera"}
-            disabled={capturePending}
-            onChange={(e) => {
-              stopAudioTest()
-              setCaptureMode(e.target.checked ? "camera" : "camera-only")
-            }}
-          />
-          {t("Include my microphone")}
-        </label>
+      {setup && (
+        <CaptureInputs
+          video={videoSource}
+          microphone={addMicrophone}
+          pending={capturePending}
+          onVideo={changeVideo}
+          onMicrophone={(enabled) => {
+            resetAudioSelection()
+            setAddMicrophone(enabled)
+            setCaptureError(null)
+          }}
+        />
       )}
       {setup && selectedScreen && (
         <section className="screen-selection">
@@ -1217,7 +1225,7 @@ export function UploadDialog({
         </section>
       )}
       {captureMode === "screen" && setup && (
-        <label className="priority-option capture-microphone-option">
+        <label className="priority-option">
           <input
             type="checkbox"
             checked={shareAudio}
@@ -1241,7 +1249,7 @@ export function UploadDialog({
           </span>
         </label>
       )}
-      {captureMode === "screen" && setup && shareAudio && (
+      {captureMode === "screen" && setup && shareAudio && (advanced || needsScreenAudio || computerInput) && (
         <details
           className="computer-audio-input"
           open={!!computerInput || needsScreenAudio}
@@ -1287,24 +1295,12 @@ export function UploadDialog({
           )}
         </details>
       )}
-      {captureMode === "screen" && setup && (
-        <label className="priority-option capture-microphone-option">
-          <input
-            type="checkbox"
-            disabled={capturePending}
-            checked={addMicrophone}
-            onChange={(event) => {
-              resetAudioSelection()
-              setAddMicrophone(event.target.checked)
-            }}
-          />
-          <span>{t("Include my microphone")}</span>
-        </label>
-      )}
-      {setup && audioEnabled && captureMode !== "meet" && (
+      {setup && audioEnabled && (
         <>
           <RecordingPresets
             live={liveProvider}
+            enabled={liveEnabled}
+            onToggle={setLiveEnabled}
             final={transcriptionProvider}
             pending={capturePending}
             offline={inferenceOffline}
@@ -1329,10 +1325,7 @@ export function UploadDialog({
           </Button>
         </>
       )}
-      {setup && advanced &&
-        captureMode !== "camera-only" &&
-        captureMode !== "meet" &&
-        (captureMode !== "screen" || addMicrophone) && (
+      {setup && advanced && addMicrophone && (
           <div className="upload-input-mode">
             <label>{t("Microphone")}</label>
             {audioInputs.length > 0 ? (
@@ -1367,23 +1360,6 @@ export function UploadDialog({
             )}
           </div>
         )}
-      {captureMode === "meet" ? (
-        <MeetingCapture
-          key={project.id}
-          project={project}
-          inferenceOffline={inferenceOffline}
-          apiAvailable={transcriptionApiAvailable}
-          diarizationAvailable={diarizationAvailable}
-          openRecording={onComplete}
-          recordTab={() => {
-            stopAudioTest()
-            setCaptureMode("screen")
-            setAddMicrophone(true)
-            setShareAudio(true)
-          }}
-        />
-      ) : (
-        <>
           {captureMode === "file" ? (
             <label
               className={`file-drop ${file ? "has-file" : ""}`}
@@ -1580,39 +1556,37 @@ export function UploadDialog({
               )}
             </section>
           )}
-          {source === "live" && audioEnabled && (
+          {setup && advanced && audioEnabled && (
+            <label className="advanced-live">
+              {t("Live transcription provider")}
+              <ValueSelect
+                label={t("Live transcription provider")}
+                value={liveProvider}
+                disabled={capturePending}
+                items={[
+                  { value: "server", label: t("Self-hosted"), disabled: inferenceOffline },
+                  { value: "device", label: t("On device") },
+                  { value: "openai", label: "OpenAI Realtime", disabled: !transcriptionApiAvailable },
+                ]}
+                onChange={(value) => {
+                  if (value === "server" || value === "device" || value === "openai") {
+                    setLiveProvider(value)
+                    setLiveEnabled(false)
+                  }
+                }}
+              />
+            </label>
+          )}
+          {source === "live" && audioEnabled && liveEnabled && (
             <LiveTranscript
-              advanced={advanced}
               mode={liveProvider}
-              setMode={setLiveProvider}
               key={project.id}
               projectId={project.id}
               debugId={debugId}
               stream={transcriptStream}
-              inferenceOffline={inferenceOffline}
-              apiAvailable={transcriptionApiAvailable}
               setup={setup}
               pending={capturePending}
             />
-          )}
-          {setup && advanced && audioEnabled && (
-            <label className="advanced-final">
-              {t("Final transcription")}
-              <ValueSelect
-                label={t("Final transcription")}
-                value={transcriptionProvider}
-                disabled={capturePending}
-                items={[
-                  { value: "local", label: t("Self-hosted"), disabled: inferenceOffline },
-                  { value: "device", label: t("On device") },
-                  { value: "openai", label: "OpenAI", disabled: !transcriptionApiAvailable },
-                ]}
-                onChange={(value) => {
-                  if (value === "local" || value === "device" || value === "openai")
-                    setTranscriptionProvider(value)
-                }}
-              />
-            </label>
           )}
           {setup && (
             <Button
@@ -1839,7 +1813,7 @@ export function UploadDialog({
                       if (
                         window.confirm(t("Discard this take and return to setup?"))
                       )
-                        chooseSource(captureMode)
+                        retake()
                     }}
                   >
                     {t("Record again")}
@@ -1869,8 +1843,6 @@ export function UploadDialog({
               </div>
             </>
           )}
-        </>
-      )}
     </form>
   )
 
@@ -1879,12 +1851,9 @@ export function UploadDialog({
     return (
       <CapturePage
         project={project.name}
-        mode={captureMode}
         recording={recording}
         review={!!file}
-        pending={capturePending}
         onLeave={requestLeave}
-        onChoose={chooseSource}
       >
         {formContent}
       </CapturePage>
