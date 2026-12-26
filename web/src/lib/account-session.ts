@@ -1,4 +1,12 @@
-export type Account = { id: string; email: string; name: string; admin: number }
+import type { RecordingPreset } from "./recording-preset"
+
+export type Account = {
+  id: string
+  email: string
+  name: string
+  admin: number
+  recording_preset?: RecordingPreset
+}
 export type AccountSession = {
   admin_url?: string
   library_url?: string

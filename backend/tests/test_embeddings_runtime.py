@@ -25,6 +25,8 @@ def test_real_cross_language_index_persistence_and_correction(tmp_path):
         hits = c.get('/api/search', params={'project_id': pid, 'q': 'Where did we discuss recovering the database from backup?', 'mode': 'semantic'})
         assert hits.status_code == 200, hits.text
         assert hits.json()[0]['recording_id'] == ids[0]
+        scoped = engine.search(c.app.state.store, pid, "database backup", recording_id=ids[1])
+        assert [hit["recording_id"] for hit in scoped] == [ids[1]]
         with c.app.state.store.db() as db:
             before = db.execute('SELECT sha FROM embedding_versions WHERE recording_id=?', (ids[0],)).fetchone()[0]
         sid = c.get(f'/api/recordings/{ids[0]}/transcript').json()['segments'][0]['id']

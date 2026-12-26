@@ -89,6 +89,7 @@ def test_disjoint_project_access_and_role_changes(team):
         assert guest.patch(f'/api/recordings/{rid}', json={'title':'Blocked'}, headers=guest_headers).status_code == 403
         assert guest.post(f'/api/projects/{pid}/recordings', json={'title':'Blocked','filename':'x.wav'}, headers=guest_headers).status_code == 403
         assert guest.post(f'/api/recordings/{rid}/corrections', json={}, headers=guest_headers).status_code == 403
+        assert guest.post(f'/api/recordings/{rid}/questions', json={}, headers=guest_headers).status_code == 403
         assert guest.post(f'/api/recordings/{rid}/visual-jobs', json={}, headers=guest_headers).status_code == 403
         assert guest.post(f'/api/recordings/{rid}/visual-jobs/unknown/cancel', headers=guest_headers).status_code == 403
         assert guest.get(f'/api/projects/{pid}/members').status_code == 403
@@ -204,5 +205,26 @@ def test_instance_admin_does_not_inherit_project_content(team):
         assert guest.get(f'/api/projects/{pid}/recordings').status_code == 404
         gh = login(guest,'another-admin@example.com',audience='admin')
         assert guest.get('/api/admin/users',headers=gh).status_code == 200
+    finally:
+        guest.close()
+
+
+def test_recording_preset_is_admin_managed_per_user_without_revoking_sessions(team):
+    app, owner, manager, uid = team
+    guest, headers = invited(app, manager, uid, 'recorder@example.com')
+    try:
+        current = lambda: guest.get('/api/auth/session').json()['user']
+        gid = current()['id']
+        assert current()['recording_preset'] == 'auto'
+        path = f'/api/admin/users/{gid}/recording-preset'
+        assert guest.put(path, json={'preset':'openai'}, headers=headers).status_code == 401
+        admin = login(owner, audience='admin')
+        assert owner.put(path, json={'preset':'unknown'}, headers=admin).status_code == 422
+        assert owner.put(path, json={'preset':'openai','admin':True}, headers=admin).status_code == 422
+        for preset in ('openai', 'device', 'local', 'auto'):
+            assert owner.put(path, json={'preset':preset}, headers=admin).status_code == 200
+            assert current()['recording_preset'] == preset and not current()['admin']
+            saved = {u['id']:u['recording_preset'] for u in owner.get('/api/admin/users', headers=admin).json()}
+            assert saved == {uid:'auto', gid:preset}
     finally:
         guest.close()

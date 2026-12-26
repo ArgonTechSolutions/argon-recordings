@@ -10,10 +10,29 @@ from fastapi.responses import FileResponse
 
 from .contracts import CorrectionCandidates, CorrectionCreate, CorrectionCompletion, CorrectionCandidateHit, CorrectionView, Segment, Heartbeat, Failure
 from .store import identity
+from .evidence import snapshot as evidence_snapshot
 
 
 def normalized(text):
     return ''.join(c for c in unicodedata.normalize('NFKD', text.lower()) if not unicodedata.combining(c))
+
+
+def corrected_words(original, text, proposed):
+    # A retry may omit word timestamps or shift them across a speaker boundary.
+    # Reuse the original alignment only for an unambiguous single substitution.
+    words = json.loads(original['words'])
+    before, after = original['text'].split(), text.split()
+    if len(before) == len(after) and before == [w['word'].strip() for w in words]:
+        changes = [i for i, token in enumerate(after) if token != before[i]]
+        if not changes:
+            return words
+        if len(changes) == 1:
+            i = changes[0]
+            replacement = words[i]['word'].replace(before[i], after[i])
+            if len(replacement) <= 200:
+                words[i].update(word=replacement, probability=None)
+                return words
+    return proposed
 
 
 def similarity(phrase, text):
@@ -96,18 +115,23 @@ def install(app, store, recording_or_404, worker_auth, embeddings):
                     raise HTTPException(409, 'Transcript changed; dismiss and retry this correction')
                 proposal = json.loads(row['proposal'])
                 text = ' '.join(s['text'].strip() for s in proposal)
-                words = [w for s in proposal for w in s['words']]
+                words = corrected_words(original, text, [w for s in proposal for w in s['words']])
                 try:
                     Segment(start=original['start'], end=original['end'], text=text, words=words)
                 except ValueError as exc:
                     raise HTTPException(422, 'Proposal exceeds passage text or word limits') from exc
+                before = evidence_snapshot(db, store(), rid)
                 db.execute('UPDATE segments SET text=?,words=? WHERE id=?', (text, json.dumps(words), row['segment_id']))
                 db.execute('DELETE FROM segment_search WHERE segment_id=?', (row['segment_id'],))
                 db.execute('INSERT INTO segment_search VALUES(?,?,?)', (text, row['segment_id'], rid))
                 db.execute('DELETE FROM embedding_versions WHERE recording_id=?', (rid,))
                 db.execute('DELETE FROM embeddings WHERE recording_id=?', (rid,))
-                from .evidence import snapshot as evidence_snapshot
-                evidence_snapshot(db,store(),rid)
+                after = evidence_snapshot(db, store(), rid)
+                # Segment IDs, intervals and audio are unchanged. Carry forward only
+                # turns that were current before this transaction, never stale ones.
+                db.execute('UPDATE diarization_results SET transcript_version=? '
+                           'WHERE recording_id=? AND source_sha256=? AND transcript_version=?',
+                           (after.versions.transcript, rid, before.source_sha256, before.versions.transcript))
             db.execute('UPDATE corrections SET state=? WHERE id=?', ('accepted' if action == 'accept' else 'dismissed', cid))
         if action == 'accept' and embeddings.configured:
             background_tasks.add_task(embeddings.refresh, store(), rid)

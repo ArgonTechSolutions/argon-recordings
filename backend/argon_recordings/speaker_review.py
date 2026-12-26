@@ -137,7 +137,7 @@ def stable_turns(db, rid, turns):
     return [{**t, 'speaker': mapping[t['speaker']]} for t in turns]
 
 
-def review_projection(db, rid, turns, offset=0, limit=500):
+def review_projection(db, rid, turns, offset=0, limit=500, *, segments=None):
     aliases = speaker_aliases(db, rid)
     apply_aliases(aliases, turns)
     overrides = [dict(id=r['id'], **json.loads(r['payload'])) for r in db.execute(
@@ -146,6 +146,14 @@ def review_projection(db, rid, turns, offset=0, limit=500):
     overrides = [OverrideView(**o) for o in overrides]
     names = [SpeakerName(id=r['id'], label=r['label'] or f'Speaker {int(r["id"].split("-")[1])+1}')
              for r in db.execute('SELECT id,label FROM speaker_identities WHERE recording_id=? ORDER BY id', (rid,)) if r['id'] not in aliases]
+    rows = segments if segments is not None else list(db.execute('SELECT id,start,end,words FROM segments WHERE recording_id=? ORDER BY start,id LIMIT ? OFFSET ?', (rid,limit+1,offset)))
+    passages = list(project_passage_speakers(turns, overrides, rows[:limit], word_limit=5000))
+    next_offset = offset+len(passages) if len(passages)<len(rows) else None
+    return names, overrides, passages, next_offset
+
+
+def project_passage_speakers(turns, overrides, rows, *, word_limit=None):
+    """Project resolved turns and edits, streaming past UI page limits for report generation."""
     raw = {}
     for turn in turns:
         raw.setdefault(turn['speaker'], []).append((turn['start'], turn['end']))
@@ -181,12 +189,10 @@ def review_projection(db, rid, turns, offset=0, limit=500):
             if overlap >= max(.001,(end-start)*.5): ids.append(speaker)
         ids.sort()
         return ids, 'automatic' if ids else 'unknown'
-    passages = []
     words_used = 0
-    rows = list(db.execute('SELECT id,start,end,words FROM segments WHERE recording_id=? ORDER BY start,id LIMIT ? OFFSET ?', (rid,limit+1,offset)))
-    for segment in rows[:limit]:
+    for index, segment in enumerate(rows):
         source_words = json.loads(segment['words'])
-        if words_used+len(source_words)>5000 and passages: break
+        if word_limit is not None and index and words_used+len(source_words)>word_limit: break
         words_used += len(source_words)
         words = []
         for word in source_words:
@@ -207,10 +213,8 @@ def review_projection(db, rid, turns, offset=0, limit=500):
             for start,end in zip(ordered,ordered[1:]):
                 part,_ = assign(start,end); all_ids.update(part); unknown |= not part
             ids = sorted(all_ids)
-        passages.append(PassageSpeakers(segment_id=segment['id'], speaker_ids=ids, words=words,
-                                        has_unknown=unknown if words or segment['end']>segment['start'] else not ids))
-    next_offset = offset+len(passages) if len(passages)<len(rows) else None
-    return names, overrides, passages, next_offset
+        yield PassageSpeakers(segment_id=segment['id'], speaker_ids=ids, words=words,
+                              has_unknown=unknown if words or segment['end']>segment['start'] else not ids)
 
 
 def install(app, get_store):

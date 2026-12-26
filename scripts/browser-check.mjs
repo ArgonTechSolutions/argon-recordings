@@ -101,6 +101,31 @@ try {
   await page.waitForFunction(() => document.querySelector('audio')?.readyState >= 1)
   await page.locator('.passage').nth(1).click()
   assert.ok(Math.abs(await page.locator('audio').evaluate(a => a.currentTime) - 10) < .2)
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    await fits()
+    const controls = await page.locator('.audio-controls').evaluate(el => {
+      const buttons = [...el.querySelectorAll('button')].map(b => b.getBoundingClientRect())
+      const bar = el.querySelector('input').getBoundingClientRect()
+      return {
+        large: buttons.length === 4 && buttons.every(b => b.height >= 48 && b.width >= 48),
+        barHeight: bar.height,
+        separateRow: buttons.every(b => b.bottom <= bar.top),
+      }
+    })
+    assert.ok(controls.large && controls.barHeight >= 44, JSON.stringify({width, controls}))
+    if (width <= 390) assert.ok(controls.separateRow)
+    if (width === 1440) assert.ok(!controls.separateRow)
+  }
+  await page.getByRole('button', { name: 'Forward ten seconds' }).click()
+  await page.waitForFunction(() => Math.abs(document.querySelector('audio').currentTime - 20) < .2)
+  await page.getByRole('button', { name: 'Back ten seconds' }).click()
+  await page.waitForFunction(() => Math.abs(document.querySelector('audio').currentTime - 10) < .2)
+  await page.getByRole('button', { name: 'Play recording', exact: true }).click()
+  await page.getByRole('button', { name: 'Pause recording', exact: true }).click()
+  await page.waitForFunction(() => document.querySelector('audio').paused)
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  result.checks.push('large playback targets, mobile timeline, ten-second skips and play/pause')
   const download = page.waitForEvent('download')
   await page.getByRole('button',{ name: /Recording actions for/ }).click()
   await page.getByRole('menuitem', { name: 'Download transcript' }).click()
@@ -183,6 +208,17 @@ try {
   await esPage.unrouteAll()
   assert.ok((await page.request.patch(sampleUrl,{data:{title:reviewRecording.title}})).ok())
   await esPage.goto(base+`/?project=${reviewProject.id}&recording=${reviewRecording.id}`)
+  await esPage.getByRole('button',{name:'Herramientas de transcripción'}).click()
+  for (const width of [320, 390]) {
+    await esPage.setViewportSize({width,height:844})
+    const rect = name => esPage.getByRole('button',{name,exact:true}).boundingBox()
+    const text = await rect('Corregir texto'), voices = await rect('Editar hablantes')
+    const filter = await esPage.getByRole('combobox',{name:'Filtrar por hablante'}).boundingBox()
+    assert.equal(text.y, voices.y)
+    assert.ok(Math.abs(text.width-voices.width)<1 && text.height>=44 && voices.height>=44)
+    assert.ok(filter.y>=text.y+text.height && filter.x===text.x && filter.width>=text.width+voices.width)
+  }
+  await esPage.setViewportSize({width:360,height:800})
   await esPage.getByRole('button',{name:'Editar hablantes',exact:true}).click()
   const esDialog=esPage.getByRole('dialog')
   await esDialog.getByText('¿Qué quieres hacer?').waitFor()
@@ -209,6 +245,7 @@ try {
   await reviewObserver.goto(base+`/?project=${reviewProject.id}&recording=${reviewRecording.id}`)
   await reviewObserver.locator('.speaker-badge').first().waitFor()
   await page.bringToFront()
+  await page.getByRole('button',{name:'Transcript tools'}).click()
   await speakerPanel.getByRole('button', { name: 'Edit speakers', exact: true }).click()
   await page.setViewportSize({ width: 390, height: 844 })
   const speakerAction = name => speakers.getByRole('button',{name,exact:typeof name==='string'}).click()
@@ -363,7 +400,18 @@ try {
   await speakerPanel.getByRole('combobox', { name: 'Filter speaker', exact: true }).click()
   await page.getByRole('option', { name: 'All speakers', exact: true }).click()
   assert.equal(await page.locator('.passage').count(), 3)
-  for (const width of [768,390,320]) { await page.setViewportSize({width,height:900}); await fits() }
+  // Let the portal finish closing at its original width before resizing.
+  const filterOptions = page.getByRole('listbox',{includeHidden:true})
+  await filterOptions.waitFor({state:'hidden'})
+  for (const width of [768,390,320]) {
+    await page.setViewportSize({width,height:900})
+    await fits()
+    await speakerPanel.getByRole('combobox', {name:'Filter speaker'}).click()
+    await page.getByRole('option',{name:'Presenter',exact:true}).waitFor()
+    await fits()
+    await page.keyboard.press('Escape')
+    await filterOptions.waitFor({state:'hidden'})
+  }
   await page.screenshot({path:path.join(evidence,'speaker-review-mobile.png'),fullPage:true})
 
   await page.setViewportSize({width:1440,height:1000})
@@ -423,6 +471,7 @@ try {
   await page.locator('.search-hit').first().click()
   result.checks.push('live API transcript, real audio seeking, download and SQLite keyword search')
   assert.equal(await page.getByText('Your recordings, your space.', { exact: true }).count(), 0)
+  await page.getByRole('button',{name:'Transcript tools'}).click()
   await page.getByRole('button', { name: 'Correct text', exact: true }).click()
   assert.ok((await page.locator('.correction-source').innerText()).includes('Workspace permissions'))
   assert.equal(await page.getByRole('combobox', { name: 'Passage', exact: true }).count(), 0)
@@ -470,6 +519,10 @@ try {
   await page.locator('.passage').filter({ hasText: 'Workspace access permissions' }).waitFor()
   await fits()
   await page.screenshot({ path: path.join(evidence, 'correction-accepted.png'), fullPage: true })
+  await page.getByRole('button',{name:'Correction history',exact:true}).click()
+  await page.locator('.correction-history').waitFor({state:'hidden'})
+  await page.getByRole('button',{name:'Correction history',exact:true}).click()
+  await page.locator('.correction-history').waitFor()
   result.checks.push('compact mobile correction dialog, candidate selection, queued retry, proposal and acceptance')
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.getByRole('button',{ name: /Recording actions for/ }).click()
@@ -479,7 +532,7 @@ try {
   await page.getByRole('button', { name: 'Save name', exact: true }).click()
   await page.getByRole('heading', { name: newTitle, exact: true }).waitFor()
   await page.reload()
-  await page.locator('.recording-card').filter({ hasText: newTitle }).click()
+  await page.getByRole('heading',{name:newTitle,exact:true}).waitFor()
   for (const width of [1440, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 }); await fits()
     const selector = page.getByRole('heading', { name: newTitle, exact: true })
@@ -630,14 +683,14 @@ try {
     data, state, failedJob.job_id], { env, timeout: 30000 })
   setJobState('prepared')
   await page.reload()
-  await page.locator('.recording-card').filter({ hasText: 'Browser upload' }).click()
+  await page.getByRole('heading',{name:'Browser upload',exact:true}).waitFor()
   await page.getByText('Audio completed: 5:00 / 10:00', { exact: true }).waitFor()
   const preparedElapsed = await page.locator('.transcription-progress p').nth(1).innerText()
   await page.waitForFunction(previous => document.querySelectorAll('.transcription-progress p')[1]?.textContent !== previous, preparedElapsed)
   result.checks.push('prepared chunk jobs retain locally ticking elapsed time')
   setJobState('running')
   await page.reload()
-  await page.locator('.recording-card').filter({ hasText: 'Browser upload' }).click()
+  await page.getByRole('heading',{name:'Browser upload',exact:true}).waitFor()
   await page.getByText('Audio covered: 5:00 / 10:00', { exact: true }).waitFor()
 
   await page.setViewportSize({ width: 390, height: 844 })

@@ -13,11 +13,14 @@ import {
   ArrowLeft,
   ArrowRight,
   AudioLines,
+  MessageCircle,
   Check,
   ChevronRight,
   CircleHelp,
   Clock,
+  FileText,
   FileVideo,
+  TextQuote,
   Folder,
   HardDrive,
   Layers3,
@@ -29,8 +32,9 @@ import {
   Play,
   Plus,
   Search,
-  SkipBack,
-  SkipForward,
+  RotateCcw,
+  RotateCw,
+  SlidersHorizontal,
   Sun,
   Upload,
   X,
@@ -40,7 +44,9 @@ import { navigationPassages } from "@/lib/transcript-navigation"
 import { TranscriptionProgress } from "@/components/transcription-progress"
 import { VisualMarks } from "@/components/visual-marks"
 import { VisualEvidence } from "@/components/visual-evidence"
-import { RecordingReports, ReportSource } from "@/components/recording-reports"
+import { readRecordingRoute, writeRecordingRoute, type RecordingView } from "@/lib/recording-route"
+import { RecordingQuestions } from "@/components/recording-questions"
+import { RecordingReports, reportListQuery } from "@/components/recording-reports"
 import { SpeakerReview, type Speakers } from "@/components/speaker-review"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -76,6 +82,7 @@ import "./workspace.css"
 import "./guided-editors.css"
 import "./dashboard.css"
 import "./feedback.css"
+import "./reader.css"
 
 const stamp = (seconds: number) =>
   `${Math.floor(seconds / 60)
@@ -95,15 +102,7 @@ function App() {
   const account = useAccountSession()
   const cache = useQueryClient()
   const { resolvedTheme, setTheme } = useTheme()
-  const [sourceLink] = useState(() => {
-    const query = new URLSearchParams(window.location.search)
-    const at = Number(query.get("at") ?? 0)
-    return {
-      project: query.get("project") || undefined,
-      recording: query.get("recording") || undefined,
-      at: Number.isFinite(at) && at >= 0 ? at : 0,
-    }
-  })
+  const [sourceLink] = useState(readRecordingRoute)
   const [projectId, setProjectId] = useState<string | undefined>(
     sourceLink.project
   )
@@ -113,9 +112,17 @@ function App() {
   const [page, setPage] = useState<"library" | "workspace">(
     preview || sourceLink.recording ? "workspace" : "library"
   )
-  const [workspaceView, setWorkspaceView] = useState<"transcript" | "reports">(
-    "transcript"
-  )
+  const [requestedView, setWorkspaceView] = useState<RecordingView>(preview ? "transcript" : sourceLink.view)
+  const [reportId, setReportId] = useState(sourceLink.report)
+  const [showArchived, setShowArchived] = useState(sourceLink.archived)
+  const [visitedReports, setVisitedReports] = useState(sourceLink.view === "reports")
+  const [reportSession, setReportSession] = useState(0)
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const [findText, setFindText] = useState("")
+  const [citation, setCitation] = useState<number | null>(null)
+  const [citationFrom, setCitationFrom] = useState<RecordingView>("reports")
+  const returnPoint = useRef<HTMLElement | null>(null)
+  const transcriptPanel = useRef<HTMLDivElement>(null)
   const [mobileMenu, setMobileMenu] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [openingRecorder, setOpeningRecorder] = useState(false)
@@ -186,7 +193,7 @@ function App() {
   const destinations = scope.filter((p) => p.role !== "viewer")
   const canEdit = !scope.length || destinations.length > 0
   const [destinationIntent, setDestinationIntent] = useState<"file" | "live" | null>(null)
-  const [returnToAll, setReturnToAll] = useState(false)
+  const [returnToAll, setReturnToAll] = useState(() => Boolean(history.state?.allProjects))
   const projectById = new Map(projects.data?.map((p) => [p.id, p]))
   const inferenceOffline = health.isSuccess && !preview &&
     (health.data.workers_online === 0 || health.data.worker_configured === false)
@@ -235,6 +242,12 @@ function App() {
     queryFn: () =>
       request<Transcript>(`/api/recordings/${current!.id}/transcript`),
   })
+  const reportList = useQuery({
+    ...reportListQuery(current?.id ?? "", false),
+    enabled: !preview && page === "workspace" && current?.status === "ready",
+  })
+  const canAsk = canEdit && current?.has_audio !== false && !preview
+  const workspaceView = requestedView === "questions" && !canAsk ? "transcript" : requestedView
   const speakers = useQuery({
     queryKey: ["speakers", current?.id],
     enabled: page === "workspace" && !preview && current?.status === "ready",
@@ -355,7 +368,7 @@ function App() {
     if (passage.has_unknown) labels.push(t("Unknown"))
     return labels.join(" / ") || t("Unknown")
   }
-  const visibleSegments =
+  const filteredPassages =
     preview || speakerFilter === "all"
       ? passages
       : passages.filter((s) => {
@@ -367,8 +380,60 @@ function App() {
               : passage.speaker_ids.includes(speakerFilter))
           )
         })
+  const term = findText.trim().toLocaleLowerCase()
+  const visibleSegments = term
+    ? filteredPassages.filter(s => s.text.toLocaleLowerCase().includes(term))
+    : filteredPassages
   const activeSegment = passages.find((s) => time >= s.start && time < s.end)
-  const chooseRecording = (id: string, at = 0, fromProject?: string) => {
+  useEffect(() => {
+    const panel = transcriptPanel.current
+    const active = panel?.querySelector<HTMLElement>(".is-current")
+    if (!panel || !active || workspaceView !== "transcript") return
+    const bounds = panel.getBoundingClientRect()
+    const row = active.getBoundingClientRect()
+    if (row.top < bounds.top || row.bottom > bounds.bottom)
+      panel.scrollTop += row.top - bounds.top - Math.max(0, (bounds.height - row.height) / 2)
+  }, [activeSegment, workspaceView, speakerFilter, term])
+
+  useEffect(() => {
+    if (preview) return
+    const restore = () => {
+      const route = readRecordingRoute()
+      const same = recordingId === route.recording
+      if (!same || !route.recording) {
+        audio.current?.pause()
+        setPlaying(false)
+        setVisitedReports(route.view === "reports")
+        setFrameLimit(20)
+        setToolsOpen(false)
+      } else if (audio.current) audio.current.currentTime = route.at
+      if (route.view !== "transcript") audio.current?.pause()
+      if (route.view === "reports") setVisitedReports(true)
+      if (route.report !== reportId) setReportSession(n => n + 1)
+      setPage(route.recording ? "workspace" : "library")
+      setProjectId(route.project)
+      setRecordingId(route.recording)
+      setReportId(route.report)
+      setShowArchived(route.archived)
+      setWorkspaceView(route.view)
+      setReturnToAll(Boolean(history.state?.allProjects))
+      setTime(route.at)
+      pendingSeek.current = route.at
+      setSpeakerFilter("all")
+      setFindText("")
+      setCitation(null)
+      setMobileMenu(false)
+      setVisualTool(null)
+      setQuery("")
+      setDebounced("")
+      document.querySelectorAll<HTMLVideoElement>(".report-section video").forEach(v => v.pause())
+    }
+    window.addEventListener("popstate", restore)
+    return () => window.removeEventListener("popstate", restore)
+  }, [recordingId, reportId])
+
+  const chooseRecording = (id: string, at = 0, fromProject?: string, view: RecordingView = "transcript") => {
+    const destination = fromProject ?? activeProject?.id
     if (fromProject && !preview) {
       setReturnToAll(allProjects)
       setProjectId(fromProject)
@@ -378,20 +443,19 @@ function App() {
       setPlaying(false)
     }
     setRecordingId(id)
-    if (sourceLink.recording && !preview && !liveCaptureOpen && activeProject) {
-      history.replaceState(
-        null,
-        "",
-        "?" +
-          new URLSearchParams({
-            project: fromProject ?? activeProject.id,
-            recording: id,
-            at: String(at),
-          })
-      )
+    setToolsOpen(false)
+    if (!preview && destination) {
+      writeRecordingRoute(destination, id, at, view, null, false, liveCaptureOpen)
+      history.replaceState({allProjects: fromProject ? allProjects : returnToAll}, "")
     }
     setPage("workspace")
-    setWorkspaceView("transcript")
+    setMobileMenu(false)
+    setWorkspaceView(view)
+    setVisitedReports(view === "reports")
+    setReportId(null)
+    setShowArchived(false)
+    setCitation(null)
+    setFindText("")
     setDebounced("")
     window.scrollTo(0, 0)
     setQuery("")
@@ -409,6 +473,48 @@ function App() {
     },
     [duration]
   )
+  const navigateView = (view: RecordingView, at?: number) => {
+    if (!current || preview || (view === workspaceView && at === undefined)) return
+    writeRecordingRoute(current.project_id, current.id, time, workspaceView, reportId, showArchived, true)
+    writeRecordingRoute(current.project_id, current.id, at ?? time, view, reportId, showArchived)
+    setWorkspaceView(view)
+    if (view !== "reports")
+      document.querySelectorAll<HTMLVideoElement>(".report-section video").forEach(v => v.pause())
+    if (view !== "transcript") {
+      audio.current?.pause()
+      if (view === "reports") setVisitedReports(true)
+      if (citation !== null && view === citationFrom) {
+        requestAnimationFrame(() => {
+          const target = returnPoint.current
+          if (!target?.isConnected) return
+          target.scrollIntoView({block:"center"})
+          target.focus({preventScroll:true})
+        })
+      }
+    } else {
+      if (at !== undefined) {
+        setCitationFrom(workspaceView)
+        returnPoint.current = document.activeElement as HTMLElement
+        audio.current?.pause()
+        setFindText("")
+        setSpeakerFilter("all")
+        seek(at)
+        requestAnimationFrame(() => {
+          transcriptPanel.current?.querySelector<HTMLElement>(".is-current")?.focus({preventScroll:true})
+        })
+      }
+    }
+    setCitation(at ?? null)
+    window.scrollTo(0, 0)
+  }
+  const openReport = (id: string | null, archived = showArchived, replace = false) => {
+    if (!current || readRecordingRoute().recording !== current.id) return
+    setReportId(id)
+    setShowArchived(archived)
+    setCitation(null)
+    writeRecordingRoute(current.project_id, current.id, time, workspaceView, id, archived, replace)
+    if (workspaceView === "reports") window.scrollTo(0, 0)
+  }
   const download = () => {
     const url = URL.createObjectURL(
       new Blob(
@@ -489,7 +595,7 @@ function App() {
       ) ?? [])
     : []
   const hasFrames = preview || frames.length > 0
-  if (openingRecorder || (liveCaptureOpen && projects.isLoading))
+  if (openingRecorder || (liveCaptureOpen && (projects.isLoading || health.isLoading)))
     return <main><LoadingState label={t("Opening recorder…")} /></main>
   if (liveCaptureOpen && activeProject && canEdit) {
     const leave = (saved?: Recording) => {
@@ -543,11 +649,7 @@ function App() {
         {!preview && <LibrarySearch projects={projects.data ?? []}
           openProject={goToLibrary}
           openRecording={hit => {
-            goToLibrary(hit.project_id)
-            chooseRecording(hit.recording_id, hit.start ?? 0)
-            history.replaceState(null, "", "?" + new URLSearchParams({
-              project: hit.project_id, recording: hit.recording_id, at: String(hit.start ?? 0)
-            }))
+            chooseRecording(hit.recording_id, hit.start ?? 0, hit.project_id)
           }} />}
         {account?.enabled && !preview && (
           <button className="nav-item" onClick={() => { setMobileMenu(false); setStorageOpen(true) }}>
@@ -621,7 +723,7 @@ function App() {
           onClick={() => setMobileMenu(false)}
         />
       )}
-      <main className={page === "library" ? "main-shell is-library" : "main-shell"}>
+      <main className={page === "library" ? "main-shell is-library" : "main-shell is-reader"}>
         <header className="topbar">
           <div className="breadcrumbs">
             <button
@@ -636,19 +738,32 @@ function App() {
             {page === "library" ? (
               <h1>{t("Recording library")}</h1>
             ) : (
-              <strong>{activeProject?.name}</strong>
+              <>
+                <button className="library-back" onClick={() => goToLibrary(returnToAll ? "" : activeProject?.id)}>
+                  <ArrowLeft size={16} /> {t("Back to library")}
+                </button>
+                <span className="reader-project">{activeProject?.name}</span>
+              </>
             )}
           </div>
-          {page !== "library" && (
-            <div className="top-actions">
-              <Button variant="outline" onClick={() => start("live")}
-                disabled={!activeProject || preview || !canEdit} aria-label={t("Record live")}>
-                <Mic /> <span>{t("Record live")}</span>
-              </Button>
-              <Button onClick={() => start("file")}
-                disabled={!activeProject || preview || !canEdit} aria-label={t("Upload file")}>
-                <Upload /> <span>{t("Upload file")}</span>
-              </Button>
+          {page === "workspace" && (
+            <div className="recording-nav">
+                {current && recordings.data && recordings.data.length > 1 && (
+                  <ValueSelect
+                    label={t("Select recording")}
+                    className="switch-recording"
+                    value=""
+                    onChange={(id) => {
+                      if (id) chooseRecording(id)
+                    }}
+                    items={[
+                      { value: "", label: t("Switch recording") },
+                      ...recordings.data
+                        .filter((row) => row.id !== current.id)
+                        .map((row) => ({ value: row.id, label: row.title })),
+                    ]}
+                  />
+                )}
             </div>
           )}
         </header>
@@ -704,27 +819,6 @@ function App() {
             </>
           ) : (
             <>
-              <div className="recording-nav">
-                <button className="library-back" onClick={() => goToLibrary(returnToAll ? "" : activeProject?.id)}>
-                  <ArrowLeft size={16} /> {t("Back to library")}
-                </button>
-                {current && recordings.data && recordings.data.length > 1 && (
-                  <ValueSelect
-                    label={t("Select recording")}
-                    className="switch-recording"
-                    value=""
-                    onChange={(id) => {
-                      if (id) chooseRecording(id)
-                    }}
-                    items={[
-                      { value: "", label: t("Switch recording") },
-                      ...recordings.data
-                        .filter((row) => row.id !== current.id)
-                        .map((row) => ({ value: row.id, label: row.title })),
-                    ]}
-                  />
-                )}
-              </div>
               {current && (
                 <section className="page-heading">
                   <h1>{current.title}</h1>
@@ -943,6 +1037,12 @@ function App() {
                             )}
                             <ArrowRight size={16} />
                           </button>
+                          {r.status === "ready" && (
+                            <button className="library-reports" aria-label={t("Reports for {title}", { title: r.title })}
+                              title={t("Reports")} onClick={() => chooseRecording(r.id, 0, r.project_id, "reports")}>
+                              <FileText size={17} /><span>{t("Reports")}</span>
+                            </button>
+                          )}
                           {actions(r)}
                         </div>
                       )
@@ -987,15 +1087,10 @@ function App() {
                               "[role=tab]"
                             )
                           )
-                          const next =
-                            e.key === "Home"
-                              ? tabs[0]
-                              : e.key === "End"
-                                ? tabs[1]
-                                : tabs.find(
-                                    (t) =>
-                                      t.getAttribute("aria-selected") !== "true"
-                                  )
+                          const index = tabs.findIndex(tab => tab.getAttribute("aria-selected") === "true")
+                          const delta = e.key === "ArrowLeft" ? -1 : 1
+                          const next = e.key === "Home" ? tabs[0] : e.key === "End" ? tabs.at(-1)
+                            : tabs[(index + delta + tabs.length) % tabs.length]
                           next?.focus()
                           next?.click()
                         }
@@ -1006,42 +1101,42 @@ function App() {
                         aria-controls="recording-transcript-view"
                         tabIndex={workspaceView === "transcript" ? 0 : -1}
                         aria-selected={workspaceView === "transcript"}
-                        onClick={() => setWorkspaceView("transcript")}
+                        id="transcript-tab"
+                        onClick={() => navigateView("transcript")}
                       >
-                        {t("Transcript")}
+                        <TextQuote size={17} />{t("Transcript")}
                       </button>
                       <button
                         role="tab"
                         aria-controls="recording-reports-view"
                         tabIndex={workspaceView === "reports" ? 0 : -1}
                         aria-selected={workspaceView === "reports"}
-                        onClick={() => setWorkspaceView("reports")}
+                        id="reports-tab"
+                        aria-label={t("Reports")}
+                        onClick={() => navigateView("reports")}
                       >
-                        {t("Reports")}
+                        <FileText size={17} />{t("Reports")}
+                        {!!reportList.data?.reports.length && <span className="report-count">{reportList.data.reports.length}</span>}
                       </button>
+                      {canAsk && (
+                        <button
+                          role="tab" id="questions-tab" aria-controls="recording-questions-view"
+                          tabIndex={workspaceView === "questions" ? 0 : -1}
+                          aria-selected={workspaceView === "questions"}
+                          onClick={() => navigateView("questions")}
+                        >
+                          <MessageCircle size={17} />{t("Ask")}
+                        </button>
+                      )}
                     </div>
                   )}
                   {current.status === "ready" && (
                     <div
-                      className={`audio-dock ${workspaceView === "reports" && !preview ? "report-audio-dock" : ""}`}
+                      className={`audio-dock ${workspaceView !== "transcript" && !preview ? "report-audio-dock" : ""}`}
                     >
-                      <div className="audio-label">
-                        <div className="audio-icon">
-                          <AudioLines size={20} />
-                        </div>
-                        <div>
-                          <strong>{current.title}</strong>
-                          <span>
-                            {preview
-                              ? t("Example timeline · no audio attached")
-                              : current.has_audio === false
-                                ? t("Video only · no audio track")
-                                : audioAsset
-                                  ? t("Original recording timeline")
-                                  : t("Audio unavailable")}
-                          </span>
-                        </div>
-                      </div>
+                      {current.has_audio !== false && !audioAsset && (
+                        <span className="reader-unavailable">{preview ? t("Example timeline · no audio attached") : t("Audio unavailable")}</span>
+                      )}
                       {current.has_audio === false ? (
                         <p className="audio-no-track" role="status">
                           {t("This video was saved without an audio track or transcript.")}
@@ -1049,10 +1144,12 @@ function App() {
                       ) : (
                         <div className="audio-controls">
                           <button
+                            className="seek-button seek-back"
                             aria-label={t("Back ten seconds")}
                             onClick={() => seek(time - 10)}
                           >
-                            <SkipBack size={17} />
+                            <RotateCcw size={36} strokeWidth={1.5} aria-hidden="true" />
+                            <span aria-hidden="true">10</span>
                           </button>
                           <Button
                             size="icon-sm"
@@ -1075,25 +1172,30 @@ function App() {
                               }
                             }}
                           >
-                            {playing ? <Pause size={16} /> : <Play size={16} />}
+                            {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
                           </Button>
                           <button
+                            className="seek-button seek-forward"
                             aria-label={t("Forward ten seconds")}
                             onClick={() => seek(time + 10)}
                           >
-                            <SkipForward size={17} />
+                            <RotateCw size={36} strokeWidth={1.5} aria-hidden="true" />
+                            <span aria-hidden="true">10</span>
                           </button>
-                          <span>{stamp(time)}</span>
-                          <input
-                            aria-label={t("Recording position")}
-                            type="range"
-                            min={0}
-                            max={duration || 1}
-                            step={0.1}
-                            value={Math.min(time, duration)}
-                            onChange={(e) => seek(Number(e.target.value))}
-                          />
-                          <span>{stamp(duration)}</span>
+                          <div className="audio-timeline">
+                            <span>{stamp(time)}</span>
+                            <input
+                              aria-label={t("Recording position")}
+                              aria-valuetext={stamp(time) + " / " + stamp(duration)}
+                              type="range"
+                              min={0}
+                              max={duration || 1}
+                              step={0.1}
+                              value={Math.min(time, duration)}
+                              onChange={(e) => seek(Number(e.target.value))}
+                            />
+                            <span>{stamp(duration)}</span>
+                          </div>
                           <button
                             aria-label={t("Change playback speed")}
                             className="speed-button"
@@ -1137,57 +1239,33 @@ function App() {
                       )}
                     </div>
                   )}
-                  {current.status === "ready" &&
-                  workspaceView === "reports" &&
-                  !preview ? (
-                    <RecordingReports
-                      key={current.id}
-                      recording={current}
-                      canEdit={canEdit}
-                      pauseSource={() => audio.current?.pause()}
-                      seek={(at) => {
-                        seek(at)
-                        const source =
-                          document.querySelector<HTMLDetailsElement>(
-                            ".report-source"
-                          )
-                        if (source) {
-                          source.open = true
-                          if (window.innerWidth < 960)
-                            source.scrollIntoView({
-                              behavior: "smooth",
-                              block: "nearest",
-                            })
-                        }
-                      }}
-                      source={
-                        <ReportSource
-                          recording={current}
-                          transcript={transcript.data}
-                          time={time}
-                          seek={seek}
-                          playing={playing}
-                          toggle={() => {
-                            if (audio.current) {
-                              if (playing) audio.current.pause()
-                              else {
-                                document
-                                  .querySelectorAll<HTMLVideoElement>(
-                                    ".report-section video"
-                                  )
-                                  .forEach((video) => video.pause())
-                                void audio.current
-                                  .play()
-                                  .catch(() =>
-                                    setNotice(t("Audio playback could not start."))
-                                  )
-                              }
-                            }
-                          }}
-                        />
-                      }
+                  {current.status === "ready" && canAsk && (
+                    <RecordingQuestions
+                      key={[current.id, current.evidence_versions?.transcript, current.evidence_versions?.speakers].join(":")}
+                      recordingId={current.id}
+                      visible={workspaceView === "questions"}
+                      seek={(at) => navigateView("transcript", at)}
+                      stamp={stamp}
                     />
-                  ) : current.status !== "ready" ? (
+                  )}
+                  {current.status === "ready" && visitedReports && !preview && (
+                    <div hidden={workspaceView !== "reports"}>
+                      <RecordingReports
+                        key={current.id + ":" + reportSession}
+                        recording={current}
+                        canEdit={canEdit}
+                        visible={workspaceView === "reports"}
+                        selected={reportId}
+                        showArchived={showArchived}
+                        onSelect={openReport}
+                        audioRef={audio}
+                        speakerName={(id) => speakerPassages.get(id)?.speaker_ids.length ? speakerLabel(id) : ""}
+                        pauseSource={() => audio.current?.pause()}
+                        seek={(at) => navigateView("transcript", at)}
+                      />
+                    </div>
+                  )}
+                  {current.status !== "ready" ? (
                     <div className="processing-state">
                       <div className="empty-icon">
                         {current.status === "queued" ? (
@@ -1277,17 +1355,40 @@ function App() {
                         <p role="alert">{retryRecording.error.message}</p>
                       )}
                     </div>
-                  ) : (
+                  ) : workspaceView === "transcript" && (
                     <div
                       className={`recording-workspace ${hasFrames ? "" : "audio-only"}`}
                       id="recording-transcript-view"
+                      aria-labelledby={preview ? undefined : "transcript-tab"}
                       role="tabpanel"
                     >
                       <section
                         className="transcript-panel"
                         aria-label={t("Transcript")}
                       >
-                        <div className="transcript-tools">
+                        {citation !== null && (
+                          <button className="citation-return" onClick={() => navigateView(citationFrom)}>
+                            <ArrowLeft size={15} /> {citationFrom === "questions" ? t("Back to questions") : t("Back to report")}
+                            <span>{stamp(citation)}</span>
+                          </button>
+                        )}
+                        {!!segments.length && !preview && (
+                          <div className="passage-search">
+                            <Search size={16} />
+                            <input type="search" placeholder={t("Find text")} aria-label={t("Find in transcript")}
+                              value={findText} onChange={e => setFindText(e.target.value)} />
+                            {term && <span role="status">{visibleSegments.length}</span>}
+                            <button type="button" aria-expanded={toolsOpen} aria-controls="transcript-tools"
+                              aria-label={t("Transcript tools")} title={t("Transcript tools")}
+                              onClick={() => {
+                                if (toolsOpen) setSpeakerFilter("all")
+                                setToolsOpen(!toolsOpen)
+                              }}>
+                              <SlidersHorizontal size={17} />
+                            </button>
+                          </div>
+                        )}
+                        <div className="transcript-tools" id="transcript-tools" hidden={!preview && !toolsOpen && speakerFilter === "all"}>
                           {canEdit && !!segments.length && (
                             <Corrections
                               key={current.id}
@@ -1315,7 +1416,7 @@ function App() {
                             />
                           )}
                         </div>
-                        <div className="transcript-scroll">
+                        <div className="transcript-scroll" ref={transcriptPanel}>
                           {transcript.isLoading ? (
                             <LoadingState label={t("Loading transcript…")} rows={4} />
                           ) : transcript.isError ? (
@@ -1343,7 +1444,7 @@ function App() {
                                   {stamp(s.start)}
                                 </span>
                                 <span>
-                                  {!preview && speakers.data?.model && (
+                                  {!preview && (speakers.data?.model || !!speakers.data?.overrides.length) && (
                                     <small className="speaker-badge">
                                       {speakerLabel(s.id)}
                                     </small>
@@ -1366,7 +1467,7 @@ function App() {
                           )}
                         </div>
                         {!!segments.length && !visibleSegments.length && (
-                          <p>{t("No passages match this speaker.")}</p>
+                          <p className="empty-search">{term ? t("No matching passages") : t("No passages match this speaker.")}</p>
                         )}
                       </section>
                       <section
@@ -1593,17 +1694,7 @@ function App() {
           projects={projects.data ?? []}
           close={() => setMoving(undefined)}
           onMoved={(moved) => {
-            setProjectId(moved.project_id)
-            chooseRecording(moved.id)
-            history.replaceState(
-              null,
-              "",
-              "?" +
-                new URLSearchParams({
-                  project: moved.project_id,
-                  recording: moved.id,
-                })
-            )
+            chooseRecording(moved.id, 0, moved.project_id)
             setNotice(
               t("Recording moved to ") +
                 projects.data?.find((p) => p.id === moved.project_id)?.name

@@ -1,4 +1,5 @@
 import { translate, translateDetail, useTranslation } from "@/lib/i18n"
+import type { LiveProvider } from "@/lib/recording-preset"
 import { recordSample } from "@/lib/transcription-debug"
 import { browserWhisper } from "@/lib/browser-whisper"
 import {
@@ -12,27 +13,23 @@ import { accountHeaders } from "@/lib/account-session"
 
 type Packet = { pcm: ArrayBuffer; finish: boolean }
 type Props = {
+  mode: LiveProvider
   debugId?: string
   setup: boolean
   pending: boolean
   projectId: string
   stream: MediaStream | null
-  apiAvailable?: boolean
-  inferenceOffline?: boolean
 }
 
 export function LiveTranscript({
+  mode,
   debugId,
   projectId,
   stream,
-  apiAvailable,
-  inferenceOffline,
   setup,
   pending,
 }: Props) {
   const t = useTranslation()
-  const [mode, setMode] = useState("off")
-  if (setup && inferenceOffline && mode === "server") setMode("off")
   const local = useRef<ReturnType<typeof browserWhisper> | null>(null)
   const [model, setModel] = useState<"loading" | "ready" | "failed">("loading")
   const [previewLanguage, setPreviewLanguage] = useState("es")
@@ -59,7 +56,6 @@ export function LiveTranscript({
     }
   }, [debugId])
   useEffect(() => {
-    // A completed take releases the worker. A retake keeps the user's choices.
     if (!setup || mode !== "device" || local.current) return
     const id = window.setTimeout(prepareLocal, 0)
     return () => clearTimeout(id)
@@ -88,7 +84,7 @@ export function LiveTranscript({
   }, [caption, following])
 
   useEffect(() => {
-    if (!stream || mode === "off") return
+    if (!stream) return
     previous.current?.abort()
     const controller = new AbortController()
     previous.current = controller
@@ -220,13 +216,16 @@ export function LiveTranscript({
           queue.shift()
           skipped++
           setError(
-            translate("Transcription is catching up. Some preview audio was skipped. This does not affect the recording.")
+            translate(
+              "Transcription is catching up. Some preview audio was skipped. This does not affect the recording."
+            )
           )
         }
         queue.push({ ...data, received: performance.now() })
         void send(token)
       }
-      node.onprocessorerror = () => fail(translate("Live audio processing stopped."))
+      node.onprocessorerror = () =>
+        fail(translate("Live audio processing stopped."))
       context
         .createMediaStreamSource(stream)
         .connect(node)
@@ -247,83 +246,41 @@ export function LiveTranscript({
   }, [mode, projectId, stream, previewLanguage, debugId])
 
   if (setup)
-    return (
-      <fieldset className="caption-options" disabled={pending}>
-        <legend>{t("Live preview")}</legend>
-        <div>
-          {[
-            ["off", t("Off")],
-            ["device", t("Local")],
-            ["server", t("Self-hosted")],
-            ...(apiAvailable ? [["openai", "OpenAI Realtime"]] : []),
-          ].map(([value, label]) => (
-            <label key={value}>
-              <input
-                type="radio"
-                name="preview"
-                disabled={value === "server" && inferenceOffline}
-                value={value}
-                checked={mode === value}
-                onChange={() => {
-                  previous.current?.abort()
-                  if (value === "device") prepareLocal()
-                  else {
-                    local.current?.close()
-                    local.current = null
-                  }
-                  setMode(value)
-                  setCaption("")
-                  setError("")
-                }}
-              />
-              {label}
-            </label>
-          ))}
-        </div>
-        <p>
-          {mode === "openai"
-            ? t("Audio streams to OpenAI. Live captions are billed separately from the saved transcript.")
-            : mode === "device"
-              ? t("Whisper Tiny runs here. Choose the final engine in Review.")
-              : mode === "server"
-                ? t("Six-second clips go to the server. Captions may lag or skip clips when busy.")
-                : t("Choose the final transcription in Review.")}
-        </p>
-        {inferenceOffline && <small>{t("Self-hosted live preview needs an online worker.")}</small>}
-        {mode === "device" && (
-          <small className="preview-model">
-            <select
-              aria-label={t("Preview language")}
-              value={previewLanguage}
-              onChange={(e) => setPreviewLanguage(e.target.value)}
-            >
-              <option value="es">{t("Spanish")}</option>
-              <option value="en">{t("English")}</option>
-            </select>
-            <span role="status">
-              {model === "ready" ? (
-                t("Whisper Tiny ready")
-              ) : model === "failed" ? (
-                <button type="button" onClick={prepareLocal}>
-                  {t("Retry download")}
-                </button>
-              ) : (
-                t("Loading Whisper Tiny… (~41 MB)")
-              )}
-            </span>
-          </small>
-        )}
-      </fieldset>
-    )
-  if (mode === "off") return null
+    return mode === "device" ? (
+      <small className="preview-model">
+        <select
+          aria-label={t("Preview language")}
+          disabled={pending}
+          value={previewLanguage}
+          onChange={(e) => setPreviewLanguage(e.target.value)}
+        >
+          <option value="es">{t("Spanish")}</option>
+          <option value="en">{t("English")}</option>
+        </select>
+        <span role="status">
+          {model === "ready" ? (
+            t("Whisper Tiny ready")
+          ) : model === "failed" ? (
+            <button type="button" disabled={pending} onClick={prepareLocal}>
+              {t("Retry download")}
+            </button>
+          ) : (
+            t("Loading Whisper Tiny… (~41 MB)")
+          )}
+        </span>
+      </small>
+    ) : null
   return (
-    <section className="live-transcript-panel" aria-label={t("Live transcript")}>
+    <section
+      className="live-transcript-panel"
+      aria-label={t("Live transcript")}
+    >
       <h2>
         {stream ? t("Live transcript") : t("Temporary preview")} ·{" "}
         {mode === "server"
           ? t("Self-hosted")
           : mode === "device"
-            ? t("Local")
+            ? t("On device")
             : "OpenAI Realtime"}
       </h2>
       {stream && mode === "device" && !error && model !== "ready" && (

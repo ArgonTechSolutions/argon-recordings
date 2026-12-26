@@ -3414,6 +3414,53 @@
         }
       }
     },
+    "/api/admin/users/{uid}/recording-preset": {
+      "put": {
+        "summary": "Recording Preset",
+        "operationId": "recording_preset_api_admin_users__uid__recording_preset_put",
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Uid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingPreset"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/users/{uid}": {
       "patch": {
         "summary": "Update User",
@@ -6936,6 +6983,92 @@
         }
       }
     },
+    "/api/recordings/{rid}/reports/name-updates/batch": {
+      "get": {
+        "summary": "Preview Batch",
+        "operationId": "preview_batch_api_recordings__rid__reports_name_updates_batch_get",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportNameBatch-Output"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Apply Batch",
+        "operationId": "apply_batch_api_recordings__rid__reports_name_updates_batch_post",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportNameBatch-Input"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportNameBatch-Output"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recordings/{rid}/reports/{report_id}/versions": {
       "get": {
         "summary": "Content Versions",
@@ -7350,6 +7483,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ApplyChanges"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -7461,64 +7611,6 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ArchiveReport"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReportView"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/recordings/{rid}/reports/{report_id}/review": {
-      "post": {
-        "summary": "Review",
-        "operationId": "review_api_recordings__rid__reports__report_id__review_post",
-        "parameters": [
-          {
-            "name": "rid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Rid"
-            }
-          },
-          {
-            "name": "report_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Report Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReviewReport"
               }
             }
           }
@@ -8176,6 +8268,92 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GenerationJob"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recordings/{rid}/questions": {
+      "get": {
+        "summary": "Options",
+        "operationId": "options_api_recordings__rid__questions_get",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionProviders"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Ask",
+        "operationId": "ask_api_recordings__rid__questions_post",
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Question"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionAnswer"
                 }
               }
             }
@@ -9817,6 +9995,31 @@
         ],
         "title": "AnalysisResult"
       },
+      "ApplyChanges": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Revision"
+          },
+          "change_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2300,
+            "minItems": 1,
+            "title": "Change Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision",
+          "change_ids"
+        ],
+        "title": "ApplyChanges"
+      },
       "ArchiveBody": {
         "properties": {
           "archived": {
@@ -11075,6 +11278,33 @@
         "type": "object",
         "title": "EvidenceVersions"
       },
+      "Excerpt": {
+        "properties": {
+          "start": {
+            "type": "number",
+            "title": "Start"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "speakers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Speakers"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "start",
+          "text",
+          "speakers"
+        ],
+        "title": "Excerpt"
+      },
       "Failure": {
         "properties": {
           "message": {
@@ -11119,9 +11349,9 @@
           "language": {
             "type": "string",
             "maxLength": 35,
-            "pattern": "^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]+)*$",
+            "pattern": "^(?:auto|[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]+)*)$",
             "title": "Language",
-            "default": "en"
+            "default": "auto"
           },
           "visuals": {
             "type": "boolean",
@@ -11139,6 +11369,18 @@
               }
             ],
             "title": "Previous Report Id"
+          },
+          "prior_proposal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{32}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prior Proposal Id"
           },
           "update_existing": {
             "type": "boolean",
@@ -12917,6 +13159,48 @@
         ],
         "title": "Proposal"
       },
+      "ProposalChange": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "item",
+              "media",
+              "title",
+              "structure",
+              "notes",
+              "order",
+              "document"
+            ],
+            "title": "Kind"
+          },
+          "item_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Item Ids"
+          },
+          "block_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Block Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "ProposalChange"
+      },
       "ProposalDecision": {
         "properties": {
           "expected_revision": {
@@ -13031,6 +13315,72 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ProposalMetrics"
+      },
+      "Question": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Question"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "openai",
+              "local"
+            ],
+            "title": "Provider"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question",
+          "provider"
+        ],
+        "title": "Question"
+      },
+      "QuestionAnswer": {
+        "properties": {
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/Excerpt"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "answer",
+          "sources"
+        ],
+        "title": "QuestionAnswer"
+      },
+      "QuestionProviders": {
+        "properties": {
+          "openai": {
+            "type": "boolean",
+            "title": "Openai"
+          },
+          "local": {
+            "type": "boolean",
+            "title": "Local"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "openai",
+          "local"
+        ],
+        "title": "QuestionProviders"
       },
       "Recording": {
         "properties": {
@@ -13303,6 +13653,26 @@
           "project_id"
         ],
         "title": "RecordingMove"
+      },
+      "RecordingPreset": {
+        "properties": {
+          "preset": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "local",
+              "device",
+              "openai"
+            ],
+            "title": "Preset"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "preset"
+        ],
+        "title": "RecordingPreset"
       },
       "RecordingRename": {
         "properties": {
@@ -13744,6 +14114,16 @@
           "generator": {
             "$ref": "#/components/schemas/Generator"
           },
+          "name_update": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportNameUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "report": {
             "$ref": "#/components/schemas/Report-Output"
           },
@@ -13773,8 +14153,106 @@
         ],
         "title": "ReportDetail"
       },
+      "ReportNameBatch-Input": {
+        "properties": {
+          "reference": {
+            "$ref": "#/components/schemas/Reference"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "report_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Report Ids"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reference",
+          "revision",
+          "report_ids",
+          "skipped"
+        ],
+        "title": "ReportNameBatch"
+      },
+      "ReportNameBatch-Output": {
+        "properties": {
+          "reference": {
+            "$ref": "#/components/schemas/Reference"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "report_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Report Ids"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reference",
+          "revision",
+          "report_ids",
+          "skipped"
+        ],
+        "title": "ReportNameBatch"
+      },
+      "ReportNameUpdate": {
+        "properties": {
+          "reference": {
+            "$ref": "#/components/schemas/Reference"
+          },
+          "names": {
+            "items": {
+              "$ref": "#/components/schemas/SpeakerRename"
+            },
+            "type": "array",
+            "title": "Names"
+          },
+          "edits": {
+            "items": {
+              "$ref": "#/components/schemas/SpeakerNameEdit"
+            },
+            "type": "array",
+            "title": "Edits"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reference",
+          "names",
+          "edits"
+        ],
+        "title": "ReportNameUpdate"
+      },
       "ReportProposal": {
         "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalChange"
+            },
+            "type": "array",
+            "title": "Changes"
+          },
           "base_revision": {
             "type": "integer",
             "title": "Base Revision"
@@ -13979,21 +14457,6 @@
           "resolved"
         ],
         "title": "ResolveReportComment"
-      },
-      "ReviewReport": {
-        "properties": {
-          "expected_revision": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Expected Revision"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "expected_revision"
-        ],
-        "title": "ReviewReport"
       },
       "ReviewedProposal": {
         "properties": {
@@ -14288,6 +14751,35 @@
         ],
         "title": "SpeakerName"
       },
+      "SpeakerNameEdit": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "passage",
+              "heading",
+              "caption"
+            ],
+            "title": "Kind"
+          },
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "index",
+          "text"
+        ],
+        "title": "SpeakerNameEdit"
+      },
       "SpeakerOptions": {
         "properties": {
           "min_speakers": {
@@ -14308,6 +14800,25 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SpeakerOptions"
+      },
+      "SpeakerRename": {
+        "properties": {
+          "before": {
+            "type": "string",
+            "title": "Before"
+          },
+          "after": {
+            "type": "string",
+            "title": "After"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "SpeakerRename"
       },
       "SpeakerTurn": {
         "properties": {

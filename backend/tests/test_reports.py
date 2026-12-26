@@ -74,17 +74,16 @@ def unpack(client,rid,report_id):
     return archive,manifest
 
 
-def test_snapshot_review_and_portable_selected_bundle(client,tmp_path):
+def test_snapshot_and_portable_selected_bundle_without_review(client,tmp_path):
     rid,body,_=draft(client,tmp_path);saved=save(client,rid,body)
     assert saved['status']=='draft' and not saved['stale']
     root=f'/api/recordings/{rid}/reports'
     assert client.post(root,json=body).status_code==409
     assert client.get(root).json()['revision']==1
-    review=client.post(root+'/'+saved['id']+'/review',json={'expected_revision':1})
-    assert review.status_code==200 and review.json()['status']=='reviewed'
-    assert client.get(f'/api/projects/{client.app.state.store.recording(rid)["project_id"]}/recordings').json()[0]['report_revision']==2
+    assert client.post(root+'/'+saved['id']+'/review',json={'expected_revision':1}).status_code in (404,405)
+    assert client.get(f'/api/projects/{client.app.state.store.recording(rid)["project_id"]}/recordings').json()[0]['report_revision']==1
     archive,manifest=unpack(client,rid,saved['id'])
-    assert manifest['report']['status']=='reviewed' and manifest['reference']==body['report']['reference']
+    assert manifest['report']['status']=='draft' and manifest['reference']==body['report']['reference']
     assert manifest['generator']['version']=='1.0' and manifest['images'][0]['recipe_version']=='legacy-sparse-v1'
     assert manifest['coverage_is_importer_assertion'] and manifest['inspection_is_importer_assertion']
     assert archive.read('images/frame-0000.jpg')==JPEG
@@ -92,6 +91,8 @@ def test_snapshot_review_and_portable_selected_bundle(client,tmp_path):
     assert 'labels_are_user_assertions' in json.loads(archive.read('speakers.json'))
     assert not any(name.endswith(('.mp4','.wav','.sqlite')) for name in archive.namelist())
     html=archive.read('report.html').decode();transcript=archive.read('transcript.html').decode()
+    assert 'checked by an editor' not in html.lower()
+    assert b'Review status' not in archive.read('report.md')
     assert '<script>' not in html+transcript and '&lt;script&gt;' in transcript
     assert 'src="https://evil.invalid"' not in html and 'Content-Security-Policy' in html
     assert 'href="transcript.html#s0"' in html
@@ -99,12 +100,11 @@ def test_snapshot_review_and_portable_selected_bundle(client,tmp_path):
     assert str(tmp_path).encode() not in b''.join(archive.read(n) for n in archive.namelist())
 
 
-def test_stale_report_keeps_snapshot_but_cannot_be_reviewed_or_resaved(client,tmp_path):
+def test_stale_report_keeps_snapshot_but_cannot_be_resaved(client,tmp_path):
     rid,body,_=draft(client,tmp_path);saved=save(client,rid,body)
     with client.app.state.store.db() as db: db.execute('UPDATE segments SET text=? WHERE recording_id=?',('Changed source transcript',rid))
     root=f'/api/recordings/{rid}/reports'
     assert client.get(root).json()['reports'][0]['stale']
-    assert client.post(root+'/'+saved['id']+'/review',json={'expected_revision':1}).status_code==409
     body['expected_revision']=1
     assert client.post(root,json=body).status_code==409
     archive,manifest=unpack(client,rid,saved['id'])
@@ -118,11 +118,16 @@ def test_stale_report_keeps_snapshot_but_cannot_be_reviewed_or_resaved(client,tm
 
 def test_content_versions_manual_edits_and_comments_survive_reload(client,tmp_path):
     rid,body,_=draft(client,tmp_path);saved=save(client,rid,body);root=f'/api/recordings/{rid}/reports/{saved["id"]}'
-    reviewed=client.post(root+'/review',json={'expected_revision':1})
-    assert reviewed.status_code==200 and reviewed.json()['status']=='reviewed'
+    # Historical review metadata must not prevent opening or editing old reports.
+    with client.app.state.store.db() as db:
+        db.execute("UPDATE reports SET status='reviewed', reviewed=1 WHERE id=?",(saved['id'],))
+    legacy=client.get(root).json()
+    assert legacy['status']=='reviewed' and legacy['reviewed']==1
+    archive,_=unpack(client,rid,saved['id'])
+    assert b'Checked by an editor' not in archive.read('report.html')
     changed=json.loads(json.dumps(saved['report']))
     changed['items'][0]['text']='Send the patch by Friday and include a test.'
-    response=client.put(root+'/content',json={'expected_revision':reviewed.json()['revision'],'report':changed})
+    response=client.put(root+'/content',json={'expected_revision':legacy['revision'],'report':changed})
     assert response.status_code==200,response.text
     edited=response.json()
     assert edited['id']==saved['id'] and edited['status']=='draft' and edited['content_version']==2
@@ -131,7 +136,7 @@ def test_content_versions_manual_edits_and_comments_survive_reload(client,tmp_pa
     versions=client.get(root+'/versions').json()['versions']
     assert [(v['version'],v['origin']) for v in versions]==[(2,'manual'),(1,'initial')]
     assert client.get(root+'/versions/1').json()['report']==saved['report']
-    assert client.put(root+'/content',json={'expected_revision':reviewed.json()['revision'],'report':changed}).status_code==409
+    assert client.put(root+'/content',json={'expected_revision':legacy['revision'],'report':changed}).status_code==409
     comment=client.post(root+'/comments',json={'anchor_id':'action','text':'Please confirm the amount mentioned.','expected_revision':edited['revision']})
     assert comment.status_code==201,comment.text
     assert client.post(root+'/comments',json={'anchor_id':None,'text':'   ','expected_revision':edited['revision']}).status_code==422
@@ -213,8 +218,9 @@ def test_report_roles_revocation_and_explicit_review(team,tmp_path):
         assert owner.put(f'/api/projects/{pid}/members',headers=headers,json={'email':'report-viewer@example.com','role':'viewer'}).status_code==200
         assert viewer.get(root).status_code==200
         assert viewer.post(root,headers=vh,json=body).status_code==403
+        batch=root+'/name-updates/batch'
+        assert viewer.post(batch,headers=vh,json=owner.get(batch).json()).status_code==403
         report_id=saved.json()['id'];path=root+'/'+report_id
-        assert viewer.post(path+'/review',headers=vh,json={'expected_revision':1}).status_code==403
         assert viewer.patch(path,headers=vh,json={'title':'Hijacked','expected_revision':1}).status_code==403
         assert viewer.post(path+'/archive',headers=vh,json={'archived':True,'expected_revision':1}).status_code==403
         assert viewer.request('DELETE',path,headers=vh,json={'confirm':'delete-permanently','expected_revision':1}).status_code==403
@@ -348,3 +354,139 @@ def test_delete_blocks_active_refinement_and_keeps_usage_receipt(client,tmp_path
     with store.db() as db:
         row=db.execute('SELECT report_id,cost,state FROM report_generation WHERE id=?',(jid,)).fetchone()
         assert row['report_id'] is None and row['cost']==0.01 and row['state']=='completed'
+
+
+def test_report_name_update_is_local_cited_versioned_and_race_safe(client,tmp_path):
+    from test_speaker_review import mutation
+    rid,body,_=draft(client,tmp_path)
+    base=f'/api/recordings/{rid}'
+    sid=client.post(base+'/speakers',json={**mutation(client,rid),'label':'Ana'}).json()['id']
+    assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':{
+        'interval':{'start':0,'end':1},'speaker':sid}}).is_success
+    report=body['report']
+    report['reference']['versions']=client.get(base+'/evidence').json()['versions']
+    report['template_version']='argon-summary-v3'
+    report['language']='es'
+    report['items'][0]['text']='Ana habló con Mariana y Ana Lucía. «Ana» y "Ana" son citas. Hablante 1.'
+    report['items'].append({'id':'visual','kind':'summary','text':'Ana en pantalla','basis':'explicit',
+                            'citation_ids':['screen'],'visual_observation':True})
+    report['blocks']=[{'id':'first','kind':'actions','title':'Tareas de Ana','item_ids':['action']},
+                      {'id':'second','kind':'figure','title':'Imagen','item_ids':['visual']}]
+    saved=save(client,rid,body)
+    path=base+'/reports/'+saved['id']
+
+    def rename(label):
+        assert client.put(base+'/speakers/'+sid,json={**mutation(client,rid),'label':label}).is_success
+        result=client.get(path).json()
+        assert result['stale'] and result['report']==saved['report']
+        return result['name_update']
+
+    def apply(update):
+        content={**saved['report'],'reference':update['reference']}
+        # Keep the original heading and accept just the passage.
+        content['items']=[{**content['items'][0],'text':update['edits'][0]['text']},content['items'][1]]
+        return client.put(path+'/content',json={'expected_revision':saved['revision'],'report':content})
+
+    previous=rename('Ana Luisa')
+    update=rename('Ana Lucía')
+    assert update['names']==[{'before':'Ana','after':'Ana Lucía'}]
+    assert update['edits']==[
+        {'kind':'passage','index':0,'text':'Ana Lucía habló con Mariana y Ana Lucía. «Ana» y "Ana" son citas. Ana Lucía.'},
+        {'kind':'heading','index':0,'text':'Tareas de Ana Lucía'}]
+    assert apply(previous).status_code==409
+    assert client.get(path).json()['content_version']==1
+    response=apply(update)
+    assert response.status_code==200,response.text
+    result=response.json()
+    assert not result['stale'] and result['content_version']==2
+    assert result['report']['items'][0]['owner']==saved['report']['items'][0]['owner']
+    assert result['report']['items'][0]['text']==update['edits'][0]['text']
+    assert result['report']['blocks']==saved['report']['blocks']
+    assert result['report']['citations']==saved['report']['citations']
+    assert client.get(path+'/versions/1').json()['report']==saved['report']
+    assert client.get(path).json()['name_update'] is None
+    assert apply(update).status_code==409
+    archive,_=unpack(client,rid,saved['id'])
+    assert json.loads(archive.read('speakers.json'))['speakers'][0]['label']=='Ana Lucía'
+    with client.app.state.store.db() as db:
+        assert db.execute('SELECT count(*) FROM report_generation WHERE recording_id=?',(rid,)).fetchone()[0]==0
+
+
+def test_report_name_update_ignores_ambiguous_assignments_and_other_evidence_changes(client,tmp_path):
+    from test_speaker_review import mutation
+    rid,body,_=draft(client,tmp_path)
+    base=f'/api/recordings/{rid}'
+    first,second=[client.post(base+'/speakers',json={**mutation(client,rid),'label':label}).json()['id']
+                  for label in ('Ana','Luis')]
+    def assign(start,end,speaker):
+        assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':{
+            'interval':{'start':start,'end':end},'speaker':speaker}}).is_success
+    assign(0,.5,first)
+    assign(.5,1,second)
+    body['report']['reference']['versions']=client.get(base+'/evidence').json()['versions']
+    body['report']['items'][0]['text']='Ana y Luis hablaron.'
+    saved=save(client,rid,body)
+    path=base+'/reports/'+saved['id']
+    assert client.put(base+'/speakers/'+first,json={**mutation(client,rid),'label':'María'}).is_success
+    assert client.get(path).json()['name_update']['edits']==[]
+    assign(0,1,first)
+    assert client.get(path).json()['name_update'] is None
+    assert client.post(base+'/speakers/undo',json=mutation(client,rid)).is_success
+    assert client.get(path).json()['name_update'] is not None
+    with client.app.state.store.db() as db:
+        db.execute('UPDATE evidence_versions SET transcript=transcript+1 WHERE recording_id=?',(rid,))
+    assert client.get(path).json()['name_update'] is None
+
+
+def test_batch_name_update_is_optional_atomic_and_preserves_history(client,tmp_path):
+    from test_speaker_review import mutation
+    rid,body,_=draft(client,tmp_path)
+    base=f'/api/recordings/{rid}'
+    sid=client.post(base+'/speakers',json={**mutation(client,rid),'label':'Ana'}).json()['id']
+    assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':{
+        'interval':{'start':0,'end':1},'speaker':sid}}).is_success
+    body['report']['reference']['versions']=client.get(base+'/evidence').json()['versions']
+    body['report']['items'][0]['text']='Ana habló. «Ana»'
+    ids=[]
+    for rev in range(4):
+        body['expected_revision']=rev
+        ids.append(save(client,rid,body)['id'])
+    reports=base+'/reports/'
+    batch=reports+'name-updates/batch'
+    assert client.post(reports+ids[2]+'/archive',json={'archived':True,'expected_revision':4}).is_success
+    assert client.get(batch).json()['report_ids']==[]
+
+    def rename(label):
+        assert client.put(base+'/speakers/'+sid,json={**mutation(client,rid),'label':label}).is_success
+        return client.get(batch).json()
+
+    outdated=rename('Anita')
+    preview=rename('Ana Lucía')
+    assert client.post(batch,json=outdated).status_code==409
+    assert preview['report_ids']==sorted([ids[0],ids[1],ids[3]])
+    with client.app.state.store.db() as db:
+        db.execute("""INSERT INTO report_generation(id,recording_id,request,reference,state,stage,created,updated,period,reserved,cost,report_id)
+            VALUES('test',?,'{}',?,'completed','Proposal ready',1,1,'2026-11',0,0,?)""",
+            (rid,json.dumps(body['report']['reference']),ids[3]))
+        db.execute("""INSERT INTO report_proposals(job_id,report_id,base_revision,payload,generator,snapshot,inspected_images,instruction,state,created)
+            SELECT 'test',id,revision,payload,generator,snapshot,'[]','Edit','pending',1 FROM reports WHERE id=?""",(ids[3],))
+    assert client.post(batch,json=preview).status_code==409
+    preview=client.get(batch).json()
+    assert preview['skipped']==1 and preview['report_ids']==sorted(ids[:2])
+    assert client.post(batch,json={**preview,'report_ids':ids[:1]}).status_code==409
+    for report_id in ids:
+        assert client.get(reports+report_id).json()['content_version']==1
+    response=client.post(batch,json=preview)
+    assert response.status_code==200,response.text
+    assert client.post(batch,json=preview).status_code==409
+    assert client.get(batch).json()['report_ids']==[]
+    for report_id in ids[:2]:
+        path=reports+report_id
+        updated=client.get(path).json()
+        assert updated['content_version']==2 and not updated['stale']
+        assert updated['report']['items'][0]['text']=='Ana Lucía habló. «Ana»'
+        assert client.get(path+'/versions/1').json()['report']['items'][0]['text']=='Ana habló. «Ana»'
+    for report_id in ids[2:]:
+        assert client.get(reports+report_id).json()['content_version']==1
+    with client.app.state.store.db() as db:
+        assert db.execute('SELECT count(*) FROM report_generation WHERE recording_id=?',(rid,)).fetchone()[0]==1

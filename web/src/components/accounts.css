@@ -148,3 +148,5 @@
 }
 .account-screen > .account-form, .account-screen > .account-form > * { min-width: 0; }
 .account-screen button, .admin-screen button { white-space: normal; height: auto; min-height: 36px; }
+.admin-preset { display: grid; gap: 4px; }
+.admin-preset small { color: var(--muted-foreground); }

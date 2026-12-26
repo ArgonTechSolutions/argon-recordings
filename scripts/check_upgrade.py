@@ -200,13 +200,12 @@ def phase(source, work, mode):
                                          'text':'PostgreSQL deployment is ready.','citation_ids':['speech']}]}}
             report = checked(owner.post(route+'/reports', json=draft, headers=oh), 201)
             state['report'] = report['id']
-            checked(owner.post(route+'/reports/'+report['id']+'/review', json={'expected_revision':1}, headers=oh))
             assert checked(owner.get(route+'/transcript')) == state['transcript']
             state['sessions']['owner'] = cookies(owner)
         else:
             assert checked(owner.get(route+'/marks'))['marks'][0]['label'] == 'Upgrade mark'
             assert checked(owner.get(route+'/speakers'))['overrides']
-            assert checked(owner.get(route+'/reports/'+state['report']))['status'] == 'reviewed'
+            assert checked(owner.get(route+'/reports/'+state['report']))['id'] == state['report']
         archive = owner.get(route+'/reports/'+state['report']+'/export.zip')
         assert archive.status_code == 200
         import zipfile

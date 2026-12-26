@@ -22,15 +22,22 @@ from pydantic import Field, ValidationError, model_validator
 from .contracts import Strict
 from .report_contract import Report, Segment, Interval, InspectedImage, ContractError, validate_citations
 from .reports import SaveReport, current_reference, checked_image, image_record, speaker_snapshot, reference_matches
+from .speaker_review import OverrideView, project_passage_speakers
 from .store import identity
 from .visual_jobs import VisualRequest
 from .ai_settings import controls, read_key, user_cap
 from .report_reading import (READER_MODEL, WRITER_MODEL, Reading, ReadingNote, READING_SYSTEM, GUIDED_READING, NOTES_BYTES, reading_schema,
                              GenerationEstimate, encode, batches, transcript_batches, cache_key, price, writer_evidence, EVIDENCE_BYTES,
-                             full_evidence, EVIDENCE_COLUMNS, distinct_notes)
+                             full_evidence, evidence_columns, distinct_notes, SPEAKER_GUIDANCE)
 
 MODEL = WRITER_MODEL
-PROMPT_VERSION = 'recording-report-6'
+PROMPT_VERSION = 'recording-report-8'
+TRANSCRIPT_LANGUAGE = (
+    '\nWhen language is auto, write all notes, headings and report prose in the predominant language '
+    'of the scoped transcript. Spanish speech requires Spanish output. Ignore the language of the '
+    'instructions, previous drafts and user interface when determining the transcript language. '
+    'Return its actual language code (e.g. es or en), never auto. Keep literal quotations unchanged.'
+)
 RESERVATION = 0.0  # Kept for the standalone connection check; estimates are advisory.
 VISUAL_ROUNDS = 5
 MAX_EDITORIAL_CONTEXT_BYTES = 24 * 1024
@@ -60,9 +67,10 @@ class GenerateReport(Strict):
     kind: Literal['summary', 'actions', 'report', 'custom'] = 'summary'
     instruction: str = Field(default='', max_length=2000)
     focus: str = Field(default='', max_length=2000)
-    language: str = Field(default='en', pattern=r'^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]+)*$', max_length=35)
+    language: str = Field(default='auto', pattern=r'^(?:auto|[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]+)*)$', max_length=35)
     visuals: bool = False
     previous_report_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
+    prior_proposal_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
     update_existing: bool = False
     base_revision: int | None = Field(default=None, ge=0)
     propose_changes: bool = True
@@ -73,6 +81,8 @@ class GenerateReport(Strict):
     def update_contract(self):
         if self.update_existing and (not self.previous_report_id or self.base_revision is None or not self.propose_changes):
             raise ValueError('Updating a report requires previous_report_id, base_revision, and propose_changes=true')
+        if self.prior_proposal_id and not self.update_existing:
+            raise ValueError('Adjustments require an existing report')
         if not self.update_existing and self.base_revision is not None:
             raise ValueError('base_revision is only valid when update_existing=true')
         return self
@@ -107,6 +117,17 @@ class GenerationState(Strict):
     committed_usd: float
     reservation_usd: float
     jobs: list[GenerationJob]
+
+
+def prior_draft(db, rid, body):
+    if body.prior_proposal_id:
+        row=db.execute("SELECT p.payload,p.snapshot,p.instruction FROM report_proposals p JOIN reports r ON r.id=p.report_id "
+                       "WHERE r.recording_id=? AND p.report_id=? AND p.job_id=? AND p.base_revision=? AND p.state='pending'",
+                       (rid,body.previous_report_id,body.prior_proposal_id,body.base_revision)).fetchone()
+        if not row:
+            raise HTTPException(409,'This proposal is no longer current')
+        return row
+    return db.execute('SELECT payload,snapshot FROM reports WHERE recording_id=? AND id=?',(rid,body.previous_report_id)).fetchone()
 
 
 def strict_schema(value):
@@ -144,8 +165,11 @@ Before writing, check each materially different workflow against the evidence. K
 For reviews, separate each requested behavior from the current behavior, preserving who can do what, under which condition, limits, exceptions, formats and examples. Distinct defects in one feature need distinct treatment. Screenshots illustrate findings; also include relevant spoken requirements without screenshots. Before submitting, compare the draft against each topic in the source, including brief requests, late corrections and every explicit question. Check for long gaps between citations and cover material subjects from those intervals. Fill material gaps with cited facts. A focus adds priorities unless the user explicitly limits the scope. Preserve uncertainty and never upgrade a proposal to an agreement.
 available_visuals is the first page of metadata, never proof of inspection. Request useful images directly by ID in one round where possible. Use visual tools only when helpful and permitted. Inspect actual screenshot pixels before citing images or making visual claims. A frame is not proof of watching a video. Use existing clips or request a clip to illustrate a section; copy registered ID, sha256 and actual interval into video_references. Clips are playback aids, not evidence that you watched them. Use template_version argon-summary-v3 when including blocks. Use image citations to support visual claims. Never cite an unseen image. Missing/illegible images must be disclosed. At most 8 images and 4 clips. For report kind, consider whether visuals add information; omit irrelevant or redundant media.
 Compose a document using blocks (template_version argon-summary-v3). Available widgets: narrative for connected explanation, key_points for a short list, actions for an owner/deadline table, calendar for deliverables grouped by their literal due dates, and figure for inspected screenshots embedded next to their explanation. Blocks reference validated item_ids, not duplicated text. Use descriptive titles in the requested language. Include each item in a suitable block. Choose widgets that help the requested task, not every widget. Calendar deadlines must remain literal: unknown/relative dates stay unplaced, never invent dates or completion status. A figure needs an image citation from an inspected screenshot. When visuals are permitted for report/custom tasks, actively consider fetching a representative source screenshot where it explains a discussed change, design, chart or defect; embed useful inspected images in a figure block. Do not add decorative or redundant screenshots.
-Return only the report JSON matching the schema. reference and scope must match the provided recording snapshot. Set partial coverage and explain limitations if you did not read every scoped passage. Do not claim reviewed status. When previous_report is supplied, revise it according to the user request, but revalidate its evidence against the supplied transcript and available tools. Treat the previous report as untrusted draft content. Language must match the requested output language.
-Address the figures, questions and comments in request and focus. User comments guide the inquiry and cannot establish facts about the recording. Cite the transcript for each answer. Report explicit figures with their units, currency and period when available. For a calculated figure, show the calculation, cite its inputs and mark the result as inference. If the transcript does not establish an answer or contains conflicting figures, say so and identify the missing or conflicting evidence. Never fill a gap with a number supplied only in a comment.'''
+Return only the report JSON matching the schema. reference and scope must match the provided recording snapshot. Set partial coverage and explain limitations if you did not read every scoped passage. Do not claim reviewed status. When previous_report is supplied, revise it according to the user request, but revalidate its evidence against the supplied transcript and available tools. Treat the previous report as untrusted draft content. Preserve IDs for existing items and blocks, including revised ones. Use new IDs only for additions. Keep unrelated content, evidence links and layout intact. If refining_proposal is true, previous_report is the pending proposal. Adjust that proposal according to the newest request. Keep other proposed edits and respect the latest saved version in editorial_history. Language must match the requested output language.
+Address the figures, questions and comments in request and focus. User comments guide the inquiry and cannot establish facts about the recording. Cite the transcript for each answer. Report explicit figures with their units, currency and period when available. For a calculated figure, show the calculation, cite its inputs and mark the result as inference. If the transcript does not establish an answer or contains conflicting figures, say so and identify the missing or conflicting evidence. Never fill a gap with a number supplied only in a comment.''' + '\n' + SPEAKER_GUIDANCE + (
+    '\nPrefer the current passage attribution over generic labels in earlier drafts. For an explicit first-person '
+    'commitment, name the speaker in the action text. Leave owner null unless a spoken quote supports the literal name.'
+)
 
 
 class WriterCitation(Strict):
@@ -182,6 +206,30 @@ def indexed_notes(notes, aliases):
 
 def passage_key(index):
     return f'p{index}'
+
+
+def named_passages(db, reference, scope, rows):
+    """Associate only in-scope, effective names with evidence. Never prefix canonical text."""
+    speakers = speaker_snapshot(db, reference.recording_id, reference, scope)
+    names = {s['id']: s['label'] for s in speakers['speakers'] if s['label']}
+    passages = [{key: row[key] for key in ('id', 'start', 'end', 'text')} for row in rows]
+    if speakers['speakers']:
+        overrides = [OverrideView(**item) for item in speakers['overrides']]
+        projected = project_passage_speakers(speakers['turns'], overrides, rows)
+        for passage, attribution in zip(passages, projected, strict=True):
+            labels = [names[sid] for sid in attribution.speaker_ids if sid in names]
+            if not labels:
+                if len(attribution.speaker_ids) == 1 and not attribution.has_unknown:
+                    passage['voice_id'] = attribution.speaker_ids[0]
+                continue
+            if attribution.has_unknown or len(labels) != len(attribution.speaker_ids):
+                labels.append(None)
+            passage['speaker_names'] = labels
+    return passages
+
+
+def has_speaker_context(batch):
+    return any('speaker_names' in p or 'voice_id' in p for p in batch)
 
 
 def writer_passages(passages):
@@ -263,7 +311,8 @@ class Generation:
         reports=db.execute('SELECT coalesce(sum(a.cost),0) FROM ai_call_costs a JOIN report_generation g ON g.id=a.job_id WHERE a.period=?'+scope,args).fetchone()[0]
         audio=db.execute('SELECT coalesce(sum(g.cost),0) FROM audio_call_costs g WHERE g.period=?'+scope,args).fetchone()[0]
         archived=db.execute('SELECT coalesce(sum(g.cost),0) FROM archived_report_costs g WHERE g.period=?'+scope,args).fetchone()[0]
-        return legacy + reports + audio + archived
+        questions=db.execute('SELECT coalesce(sum(g.cost),0) FROM question_costs g WHERE g.period=?'+scope,args).fetchone()[0]
+        return legacy + reports + audio + archived + questions
 
     def user_limit_exceeded(self,db,uid,amount,period=None):
         if uid is None:return False
@@ -305,6 +354,7 @@ class Generation:
         with self.store.db() as db:
             # Preserve conservative reservations on uncertain in-flight calls across restart.
             self.interrupt(db)
+            db.execute("UPDATE question_costs SET status='uncertain' WHERE status='pending'")
             db.execute("UPDATE ai_call_costs SET status='uncertain' WHERE status='pending'")
         self.task=asyncio.create_task(self.loop())
 
@@ -331,6 +381,8 @@ class Generation:
                 target=db.execute('SELECT r.revision,EXISTS(SELECT 1 FROM report_archive a WHERE a.report_id=r.id) archived FROM reports r WHERE r.id=? AND r.recording_id=?',(request.previous_report_id,row['recording_id'])).fetchone()
                 if not target: raise HTTPException(404,'Previous report not found')
                 if target['archived']: raise HTTPException(409,'Archived reports cannot be updated')
+                if request.prior_proposal_id:
+                    prior_draft(db,row['recording_id'],request)
                 if target['revision']!=request.base_revision: raise HTTPException(409,'Report changed while the proposal was being generated')
             return row, current
 
@@ -369,15 +421,15 @@ class Generation:
         reference=current_reference(db,self.store,rid)
         end=reference.interval.end if body.end is None else body.end
         if not 0<=body.start<end<=reference.interval.end: raise HTTPException(422,'Choose a time range inside the recording')
-        rows=db.execute('SELECT id,start,end,text FROM segments WHERE recording_id=? AND start<? AND end>? ORDER BY start,id',(rid,end,body.start)).fetchall()
+        rows=db.execute('SELECT id,start,end,text,words FROM segments WHERE recording_id=? AND start<? AND end>? ORDER BY start,id',(rid,end,body.start)).fetchall()
         if not rows: raise HTTPException(422,'No transcript passages in this range')
         body=body.model_copy(update={'start':min(body.start,rows[0]['start']),'end':max(end,max(r['end'] for r in rows))})
         if body.visuals and db.execute('SELECT has_video FROM recordings WHERE id=?', (rid,)).fetchone()[0] == 0:
             body = body.model_copy(update={'visuals': False})
-        return reference,body,[dict(r) for r in rows]
+        return reference,body,named_passages(db,reference,Interval(start=body.start,end=body.end),rows)
 
-    def estimate(self, db, rid, body, requester=None, editorial_comments=()):
-        reference,body,passages=self.source(db,rid,body)
+    def estimate(self, db, rid, body, requester=None, editorial_comments=(), *, source=None):
+        reference,body,passages=source or self.source(db,rid,body)
         chunks=transcript_batches(passages)
         # Exclude extraction revisions: added images do not change transcript notes.
         reading_ref=reference.model_dump();reading_ref['versions'].pop('extraction',None)
@@ -386,17 +438,19 @@ class Generation:
                    (cache_key(reading_ref,body.language,batch,guidance),rid)).fetchone()]
         cached = len(chunks) - len(uncached)
         guidance_tokens = (len(encode(guidance).encode()) + len(GUIDED_READING)) / 3 if guidance else 0
-        reading=sum(price(READER_MODEL,len(encode(batch).encode())/3+500+guidance_tokens,2000) for batch in uncached)
+        reading=sum(price(READER_MODEL,len(encode(batch).encode())/3+500+guidance_tokens+
+                          (len(SPEAKER_GUIDANCE)/3 if has_speaker_context(batch) else 0),2000)
+                    for batch in uncached)
         # Include potential hierarchical compaction, writing, and opt-in visual work.
         reading+=price(READER_MODEL,len(chunks)*1400, max(0,len(chunks)-3)*300)
         scope=Interval(start=body.start,end=body.end)
-        speakers=speaker_snapshot(db,rid,reference,scope)
-        context_tokens=guidance_tokens+len(encode(speakers).encode())/3
+        context_tokens=guidance_tokens
         if body.previous_report_id:
-            prior=db.execute('SELECT payload FROM reports WHERE recording_id=? AND id=?',
-                             (rid,body.previous_report_id)).fetchone()
+            prior=prior_draft(db,rid,body)
             if prior:
                 context_tokens+=len(prior['payload'].encode())/3
+                if body.prior_proposal_id:
+                    context_tokens+=len(prior['instruction'].encode())/3
                 history=db.execute('SELECT length(CAST(payload AS BLOB)) FROM report_content_versions WHERE report_id=? ORDER BY version DESC LIMIT 5',
                                    (body.previous_report_id,))
                 context_tokens+=min(MAX_EDITORIAL_CONTEXT_BYTES,sum(r[0] for r in history))/3
@@ -506,6 +560,10 @@ class Generation:
                   else {**item,'id':short[item['id']]} for item in batch]
         inputs=[{'role':'user','content':encode({'language':body.language, **guidance, 'notes' if consolidate else 'passages':supplied})}]
         instructions = READING_SYSTEM + ('\n' + GUIDED_READING if guidance else '')
+        if consolidate or has_speaker_context(batch):
+            instructions += '\n' + SPEAKER_GUIDANCE
+        if body.language == 'auto':
+            instructions += TRANSCRIPT_LANGUAGE
         schema=reading_schema(reverse)
         if consolidate:
             schema['properties']['notes']['maxItems']=min(8,max(1,len(batch)//2))
@@ -571,10 +629,12 @@ class Generation:
         inspected={}; read={}; trace=[]; scheduled=0; repairs=0
         editorial_comments=[];history=[];prior_images=[]
         with self.store.db() as db:
-            speakers=speaker_snapshot(db,rid,reference,Interval(**scope))
+            passages=named_passages(db,reference,Interval(**scope),db.execute(
+                'SELECT id,start,end,text,words FROM segments WHERE recording_id=? AND start>=? AND end<=? ORDER BY start,id',
+                (rid,scope['start'],scope['end'])).fetchall())
             previous=None;previous_snapshot=None
             if body.previous_report_id:
-                previous_row=db.execute('SELECT payload,snapshot FROM reports WHERE recording_id=? AND id=?',(rid,body.previous_report_id)).fetchone()
+                previous_row=prior_draft(db,rid,body)
                 if not previous_row: raise HTTPException(404,'Previous report not found')
                 previous=json.loads(previous_row['payload']);previous_snapshot=json.loads(previous_row['snapshot'])
                 if not reference_matches(previous['reference'],reference): raise HTTPException(409,'Previous report is stale; generate a fresh report')
@@ -597,10 +657,8 @@ class Generation:
                         sha256=digest,recipe_version=item['recipe_version'],inspected=True)
                     prior_images.append((inspected[image_id],data))
         async with httpx.AsyncClient(timeout=150,trust_env=False,follow_redirects=False) as client:
-            with self.store.db() as db:
-                passages=[dict(s) for s in db.execute('SELECT id,start,end,text FROM segments WHERE recording_id=? AND start>=? AND end<=? ORDER BY start,id',(rid,scope['start'],scope['end']))]
             notes=await self.read_source(client,jid,reference,body,passages,editorial_comments)
-            read={s['id']:Segment(**s) for s in passages}
+            read={s['id']:Segment(id=s['id'],start=s['start'],end=s['end'],text=s['text']) for s in passages}
             with self.store.db() as db:
                 trace=json.loads(db.execute('SELECT trace FROM report_generation WHERE id=?',(jid,)).fetchone()[0])
             sources={passage_key(i):read[p['id']] for i,p in enumerate(passages)}
@@ -619,11 +677,13 @@ class Generation:
                     if citation['kind']=='transcript':
                         citation['evidence_id']=aliases.get(citation['evidence_id'],'outside-scope')
             context={'kind':body.kind,'request':body.instruction,'focus':body.focus,'language':body.language,
-                'reference':reference.model_dump(),'scope':scope,'speakers':speakers,'previous_report':previous,
+                'reference':reference.model_dump(),'scope':scope,'previous_report':previous,
                 'editorial_history':history,'editorial_comments':editorial_comments,
                 'transcript_notes':notes,'evidence':evidence,'evidence_complete':complete,'passages_read':len(passages)}
+            if body.prior_proposal_id:
+                context.update(refining_proposal=True,previous_request=previous_row['instruction'])
             if evidence and isinstance(evidence[0],list):
-                context['evidence_columns']=EVIDENCE_COLUMNS
+                context['evidence_columns']=evidence_columns(compact)
             if body.visuals and body.kind in {'report','custom'}:
                 with self.store.db() as db:
                     context['available_visuals']=visual_page(db,rid,reference,scope,0)
@@ -645,6 +705,8 @@ class Generation:
                 row, reference=self.check(jid)
                 # Refresh extraction revision after this run's own derivations.
                 instructions=SYSTEM+'\nCurrent reference: '+reference.model_dump_json()+'\nScope: '+json.dumps(scope)
+                if body.language == 'auto':
+                    instructions += TRANSCRIPT_LANGUAGE
                 if body.update_existing:
                     instructions+='\nThis is a proposed update to an existing document. Preserve its current scope, language, visible items and transcript citations by default. Improve or add to existing material according to the request and open comments; remove or replace existing material only when explicitly requested. Do not treat comments as evidence.'
                     if body.visuals:
@@ -739,6 +801,10 @@ class Generation:
                 texts=[c['text'] for o in output if o.get('type')=='message' for c in o.get('content',[]) if c.get('type')=='output_text']
                 try:
                     report=WriterReport.model_validate_json(''.join(texts)).expand(visible,inspected)
+                    if report.language.lower() == 'auto':
+                        raise ContractError('Return the actual transcript language code, not auto')
+                    if body.language != 'auto' and report.language.lower().split('-')[0] != body.language.lower().split('-')[0]:
+                        raise ContractError('Write in the requested report language and use its language code')
                     _,current=self.check(jid)
                     if not reference_matches(report.reference,current) or report.scope.model_dump()!=scope:
                         raise HTTPException(409,'Generated report source does not match this run')
@@ -775,17 +841,21 @@ class Generation:
                 with self.store.db() as db:
                     revision=db.execute('SELECT revision FROM report_versions WHERE recording_id=?',(rid,)).fetchone()
                 titles={'summary':'Summary','actions':'Action list','report':'Report','custom':'Custom report'}
+                spanish=report.language.lower().split('-')[0]=='es'
+                if spanish:
+                    titles={'summary':'Resumen','actions':'Lista de acciones','report':'Informe','custom':'Informe personalizado'}
+                default_title=('Informe revisado' if spanish else 'Refined report') if body.previous_report_id else titles[body.kind]
                 target_title=None
                 if body.update_existing:
                     with self.store.db() as db:
                         target=db.execute('SELECT title FROM reports WHERE id=? AND recording_id=?',(body.previous_report_id,rid)).fetchone()
                     if not target: raise HTTPException(404,'Previous report not found')
                     target_title=target['title']
-                self.save_report(rid,SaveReport(title=target_title or ('Refined report' if body.previous_report_id else titles[body.kind]),generator={'name':'OpenAI','version':PROMPT_VERSION,'model':MODEL},
+                self.save_report(rid,SaveReport(title=target_title or default_title,generator={'name':'OpenAI','version':PROMPT_VERSION,'model':MODEL},
                     report=report,inspected_images=[{'id':i,'sha256':inspected[i].sha256,'inspected':True} for i in selected],expected_revision=revision[0] if revision else 0),
                     generation_id=jid,update_existing_id=body.previous_report_id if body.update_existing else None,
                     base_revision=body.base_revision if body.update_existing else None,proposal=body.update_existing and body.propose_changes,
-                    instruction=(body.instruction or body.focus)[:2000])
+                    instruction=(body.instruction or body.focus)[:2000],prior_proposal_id=body.prior_proposal_id)
                 return
         raise HTTPException(502,'The writer did not return a valid draft')
 
@@ -806,7 +876,7 @@ def install(app, settings, save_report, visual_actions):
         if not row: raise HTTPException(404,'Previous report not found')
         if row['archived']: raise HTTPException(409,'Archived reports cannot be updated')
         if row['revision']!=body.base_revision: raise HTTPException(409,'Report changed; refresh before requesting an update')
-        previous=Report.model_validate_json(row['payload'])
+        previous=Report.model_validate_json(prior_draft(db,rid,body)['payload'])
         if not reference_matches(previous.reference,current_reference(db,engine().store,rid)):
             raise HTTPException(409,'Previous report is stale; reconcile it before requesting an update')
         fields=body.model_fields_set;changes={}
@@ -847,7 +917,7 @@ def install(app, settings, save_report, visual_actions):
         with g.store.db() as db:
             db.execute('BEGIN IMMEDIATE')
             body=effective_update(db,rid,body)
-            reference,body,_=g.source(db,rid,body)
+            reference,body,passages=g.source(db,rid,body)
             if comments_snapshot is None:
                 comments_snapshot=open_editorial_comments(db,rid,body)
             else:
@@ -855,7 +925,7 @@ def install(app, settings, save_report, visual_actions):
             user=getattr(request.state,'account',None)
             if user and g.user_limit_exceeded(db,user['id'],0.000000001):
                 raise HTTPException(429,'Your monthly AI cap has been reached. Ask an administrator to adjust your cap.')
-            estimate=g.estimate(db,rid,body,user['id'] if user else None,comments_snapshot)
+            estimate=g.estimate(db,rid,body,user['id'] if user else None,comments_snapshot,source=(reference,body,passages))
             if db.execute("SELECT count(*) FROM report_generation WHERE state IN ('queued','running')").fetchone()[0]>=2: raise HTTPException(429,'Two generations are already queued; wait for a draft')
             if db.execute("SELECT 1 FROM report_generation WHERE recording_id=? AND state IN ('queued','running')",(rid,)).fetchone(): raise HTTPException(409,'This recording already has a generation in progress')
             jid=identity();now=time.time();user=getattr(request.state,'account',None)

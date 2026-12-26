@@ -223,3 +223,43 @@ def test_merge_preserves_assignments_and_supports_chained_undo(client):
     restored = speakers()
     for key in ('speakers','turns','overrides','passages'):
         assert restored[key] == before[key]
+
+
+def test_word_correction_keeps_current_speaker_timing_names_and_overrides(client):
+    rid, _ = setup(client)
+    base = f'/api/recordings/{rid}'
+    with client.app.state.store.db() as db:
+        db.execute('UPDATE segments SET text=?,words=? WHERE recording_id=?', ('Hola mundo',json.dumps([
+            {'start': 0, 'end': .25, 'word': 'Hola'},
+            {'start': .75, 'end': 1, 'word': ' mundo'},
+        ]),rid))
+    state = client.get(base+'/evidence').json()
+    ref = {'recording_id':rid, 'source_sha256':state['source_sha256'], 'versions':state['versions'],
+           'interval':{'start':0,'end':1}}
+    publish(client,rid,ref,result())
+    assert client.put(base+'/speakers/speaker-0',json={**mutation(client,rid),'label':'Ana'}).is_success
+    second = client.post(base+'/speakers',json={**mutation(client,rid),'label':'Luis'}).json()['id']
+    assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':{
+        'interval':{'start':.6,'end':1},'speaker':second}}).is_success
+    before = client.get(base+'/speakers').json()
+    sid = before['passages'][0]['segment_id']
+
+    def correct(phrase, replacement):
+        assert client.post(base+'/corrections',json={'segment_id':sid,'segment_ids':[sid],
+            'phrase':phrase,'hint':replacement}).is_success
+        task = client.post('/api/worker/corrections/claim',headers=AUTH).json()
+        path = '/corrections/'+task['id']
+        assert client.post('/api/worker'+path+'/complete',headers={**AUTH,'X-Lease-Id':task['lease_id']},
+            json={'segments':[{'start':0,'end':1,'text':'Hola '+replacement}]}).is_success
+        assert client.post(base+path+'/accept').is_success
+
+    correct('mundo','amigos')
+    before['passages'][0]['words'][1]['word'] = ' amigos'
+    before['transcript_revision'] += 1
+    assert client.get(base+'/speakers').json() == before
+    assert len(client.get(base+'/diarization').json()) == 1
+    # A separate, unverified transcript change must not be legitimized by a later correction.
+    with client.app.state.store.db() as db:
+        db.execute('UPDATE segments SET text=? WHERE id=?', ('Hola colegas',sid))
+    correct('colegas','vecinos')
+    assert client.get(base+'/speakers').json()['stale']

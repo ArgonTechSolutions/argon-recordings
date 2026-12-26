@@ -9,6 +9,7 @@ import {
   AudioLines,
   Check,
   LoaderCircle,
+  ListFilter,
   MessageCircle,
   UserPlus,
   Play,
@@ -33,6 +34,7 @@ import { request, type Recording, type Health } from "@/lib/api"
 import type { components } from "@/lib/schema"
 
 export type Speakers = components["schemas"]["SpeakersSnapshot"]
+type NameBatch = components["schemas"]["ReportNameBatch-Output"]
 type Evidence = components["schemas"]["EvidenceSnapshot"]
 const stamp = (t: number) =>
   `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`
@@ -50,7 +52,10 @@ function SavedClipToast({
     add({ id: "clip-saved", timeout: 5000 })
   }, [add])
   return (
-    <Toast.Viewport className="clip-toast-viewport" aria-label={t("Notifications")}>
+    <Toast.Viewport
+      className="clip-toast-viewport"
+      aria-label={t("Notifications")}
+    >
       {toasts.map((toast) => (
         <Toast.Root key={toast.id} toast={toast} className="clip-toast">
           <Toast.Title>
@@ -126,7 +131,8 @@ export function SpeakerReview({
   const state = heldState ?? incomingState
   const holdEditor = (running: boolean) =>
     setHeldState(running ? state : undefined)
-  type Screen = "review" | "menu" | "voices" | "name" | "assign" | "new"
+  type Screen =
+    "review" | "menu" | "voices" | "name" | "assign" | "new" | "reports"
   const [screen, setScreen] = useState<Screen>("menu")
   const [reviewFrom, setReviewFrom] = useState<"menu" | "voices">("menu")
   const [voice, setVoice] = useState("")
@@ -211,6 +217,31 @@ export function SpeakerReview({
     [max, setMax] = useState(16)
   const [renames, setRenames] = useState<Record<string, string>>({})
   const [newName, setNewName] = useState("")
+  const batchUrl = base + "/reports/name-updates/batch"
+  const [batch, setBatch] = useState<NameBatch>()
+  function refreshReports() {
+    for (const key of [
+      "reports",
+      "report",
+      "report-version",
+      "report-versions",
+      "report-proposals",
+      "report-estimate",
+    ])
+      void cache.invalidateQueries({ queryKey: [key, recording.id] })
+    void cache.invalidateQueries({
+      queryKey: ["recordings", recording.project_id],
+    })
+  }
+  const updateReports = useMutation({
+    mutationFn: (preview: NameBatch) =>
+      request<NameBatch>(batchUrl, {
+        method: "POST",
+        body: JSON.stringify(preview),
+      }),
+    retry: false,
+    onSettled: refreshReports,
+  })
   const change = useMutation({
     mutationFn: async ({
       action,
@@ -338,9 +369,7 @@ export function SpeakerReview({
           queryKey: ["speakers", recording.id],
         })
         void cache.invalidateQueries({ queryKey: ["evidence", recording.id] })
-        void cache.invalidateQueries({
-          queryKey: ["recordings", recording.project_id],
-        })
+        refreshReports()
         if (variables.action !== "assign") await speakers
       }
     },
@@ -349,7 +378,7 @@ export function SpeakerReview({
       void cache.invalidateQueries({ queryKey: ["evidence", recording.id] })
     },
   })
-  const saving = !!heldState || change.isPending
+  const saving = !!heldState || change.isPending || updateReports.isPending
   const finishChange = (action: "assign" | "rename" | "create" | "undo") => {
     stopPreview()
     setRenames({})
@@ -630,7 +659,8 @@ export function SpeakerReview({
     end <= (recording.duration ?? 0)
   return (
     <section className="speaker-review" aria-label={t("Speakers")}>
-      <div className="speaker-actions">
+      <div className="speaker-filter">
+        <ListFilter size={17} aria-hidden="true" />
         <ValueSelect
           label={t("Filter speaker")}
           value={filter}
@@ -697,7 +727,9 @@ export function SpeakerReview({
               <DialogTitle>
                 {screen === "review"
                   ? t("Review short clips")
-                  : t("Edit speakers")}
+                  : screen === "reports"
+                    ? t("Name saved")
+                    : t("Edit speakers")}
               </DialogTitle>
               {savedClip && state?.revision === savedClip.revision && (
                 <Toast.Provider key={savedClip.revision}>
@@ -741,6 +773,33 @@ export function SpeakerReview({
               key={screen === "review" ? screen + start : screen}
               inert={saving}
             >
+              {screen === "reports" && batch && (
+                <>
+                  <h3 aria-live="polite">
+                    {batch.report_ids.length === 1
+                      ? t("Update names in this recording’s report?")
+                      : t(
+                          "Update names in all {count} reports for this recording?",
+                          { count: batch.report_ids.length }
+                        )}
+                  </h3>
+                  <p>
+                    {t(
+                      "All pending name changes will be saved in a new version of each report, without using AI."
+                    )}
+                  </p>
+                  {batch.skipped > 0 && (
+                    <p>
+                      {t("Other reports need individual review ({count}).", {
+                        count: batch.skipped,
+                      })}
+                    </p>
+                  )}
+                  {updateReports.isError && (
+                    <p role="alert">{updateReports.error.message}</p>
+                  )}
+                </>
+              )}
               {message && (
                 <div className="guide-success">
                   <span role="status">{message}</span>
@@ -1174,11 +1233,39 @@ export function SpeakerReview({
             </div>
             {(screen !== "menu" || message) && (
               <footer>
-                {screen !== "menu" && (
-                  <button disabled={saving} onClick={back}>
-                    <ArrowLeft />
-                    {t("Back")}
-                  </button>
+                {screen === "reports" && batch ? (
+                  <>
+                    <button
+                      disabled={saving}
+                      onClick={() => finishChange("rename")}
+                    >
+                      {t("Not now")}
+                    </button>
+                    <PromiseButton
+                      className="guide-primary"
+                      icon={Check}
+                      disabled={busy}
+                      onBusyChange={holdEditor}
+                      action={() => updateReports.mutateAsync(batch)}
+                      onSuccess={() => {
+                        finishChange("rename")
+                        setMessage(
+                          t("Reports updated ({count})", {
+                            count: batch.report_ids.length,
+                          })
+                        )
+                      }}
+                      pendingLabel={t("Saving…")}
+                      label={t("Update")}
+                    />
+                  </>
+                ) : (
+                  screen !== "menu" && (
+                    <button disabled={saving} onClick={back}>
+                      <ArrowLeft />
+                      {t("Back")}
+                    </button>
+                  )
                 )}
                 {screen === "menu" && undoButton(true)}
                 {(screen === "assign" || (screen === "review" && clip)) && (
@@ -1225,9 +1312,19 @@ export function SpeakerReview({
                     icon={screen === "name" ? Save : UserPlus}
                     pendingLabel={t("Saving…")}
                     onBusyChange={holdEditor}
-                    onSuccess={() =>
+                    onSuccess={(preview) => {
                       finishChange(screen === "name" ? "rename" : "create")
-                    }
+                      if (preview?.report_ids.length) {
+                        setBatch(preview)
+                        updateReports.reset()
+                        setScreen("reports")
+                        setMessage("")
+                      } else if (preview === null || preview?.skipped) {
+                        setMessage(
+                          t("Name saved. Review reports individually.")
+                        )
+                      }
+                    }}
                     className="guide-primary"
                     disabled={
                       busy ||
@@ -1235,13 +1332,22 @@ export function SpeakerReview({
                       (screen === "name" &&
                         (!current || current.label === proposedName.trim()))
                     }
-                    action={() =>
-                      change.mutateAsync(
-                        screen === "name"
-                          ? { action: "rename", id: voice }
-                          : { action: "create" }
+                    action={async () => {
+                      if (screen === "new") {
+                        await change.mutateAsync({ action: "create" })
+                        return
+                      }
+                      const revision = state!.revision
+                      await change.mutateAsync({ action: "rename", id: voice })
+                      // A preview failure must never retry a successful rename.
+                      const preview = await request<NameBatch>(batchUrl).catch(
+                        () => null
                       )
-                    }
+                      return preview?.reference.versions.speakers ===
+                        revision + 1
+                        ? preview
+                        : null
+                    }}
                     label={
                       screen === "name" ? t("Save name") : t("Add speaker")
                     }

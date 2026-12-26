@@ -132,8 +132,7 @@
   color: var(--primary-foreground);
   border-color: transparent;
 }
-.library-start button > svg:first-child,
-.capture-sources button > svg:first-child {
+.library-start button > svg:first-child {
   width: 48px;
   height: 48px;
   padding: 12px;
@@ -163,7 +162,6 @@
   margin-top: 4px;
 }
 .library-start button:hover:enabled,
-.capture-sources button:hover,
 .is-library .page-heading button:hover {
   box-shadow: 0 0 0 2px var(--highlight);
 }
@@ -322,9 +320,7 @@
   background: var(--primary);
   color: var(--primary-foreground);
 }
-.upload-setup .file-drop > span,
-.capture-sources p,
-.capture-sources button small {
+.upload-setup .file-drop > span {
   font-size: 14px;
   color: var(--ink);
 }
@@ -392,18 +388,6 @@
   min-height: 48px;
   font-size: 16px;
 }
-.live-capture-page .capture-sources button {
-  border: 1px solid var(--edge);
-  border-radius: 12px;
-  background: var(--card);
-}
-.live-capture-page .capture-sources button:hover {
-  background: var(--choice);
-}
-.live-capture-page .capture-steps [aria-current] {
-  font-weight: 600;
-  color: var(--foreground);
-}
 .live-capture-page .start-recording[data-slot="button"] {
   min-height: 64px;
   font-size: 18px;
@@ -419,14 +403,12 @@
     gap: 10px;
     margin-bottom: 20px;
   }
-  .library-start button,
-  .live-capture-page .capture-sources button {
+  .library-start button {
     padding: 13px;
     min-height: 76px;
     gap: 11px;
   }
-  .library-start button > svg:first-child,
-  .capture-sources button > svg:first-child {
+  .library-start button > svg:first-child {
     width: 40px;
     height: 40px;
     padding: 9px;

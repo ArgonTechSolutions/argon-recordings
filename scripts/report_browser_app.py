@@ -22,6 +22,11 @@ async def synthetic_response(request):
     else:
         context_text=user_content
     first=json.loads(context_text)
+    if 'excerpts' in first:
+        source=next(p for p in first['excerpts'] if 'mobile design' in p['text'])
+        answer={'answer':'Deliver the mobile design.', 'sources':[source['id']]}
+        return httpx.Response(200,json={'status':'completed','output':[{'type':'message','content':[
+            {'type':'output_text','text':json.dumps(answer)}]}],'usage':{'input_tokens':100,'output_tokens':30}})
     if payload['model']==READER_MODEL:
         passages=first.get('passages',first.get('notes'))
         ids=list(dict.fromkeys(sid for item in passages for sid in item.get('segment_ids',[item.get('id')])))[:4]
@@ -31,7 +36,9 @@ async def synthetic_response(request):
     if first.get('request')=='TEST_PROVIDER_FAILURE' and first['request'] not in _failed_requests:
         _failed_requests.add(first['request'])
         return httpx.Response(500,json={'error':'synthetic upstream rejection'})
-    if first['kind']=='report' and 'screen' not in outputs and any(t['name']=='inspect_image' for t in payload['tools']):
+    if first.get('previous_report') and not first.get('refining_proposal') and 'replacement' not in outputs and any(t['name']=='inspect_image' for t in payload['tools']):
+        output=[{'type':'function_call','call_id':'replacement','name':'inspect_image','arguments':'{"image_id":"frame:frame-0001.jpg"}'}]
+    elif first['kind']=='report' and 'screen' not in outputs and any(t['name']=='inspect_image' for t in payload['tools']):
         output=[{'type':'function_call','call_id':'screen','name':'inspect_image','arguments':'{"image_id":"frame:frame-0000.jpg"}'}]
     else:
         segments=first['evidence']
@@ -40,10 +47,17 @@ async def synthetic_response(request):
                     'interval':{'start':segments[0]['start'],'end':segments[0]['end']}}]
         if 'screen' in outputs:
             citations.append({'id':'screen','kind':'image','evidence_id':'frame:frame-0000.jpg','interval':{'start':0,'end':0}})
-        if first.get('previous_report'):
+        if first.get('refining_proposal'):
+            report=copy.deepcopy(first['previous_report'])
+            assert 'Clarified next step' in report['items'][0]['text']
+            report['items'][0]['text'] += ' Confirm by Friday.'
+        elif first.get('previous_report'):
             # Model a deterministic update while retaining valid source/evidence links.
             report=copy.deepcopy(first['previous_report'])
             report['items'][0]['text'] += ' Clarified next step: confirm the owner before delivery.'
+            if 'replacement' in outputs:
+                for c in report['citations']:
+                    if c['kind']=='image': c['evidence_id']='frame:frame-0001.jpg'
             removed_id=report['items'][-1]['id']
             report['items']=[item for item in report['items'] if item['id']!=removed_id]
             for block in report.get('blocks',[]):
@@ -54,7 +68,7 @@ async def synthetic_response(request):
             report['limitations']=(report.get('limitations') or [])+['The owner still needs confirmation.']
         else:
             report={'template_version':'argon-summary-v3','reference':reference,'scope':first['scope'],
-                'language':first['language'],'coverage':'complete','limitations':[], 'citations':citations,
+                'language':'en' if first['language']=='auto' else first['language'],'coverage':'complete','limitations':[], 'citations':citations,
                 'items':[{'id':'main','kind':'action' if first['kind']=='actions' else 'summary','basis':'explicit',
                     'text':'Review the mobile workflow. Source: '+segments[0]['text'],
                     'citation_ids':[c['id'] for c in citations],'owner':None,'due':None,'visual_observation':False}]}

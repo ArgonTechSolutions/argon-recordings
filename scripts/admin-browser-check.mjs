@@ -30,6 +30,11 @@ try{
     const p=url.pathname
     if(p==='/api/auth/session')value={enabled:true,user,csrf:'synthetic-csrf',oidc:false,mfa_verified:true}
     else if(p==='/api/admin/users')value=[user]
+    else if(p==='/api/admin/users/'+user.id+'/recording-preset'){
+      assert.equal(request.method(),'PUT')
+      user.recording_preset=request.postDataJSON().preset
+      value={preset:user.recording_preset}
+    }
     else if(p==='/api/admin/settings')value={registration:'invite',oidc:null}
     else if(p==='/api/admin/invitations'||p==='/api/admin/audit'||p==='/api/projects')value=[]
     else if(p==='/api/health')value={worker_configured:true,max_upload_bytes:123456,search:'off'}
@@ -59,6 +64,11 @@ try{
   const nav=page.getByRole('navigation',{name:'Administration sections'})
   await page.goto('http://127.0.0.1:8767/admin/')
   await page.getByRole('heading',{name:'Users',exact:true}).waitFor()
+  const preset=page.getByRole('combobox',{name:'Recording default for '+user.email})
+  await preset.click()
+  await page.getByRole('option',{name:'OpenAI',exact:true}).click()
+  await preset.filter({hasText:'OpenAI'}).waitFor()
+  assert.equal(user.recording_preset,'openai')
   await nav.getByRole('button',{name:'AI & budgets',exact:true}).click()
   await page.getByRole('heading',{name:'Monthly user budgets'}).waitFor()
   const caps=page.getByLabel('Monthly cap in USD',{exact:true})

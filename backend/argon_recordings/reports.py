@@ -14,6 +14,8 @@ from fastapi.responses import StreamingResponse, FileResponse
 from pydantic import Field
 
 from .contracts import Strict
+from .report_names import ReportNameBatch, ReportNameUpdate, apply_names, name_update
+from .report_changes import ApplyChanges, ProposalChange, apply_selection, changes, harmonize
 from .evidence import snapshot
 from .report_contract import (Report, Reference, Segment, InspectedImage, ImageAcknowledgement, Generator, ReportDraft,
                               ContractError, validate_citations, MAX_DRAFT_BYTES)
@@ -64,10 +66,6 @@ class SaveReport(ReportDraft):
     expected_revision: int = Field(ge=0)
 
 
-class ReviewReport(Strict):
-    expected_revision: int = Field(ge=0)
-
-
 class RenameReport(Strict):
     title: str = Field(min_length=1, max_length=150, pattern=r'\S')
     expected_revision: int = Field(ge=0)
@@ -102,6 +100,7 @@ class ReportsList(Strict):
 
 
 class ReportDetail(ReportView):
+    name_update: ReportNameUpdate | None = None
     report: Report
     selected_image_count: int
     content_version: int
@@ -146,6 +145,7 @@ class ReportComments(Strict):
 
 
 class ReportProposal(Strict):
+    changes: list[ProposalChange] = Field(default_factory=list)
     base_revision: int
     report: Report
     state: Literal['pending','applied','discarded']
@@ -330,7 +330,7 @@ def install(app,get_store,reserve):
             db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid)
             return ReportsList(archived_count=db.execute('SELECT count(*) FROM report_archive a JOIN reports r ON r.id=a.report_id WHERE r.recording_id=?',(rid,)).fetchone()[0],revision=version(db,rid),reports=[view(row,current) for row in db.execute('SELECT r.*,EXISTS(SELECT 1 FROM report_archive a WHERE a.report_id=r.id) AS archived FROM reports r WHERE recording_id=? AND (? OR NOT EXISTS(SELECT 1 FROM report_archive a WHERE a.report_id=r.id)) ORDER BY created DESC,id',(rid,include_archived))])
 
-    def persist(rid: str,body: SaveReport,generation_id=None,*,update_existing_id=None,base_revision=None,proposal=False,instruction=''):
+    def persist(rid: str,body: SaveReport,generation_id=None,*,update_existing_id=None,base_revision=None,proposal=False,instruction='',prior_proposal_id=None):
         store=get_store();report=body.report
         with store.db() as db:
             db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid)
@@ -356,6 +356,11 @@ def install(app,get_store,reserve):
                 raise HTTPException(507,'Insufficient reserved space for report storage/export')
             now=time.time();report_id=identity()
             if proposal:
+                if prior_proposal_id:
+                    replaced = db.execute("UPDATE report_proposals SET state='discarded' WHERE job_id=? AND report_id=? AND base_revision=? AND state='pending'",
+                                          (prior_proposal_id,update_existing_id,base_revision))
+                    if not replaced.rowcount:
+                        raise HTTPException(409,'This proposal is no longer current')
                 db.execute('INSERT INTO report_proposals VALUES(?,?,?,?,?,?,?,?,?,?,NULL)',(generation_id,update_existing_id,base_revision,report.model_dump_json(),body.generator.model_dump_json(),encoded,json.dumps([i.model_dump() for i in images]),instruction[:2000],'pending',now))
                 report_id=update_existing_id
             elif update_existing_id:
@@ -383,7 +388,10 @@ def install(app,get_store,reserve):
         store=get_store()
         with store.db() as db:
             db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid);row=report_row(db,rid,report_id)
-            return detail_value(row,current,ensure_content_version(db,row))
+            result=detail_value(row,current,ensure_content_version(db,row))
+            if not result.archived:
+                result.name_update=preview_names(db,rid,current,row,result.report)
+            return result
 
     @app.put('/api/recordings/{rid}/reports/{report_id}/content',response_model=ReportDetail)
     def edit_content(rid: str,report_id: str,body: EditReport):
@@ -393,13 +401,78 @@ def install(app,get_store,reserve):
             ensure_content_version(db,row)
             if row['archived']: raise HTTPException(409,'Archived reports cannot be edited')
             if row['revision']!=body.expected_revision: raise HTTPException(409,'Report changed; refresh before saving')
-            revision=advance(db,rid,version(db,rid));prior=json.loads(row['snapshot'])
-            current,captured,_=validate_content(db,rid,body.report,[],prior)
-            encoded=json.dumps(captured,ensure_ascii=False);now=time.time()
-            db.execute("UPDATE reports SET payload=?,snapshot=?,status='draft',revision=?,reviewed=NULL WHERE id=?",
-                (body.report.model_dump_json(),encoded,revision,report_id))
-            content_version=append_content_version(db,report_id,row['title'],row['generator'],body.report,captured,'manual','',now)
-            return detail_value(report_row(db,rid,report_id),current,content_version)
+            return save_edit(db,rid,row,body.report)
+
+    def save_edit(db,rid,row,report):
+        report_id=row['id']
+        revision=advance(db,rid,version(db,rid));prior=json.loads(row['snapshot'])
+        current,captured,_=validate_content(db,rid,report,[],prior)
+        encoded=json.dumps(captured,ensure_ascii=False);now=time.time()
+        db.execute("UPDATE reports SET payload=?,snapshot=?,status='draft',revision=?,reviewed=NULL WHERE id=?",
+            (report.model_dump_json(),encoded,revision,report_id))
+        content_version=append_content_version(db,report_id,row['title'],row['generator'],report,captured,'manual','',now)
+        return detail_value(report_row(db,rid,report_id),current,content_version)
+
+    def preview_names(db,rid,current,row,report):
+        if report.reference.versions.speakers == current.versions.speakers:
+            return None
+        refreshed=report.reference.model_copy(deep=True)
+        refreshed.versions.speakers=current.versions.speakers
+        if not reference_matches(refreshed,current):
+            return None
+        previous=json.loads(row['snapshot']).get('speakers')
+        latest=speaker_snapshot(db,rid,current,report.scope)
+        return name_update(db,report,current,previous,latest)
+
+    def batch_names(db,rid,current,confirmed=None):
+        revision=version(db,rid)
+        conflict='The reports or speakers changed. Review the names again.'
+        if confirmed and (confirmed.revision!=revision or confirmed.reference!=current):
+            raise HTTPException(409,conflict)
+        # Materialize only IDs. Validate and save one snapshot at a time. Any
+        # mismatch (including a newly pending proposal) rolls back the whole batch.
+        rows=db.execute("""SELECT r.id, EXISTS(SELECT 1 FROM report_proposals p
+            WHERE p.report_id=r.id AND p.state='pending') AS pending
+            FROM reports r WHERE r.recording_id=? AND NOT EXISTS(
+            SELECT 1 FROM report_archive a WHERE a.report_id=r.id) ORDER BY r.id""",(rid,)).fetchall()
+        refining={json.loads(job['request']).get('previous_report_id') for job in db.execute(
+            "SELECT request FROM report_generation WHERE recording_id=? AND state IN ('queued','running')",(rid,))}
+        ids=[]
+        skipped=0
+        for info in rows:
+            row=report_row(db,rid,info['id'])
+            report=Report.model_validate_json(row['payload'])
+            if report.reference.versions.speakers==current.versions.speakers:
+                continue
+            update=None if info['pending'] or info['id'] in refining else preview_names(db,rid,current,row,report)
+            if update is None:
+                skipped+=1
+                continue
+            if not update.names and not update.edits:
+                continue
+            ids.append(row['id'])
+            if confirmed:
+                ensure_content_version(db,row)
+                apply_names(report,update)
+                save_edit(db,rid,row,report)
+        batch=ReportNameBatch(reference=current,revision=revision,report_ids=ids,skipped=skipped)
+        if confirmed and confirmed!=batch:
+            raise HTTPException(409,conflict)
+        return batch
+
+    @app.get('/api/recordings/{rid}/reports/name-updates/batch',response_model=ReportNameBatch)
+    def preview_batch(rid: str):
+        store=get_store()
+        with store.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            return batch_names(db,rid,current_reference(db,store,rid))
+
+    @app.post('/api/recordings/{rid}/reports/name-updates/batch',response_model=ReportNameBatch)
+    def apply_batch(rid: str,body: ReportNameBatch):
+        store=get_store()
+        with store.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            return batch_names(db,rid,current_reference(db,store,rid),body)
 
     @app.get('/api/recordings/{rid}/reports/{report_id}/versions',response_model=ContentVersions)
     def content_versions(rid: str,report_id: str):
@@ -459,18 +532,25 @@ def install(app,get_store,reserve):
     @app.get('/api/recordings/{rid}/reports/{report_id}/proposals/{jid}',response_model=ReportProposal)
     def proposal(rid: str,report_id: str,jid: str):
         with get_store().db() as db:
-            report_row(db,rid,report_id)
+            target=report_row(db,rid,report_id)
             row=db.execute('SELECT * FROM report_proposals WHERE report_id=? AND job_id=?',(report_id,jid)).fetchone()
             if not row: raise HTTPException(404,'Proposal not found')
-            return ReportProposal(base_revision=row['base_revision'],report=json.loads(row['payload']),state=row['state'])
+            report=Report.model_validate_json(row['payload'])
+            plan=[]
+            if row['state']=='pending' and row['base_revision']==target['revision']:
+                before=Report.model_validate_json(target['payload'])
+                plan=changes(before,harmonize(before,report))
+            return ReportProposal(base_revision=row['base_revision'],report=report,state=row['state'],changes=plan)
 
     @app.post('/api/recordings/{rid}/reports/{report_id}/proposals/{jid}/apply',response_model=ReportDetail)
-    def apply_proposal(rid: str,report_id: str,jid: str):
+    def apply_proposal(rid: str,report_id: str,jid: str,body: ApplyChanges | None = None):
         store=get_store()
         with store.db() as db:
             db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid);target=report_row(db,rid,report_id)
             p=db.execute('SELECT * FROM report_proposals WHERE report_id=? AND job_id=?',(report_id,jid)).fetchone()
             if not p: raise HTTPException(404,'Proposal not found')
+            if body and body.expected_revision!=p['base_revision']:
+                raise HTTPException(409,'This proposal is no longer current')
             if p['state']=='applied':
                 v=db.execute('SELECT * FROM report_content_versions WHERE report_id=? AND version=?',(report_id,p['applied_version'])).fetchone()
                 return historical_value(target,current,v)
@@ -484,13 +564,23 @@ def install(app,get_store,reserve):
                 role=db.execute('SELECT m.role FROM memberships m JOIN recordings r ON r.project_id=m.project_id JOIN users u ON u.id=m.user_id WHERE r.id=? AND m.user_id=? AND u.disabled=0',(rid,job['requester'])).fetchone()
                 if not role or role['role'] not in {'editor','owner'}: raise HTTPException(403,'Generation access was removed')
             report=Report.model_validate_json(p['payload']);previous=json.loads(target['snapshot'])
-            acknowledgements=[{'id':i['id'],'sha256':i['sha256'],'inspected':True} for i in json.loads(p['inspected_images'])]
+            complete=True
+            if body:
+                report,complete=apply_selection(Report.model_validate_json(target['payload']),report,body.change_ids)
+            images_by_id={i['id']:i for i in previous.get('images',[])}
+            images_by_id.update({i['id']:i for i in json.loads(p['inspected_images'])})
+            selected={c.evidence_id for c in report.citations if c.kind=='image'}
+            acknowledgements=[{'id':i,'sha256':images_by_id[i]['sha256'],'inspected':True} for i in selected]
             current,captured,images=validate_content(db,rid,report,acknowledgements,previous,allow_new_images=True)
             revision=advance(db,rid,version(db,rid));now=time.time();encoded=json.dumps(captured,ensure_ascii=False)
             db.execute("UPDATE reports SET payload=?,generator=?,snapshot=?,status='draft',revision=?,reviewed=NULL WHERE id=?",
                 (report.model_dump_json(),p['generator'],encoded,revision,report_id))
             content_version=append_content_version(db,report_id,target['title'],p['generator'],report,captured,'agent',p['instruction'],now)
-            db.execute("UPDATE report_proposals SET state='applied',applied_version=? WHERE job_id=?",(content_version,jid))
+            if complete:
+                db.execute("UPDATE report_proposals SET state='applied',applied_version=? WHERE job_id=?",(content_version,jid))
+            else:
+                # Keep the full target. Recompute the remaining diff against this saved version.
+                db.execute("UPDATE report_proposals SET base_revision=? WHERE job_id=?",(revision,jid))
             return detail_value(report_row(db,rid,report_id),current,content_version)
 
     @app.post('/api/recordings/{rid}/reports/{report_id}/proposals/{jid}/discard',response_model=ReportProposal)
@@ -540,18 +630,6 @@ def install(app,get_store,reserve):
             db.execute('UPDATE report_generation SET report_id=NULL WHERE report_id=?',(report_id,))
             db.execute('DELETE FROM reports WHERE id=?',(report_id,))
             return {'deleted':True,'revision':revision}
-
-    @app.post('/api/recordings/{rid}/reports/{report_id}/review',response_model=ReportView)
-    def review(rid: str,report_id: str,body: ReviewReport):
-        store=get_store()
-        with store.db() as db:
-            db.execute('BEGIN IMMEDIATE');current=current_reference(db,store,rid);row=report_row(db,rid,report_id)
-            if view(row,current).stale: raise HTTPException(409,'Stale report cannot be marked reviewed; import a reconciled draft')
-            if version(db,rid)!=body.expected_revision: raise HTTPException(409,'Reports changed; refresh before review')
-            if row['status']=='reviewed': return view(row,current)
-            revision=advance(db,rid,body.expected_revision)
-            db.execute("UPDATE reports SET status='reviewed',revision=?,reviewed=? WHERE id=?",(revision,time.time(),report_id))
-            return view(report_row(db,rid,report_id),current)
 
     @app.get('/api/recordings/{rid}/reports/{report_id}/clips/{asset_id}')
     def report_clip(rid: str,report_id: str,asset_id: str):

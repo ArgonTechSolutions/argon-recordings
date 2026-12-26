@@ -75,8 +75,11 @@ try {
     )
     window.realGetUserMedia = async (...constraints) => {
       if (constraints[0].audio) window.micCalls = (window.micCalls ?? 0) + 1
+      if (constraints[0].video) window.cameraCalls = (window.cameraCalls ?? 0) + 1
       window.lastCaptureConstraints = constraints[0]
       const stream = await getUserMedia(...constraints)
+      if (constraints[0].audio) window.micTrack = stream.getAudioTracks()[0]
+      if (constraints[0].video) window.cameraTrack = stream.getVideoTracks()[0]
       window.lastCaptureStream = stream
       return stream
     }
@@ -106,6 +109,7 @@ try {
     }
     const startRecording = MediaRecorder.prototype.start
     MediaRecorder.prototype.start = function (...args) {
+      window.recorderTracks = this.stream.getTracks()
       startRecording.apply(this, args)
       if (window.forceMediaLimitEvent) {
         window.forceMediaLimitEvent = false
@@ -155,6 +159,7 @@ try {
   let dialog = page.getByRole("dialog")
   assert.equal(await page.getByRole("dialog").count(), 1)
   assert.equal(await dialog.getByRole("combobox", { name: "Recording source" }).count(), 0)
+  assert.equal(await page.evaluate(() => window.micCalls ?? 0), 0)
   const checkDialogFit = async (width) => {
     await page.setViewportSize({ width, height: 820 })
     await page.locator("[data-slot=select-content]:visible").waitFor({state:"hidden"})
@@ -193,9 +198,16 @@ try {
     await dialog.getByRole("button",{name,exact:true}).click()
   }
   const openLive = async () => {
+    const library = page.getByRole("button",{name:"Back to library",exact:true})
+    if (await library.isVisible()) await library.click()
     await page.getByRole("button", { name: "Record live", exact: true }).click()
     dialog = page.getByTestId("live-capture-page")
     await dialog.waitFor()
+    await dialog.getByLabel("Microphone level").waitFor()
+    assert.equal(await page.evaluate(() => window.micCalls), 1)
+    assert.equal(await page.evaluate(() => window.recorderTracks), undefined)
+    assert.equal(await dialog.getByRole("switch", {name:"Live transcription"}).isChecked(), false)
+    assert.equal(await dialog.getByLabel("Include my microphone").isChecked(), true)
     assert.equal(await page.getByRole("dialog").count(), 0)
   }
   page.on("dialog", prompt => prompt.accept())
@@ -211,7 +223,7 @@ try {
     await onlinePreview()
     let admin=0
     await page.route("**/api/auth/session?audience=app",route=>route.fulfill({json:{
-      enabled:true,csrf:null,oidc:false,user:{id:"test-user",name:"Test",email:"test@example.invalid",admin}
+      enabled:true,csrf:null,oidc:false,user:{id:"test-user",name:"Test",email:"test@example.invalid",admin,recording_preset:admin?"device":"auto"}
     }}))
     await page.route("**/api/account/usage",route=>route.fulfill({json:{period:"Test",usage_usd:0,cap_usd:null}}))
     const openAccount=async()=>{
@@ -256,19 +268,20 @@ try {
       }
     },{manifest:JSON.parse(fs.readFileSync("/nano/manifest.json","utf8")),gpuCheck})
     await openLive()
-    await choose("Microphone")
-    await dialog.getByRole("radio",{name:"Local",exact:true}).check()
+    assert.ok(await dialog.getByRole("radio",{name:"On device"}).isChecked())
+    assert.equal(await dialog.getByLabel("Preview language").count(),0)
+    await dialog.getByRole("switch").check()
     await dialog.getByText("Whisper Tiny ready").waitFor({timeout:60000})
     await choose("Start recording")
     await dialog.getByRole("region",{name:"Transcript preview"}).filter({hasText:/[a-z]{3}/i,hasNotText:"Listening"}).waitFor({timeout:45000})
     await dialog.getByText(/Whisper Tiny.*× realtime/).waitFor()
     console.log("Whisper Tiny",await dialog.getByRole("region",{name:"Transcript preview"}).innerText())
     await choose("Stop recording")
+    await choose("Transcription · On device")
     const finalEngine = dialog.getByRole("group",{name:"Final transcription"})
     await finalEngine.waitFor()
-    assert.ok(await finalEngine.getByRole("radio",{name:"Self-hosted"}).isChecked())
+    assert.ok(await finalEngine.getByRole("radio",{name:"On device"}).isChecked())
     assert.equal(requests.filter(url=>url.includes("live-transcript")||url.includes("realtime/")).length,0)
-    await finalEngine.getByRole("radio",{name:"Local"}).check()
     await checkDialogFit(320)
     await page.screenshot({path:path.join(evidence,"local-review.png"),fullPage:true})
     await page.getByLabel("Recording title").fill("On-device speech")
@@ -314,18 +327,23 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
     assert.equal(await page.evaluate(()=>sessionStorage.getItem("recordings:transcription-debug:test-user")),null)
     await page.keyboard.press("Escape")
     if(!gpuCheck) {
+      admin=0
       await page.goto(base+"/?project="+secondProject.id)
       await openLive()
-      await choose("Microphone")
-      await dialog.getByRole("radio",{name:"Local",exact:true}).check()
+      await choose("Advanced options")
+      await dialog.getByRole("combobox",{name:"Live transcription provider"}).click()
+      await page.getByRole("option",{name:"On device"}).click()
+      assert.equal(await dialog.getByRole("switch").isChecked(),false)
+      await dialog.getByRole("switch").check()
       await dialog.getByText("Whisper Tiny ready").waitFor({timeout:60000})
       await choose("Start recording")
       await dialog.getByRole("region",{name:"Transcript preview"}).filter({hasText:/[a-z]{3}/i,hasNotText:"Listening"}).waitFor({timeout:45000})
       assert.equal(await dialog.getByText(/× realtime/).count(),0)
       await choose("Stop recording")
+      await choose("Transcription · Self-hosted")
       await finalEngine.waitFor()
       assert.ok(await finalEngine.getByRole("radio",{name:"Self-hosted"}).isChecked())
-      await finalEngine.getByRole("radio",{name:"Local"}).check()
+      await finalEngine.getByRole("radio",{name:"On device"}).check()
       await choose("Save recording")
       await choose("Cancel transcription")
       await dialog.getByText(/Local transcription canceled/).waitFor()
@@ -344,38 +362,66 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
     console.log("Passed local preview, independent review selection and device transcription through final transcript.")
   } else {
   await openLive()
-  assert.equal(await dialog.getByRole("button", { name: "Start recording" }).count(), 0)
+  assert.ok(await dialog.getByRole("button", { name: "Start recording" }).isEnabled())
+  assert.equal(await dialog.getByRole("button",{name:"Advanced options"}).getAttribute("aria-expanded"),"false")
+  assert.equal(await page.evaluate(()=>window.micCalls),1)
+  await page.waitForFunction(() => document.querySelector(".microphone-input meter")?.value > 0)
+  await page.waitForFunction(() => {
+    const row = document.querySelector(".microphone-input")
+    const fill = row.querySelector(".level-fill").getBoundingClientRect()
+    return fill.height >= row.clientHeight && fill.width > 10 && row.clientHeight <= 48
+  })
+  await page.evaluate(() => { window.initialMic = window.micTrack })
+  const icons = await page.evaluate(async () => {
+    const manifest = await (await fetch(document.querySelector('link[rel=manifest]').href)).json()
+    const apple = document.querySelector('link[rel=apple-touch-icon]')
+    return Promise.all([...manifest.icons, {src:apple.href, sizes:apple.sizes.value}].map(async icon => {
+      const img = new Image()
+      img.src = icon.src
+      await img.decode()
+      return [icon.sizes,img.naturalWidth + 'x' + img.naturalHeight]
+    }))
+  })
+  assert.deepEqual(icons, ["192x192","512x512","512x512","180x180"].map(size=>[size,size]))
   assert.equal(await dialog.locator('input[type="file"]').count(), 0)
   assert.equal(await dialog.getByRole("button", {name:"Save recording"}).count(), 0)
   await checkDialogFit(320)
   await page.screenshot({path:path.join(evidence,"microphone-320.png")})
   await page.setViewportSize({width:1280,height:900})
   assert.equal(await dialog.getByRole("combobox").count(),0)
-  await page.screenshot({path:path.join(evidence,"capture-sources.png")})
-  await choose("Invite to Google Meet")
-  await page.getByLabel("Google Meet link").fill("https://meet.google.com/abc-defg-hij")
-  await page.getByLabel("Recording title").fill("Meet pilot browser check")
-  assert.ok(await page.getByRole("button",{name:"Invite participant",exact:true}).isDisabled())
-  await page.getByRole("checkbox",{name:/Queue for self-hosted/}).check()
-  await page.getByRole("button", {name: "Invite participant",exact:true}).click()
-  await page.getByText("Audio imported", {exact:true}).waitFor()
-  const imported=(await (await fetch(base+"/api/projects/"+secondProject.id+"/recordings")).json()).find(r=>r.title==="Meet pilot browser check")
-  assert.equal(imported.filename,"meeting.mp3")
-  const probe=JSON.parse(execFileSync("ffprobe",["-v","error","-show_streams","-of","json",path.join(data,"sources",imported.id)]))
-  assert.deepEqual(probe.streams.map(s=>s.codec_name),["mp3"])
-  await dialog.getByRole("button", {name: "Open recording"}).click()
-  await page.getByRole("heading", {name: "Meet pilot browser check", exact:true}).waitFor()
-  await openLive()
-  await choose("Invite to Google Meet")
-  await page.getByRole("button", {name: "Record a Meet tab"}).click()
-  assert.equal(await page.getByLabel("Include my microphone").isChecked(),true)
+  assert.equal(await dialog.getByText(/Google Meet|Change source/).count(),0)
+  await choose("Camera")
+  await page.waitForFunction(() => document.querySelector(".screen-selection video")?.videoWidth > 0)
+  await page.evaluate(() => { window.testSharedAudio = true })
+  assert.equal(await dialog.getByRole("button",{name:"Camera"}).getAttribute("aria-pressed"),"true")
+  await choose("Screen")
+  await dialog.getByLabel("Shared audio level").waitFor()
+  assert.equal(await page.evaluate(() => window.cameraTrack.readyState), "ended")
+  assert.equal(await dialog.getByText("Computer audio input",{exact:true}).count(),0)
+  assert.equal(await dialog.getByRole("button",{name:"Camera"}).getAttribute("aria-pressed"),"false")
+  assert.equal(await dialog.getByLabel("Include my microphone").isChecked(),true)
   await checkDialogFit(320)
   await page.screenshot({path: path.join(evidence,"live-capture-dialog-320.png"),fullPage:true})
   await page.setViewportSize({ width: 1280, height: 900 })
-  await choose("Change source")
-  await choose("Microphone")
+  await choose("Screen")
+  assert.equal(await dialog.getByLabel("Include shared audio").count(),0)
+  assert.equal(await page.evaluate(()=>window.micCalls),1)
   assert.ok(await dialog.getByRole("radio",{name:"Self-hosted"}).isDisabled())
   assert.equal(await dialog.getByRole("checkbox",{name:/Queue for self-hosted/}).count(),0)
+  assert.ok(await page.evaluate(() => window.initialMic.readyState === "live" &&
+    window.lastDisplayStream.getTracks().every(track => track.readyState === "ended")))
+  await page.evaluate(() => window.stopTestSystemAudio())
+  await choose("Camera")
+  await dialog.getByLabel("Camera preview").waitFor()
+  // A late grant after leaving must never keep the input open.
+  await page.getByLabel("Include my microphone").uncheck()
+  assert.equal(await page.evaluate(() => window.initialMic.readyState), "ended")
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Denied","NotAllowedError") }
+  })
+  await page.getByLabel("Include my microphone").check()
+  await dialog.getByRole("alert").filter({hasText:"Allow microphone access"}).waitFor()
+  assert.ok(await dialog.getByRole("button",{name:"Start recording"}).isDisabled())
   await page.evaluate(() => {
     window.capturePermissionRequests = 0
     navigator.mediaDevices.getUserMedia = () =>
@@ -384,13 +430,14 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
         window.resolveCapturePermission = resolve
       })
   })
-  await dialog.getByRole("button", { name: "Start recording" }).click()
+  await choose("Retry microphone")
   await page.waitForFunction(
     () => typeof window.resolveCapturePermission === "function"
   )
   assert.equal(await page.evaluate(() => window.capturePermissionRequests), 1)
   await dialog.getByRole("button", {name:"Back to library"}).click()
   await page.waitForTimeout(100)
+  assert.equal(await page.evaluate(() => window.cameraTrack.readyState), "ended")
   const latePermission = await page.evaluate(async () => {
     const context = new AudioContext()
     const oscillator = context.createOscillator()
@@ -412,21 +459,20 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
     return route.fulfill({json:{text:"Synthetic self-hosted caption"}})
   })
   await openLive()
-  await choose("Microphone")
+  await page.evaluate(() => { window.initialMic = window.micTrack })
+  await choose("Advanced options")
   const mic = dialog.getByRole("combobox", {name:"Microphone input"})
   await mic.waitFor()
   await mic.click()
   const device = page.getByRole("option").nth(1)
   await device.click()
   const selectedId = await page.evaluate(async () => (await navigator.mediaDevices.enumerateDevices()).find(d=>d.kind==="audioinput" && d.deviceId).deviceId)
-  await dialog.getByRole("radio",{name:"Self-hosted"}).check()
-  await choose("Test audio")
+  await dialog.getByRole("combobox",{name:"Live transcription provider"}).filter({hasText:"Self-hosted"}).waitFor()
+  await dialog.getByRole("switch").check()
   await page.getByText("Sound detected",{exact:true}).waitFor()
-  assert.equal(await page.evaluate(()=>window.micCalls),1)
-  await choose("Stop test")
-  assert.ok(await page.evaluate(()=>window.lastCaptureStream.getTracks().every(t=>t.readyState==="ended")))
-  await choose("Test audio")
-  await page.getByText("Sound detected",{exact:true}).waitFor()
+  assert.equal(await page.evaluate(()=>window.micCalls),2)
+  assert.equal(await page.evaluate(()=>window.initialMic.readyState),"ended")
+  assert.equal(await page.evaluate(()=>window.micTrack.readyState),"live")
   assert.equal(await dialog.getByRole("button",{name:"Stop recording"}).count(),0)
   await checkDialogFit(320)
   assert.ok((await dialog.getByRole("button",{name:"Start recording"}).boundingBox()).height>=60)
@@ -435,6 +481,7 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   await page.getByRole("heading",{name:"Recording in progress"}).waitFor()
   assert.equal(await page.evaluate(()=>window.micCalls),2)
   assert.equal(await page.evaluate(()=>window.lastCaptureConstraints.audio.deviceId.exact),selectedId)
+  assert.ok(await page.evaluate(() => window.recorderTracks.includes(window.micTrack)))
   await dialog.getByRole("button", {name:"Mute microphone", exact:true}).click()
   await dialog.getByText("Microphone muted",{exact:true}).waitFor()
   await dialog.getByRole("button", {name:"Unmute microphone"}).click()
@@ -449,8 +496,10 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   await audioPreview.waitFor()
   await checkDialogFit(320)
   await dialog.getByText(/No processor is online/).waitFor()
+  await page.screenshot({path:path.join(evidence,"review-compact-320.png")})
+  await choose("Transcription · Self-hosted")
   const finalChoices = dialog.getByRole("group",{name:"Final transcription"})
-  await finalChoices.getByRole("radio",{name:"Local"}).check()
+  await finalChoices.getByRole("radio",{name:"On device"}).check()
   assert.ok(await dialog.getByText(/Cohere Nano Q4/).isVisible())
   await finalChoices.getByRole("radio",{name:"Self-hosted"}).check()
   await page.screenshot({path:path.join(evidence,"review-320.png")})
@@ -541,7 +590,6 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   await openLive()
   await choose("Screen")
   await page.getByLabel("Include my microphone").check()
-  await dialog.getByRole("button", { name: "Start recording" }).click()
   await dialog.getByRole("alert").filter({hasText:"No shared audio"}).waitFor()
   assert.equal(await page.evaluate(() => window.displayOptions.audio), true)
   await page.waitForFunction(() => document.querySelector(".screen-selection video")?.videoWidth > 0)
@@ -552,12 +600,13 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   await page.waitForFunction(() => window.displayCalls === 2)
   assert.equal(await page.evaluate(() => window.previousScreen.getVideoTracks()[0].readyState), "ended")
   await choose("Stop sharing")
-  await choose("Test audio")
+  await choose("Screen")
   await dialog.getByRole("alert").filter({hasText:"No shared audio"}).waitFor()
   await page.evaluate(() => window.lastDisplayStream.getVideoTracks()[0].dispatchEvent(new Event("ended")))
   await dialog.getByRole("alert").filter({hasText:"Screen sharing ended"}).waitFor()
   assert.equal(await page.evaluate(() => window.lastDisplayStream.getVideoTracks()[0].readyState), "ended")
-  await choose("Start recording")
+  assert.equal(await page.evaluate(() => window.micTrack.readyState),"live")
+  await choose("Retry")
   await dialog.getByRole("alert").filter({hasText:"No shared audio"}).waitFor()
   await page.getByLabel("Include shared audio").uncheck()
   await page.getByLabel("Include my microphone").uncheck()
@@ -600,22 +649,25 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   for (const mode of ["Camera and microphone", "Screen", "Loopback"]) {
     const title = mode + " with audio"
     await openLive()
+    if (mode === "Screen") await page.evaluate(() => { window.testSharedAudio = true })
     await choose(mode !== "Camera and microphone" ? "Screen" : "Camera")
+    await page.waitForFunction(() => document.querySelector(".screen-selection video")?.videoWidth > 0)
     if (mode !== "Camera and microphone") {
       await page.getByLabel("Include my microphone").check()
       if (mode === "Loopback") {
-        await choose("Test audio")
         await dialog.getByRole("alert").filter({hasText:"No shared audio"}).waitFor()
-        // A browser language change should keep the recovery controls open.
+        // Keep technical instructions collapsed until requested.
         await page.evaluate(() => {
           Object.defineProperty(navigator, "languages", { value: ["es-PE"], configurable: true })
           window.dispatchEvent(new Event("languagechange"))
         })
         await dialog.getByRole("alert").filter({hasText:"No se comparte audio"}).waitFor()
         const computer = dialog.getByRole("combobox",{name:"Entrada de audio del equipo"})
-        await computer.waitFor()
+        assert.equal(await computer.isVisible(), false)
         await checkDialogFit(320)
+        await page.waitForFunction(() => document.querySelector(".microphone-input meter")?.value > 0.2)
         await page.screenshot({path:path.join(evidence,"computer-audio-es-320.png"),fullPage:true})
+        await dialog.locator(".computer-audio-input summary").click()
         await computer.click()
         await page.getByRole("option",{name:"Test Stereo Mix"}).click()
         await page.evaluate(() => {
@@ -624,15 +676,12 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
         })
         await dialog.getByRole("combobox",{name:"Computer audio input"}).getByText("Test Stereo Mix").waitFor()
         await page.setViewportSize({width:1280,height:900})
-      } else {
-        await page.evaluate(() => { window.testSharedAudio = true })
       }
     }
-    await choose("Test audio")
-    await page.getByLabel("Microphone test level").waitFor()
+    await page.getByLabel("Microphone level").waitFor()
     await dialog.getByText("Sound detected",{exact:true}).first().waitFor()
     if (mode !== "Camera and microphone") {
-      await page.getByLabel("Shared audio test level").waitFor()
+      await page.getByLabel("Shared audio level").waitFor()
       await dialog.getByText("Sound detected",{exact:true}).nth(1).waitFor()
       await checkDialogFit(320)
       await page.screenshot({path:path.join(evidence,"test-screen-320.png")})
@@ -640,6 +689,13 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
     }
     await dialog.getByRole("button", { name: "Start recording" }).click()
     await dialog.getByRole("button", { name: "Stop recording" }).waitFor()
+    assert.equal(await page.evaluate(() => window.micCalls), 1)
+    assert.ok(await page.evaluate(() => window.micTrack.readyState === "live" &&
+      window.recorderTracks.includes(window.cameraTrack ?? window.lastDisplayStream.getVideoTracks()[0])))
+    if (mode === "Camera and microphone") {
+      assert.equal(await page.evaluate(() => window.cameraCalls),1)
+      assert.ok(await page.evaluate(() => window.recorderTracks.includes(window.micTrack)))
+    }
     await dialog.getByText("Sound detected",{exact:true}).first().waitFor()
     if (mode !== "Camera and microphone") {
       await dialog.getByText("Sound detected",{exact:true}).nth(1).waitFor()
@@ -679,10 +735,9 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   }
   // Losing shared audio must stop the take even when there is still live video.
   await openLive()
+  await page.evaluate(() => { window.testSharedAudio = true })
   await choose("Screen")
   await page.getByLabel("Include my microphone").uncheck()
-  await page.evaluate(() => { window.testSharedAudio = true })
-  await choose("Test audio")
   await dialog.getByText("Sound detected",{exact:true}).waitFor()
   await page.evaluate(() => { window.testDisplayStream.getAudioTracks()[0].enabled = false })
   await dialog.getByText(/No shared sound/).waitFor({timeout:10000})
@@ -710,9 +765,62 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
     const text = final ? "Complete preview" : "Streaming preview " + packets.length + " " + "Earlier speech. ".repeat(160)
     return route.fulfill({json:{text,final:true}})
   })
+  await page.route("**/api/auth/session?audience=app",route=>route.fulfill({json:{
+    enabled:true,csrf:null,oidc:false,user:{id:"test-user",name:"Test",email:"test@example.invalid",admin:0,recording_preset:"openai"}
+  }}))
+  const liveRequests = []
+  page.on("request", request => {
+    if (/\/(realtime\/|live-transcript|live-audio\.js)/.test(request.url())) liveRequests.push(request.url())
+  })
   await openLive()
-  await choose("Microphone")
-  await dialog.getByRole("radio",{name:"OpenAI Realtime"}).check()
+  assert.ok(await dialog.getByRole("radio",{name:"OpenAI",exact:true}).isChecked())
+  await choose("Start recording")
+  await dialog.getByRole("button",{name:"Stop recording"}).waitFor()
+  await page.waitForTimeout(1800)
+  await choose("Stop recording")
+  await dialog.getByRole("button",{name:"Transcription · OpenAI"}).waitFor()
+  assert.equal(await dialog.getByRole("region",{name:"Transcript preview"}).count(),0)
+  assert.deepEqual(liveRequests,[])
+  assert.equal(packets.length,0)
+  await choose("Record again")
+  assert.equal(await dialog.getByRole("switch").isChecked(),false)
+  await page.evaluate(() => {
+    Object.defineProperty(navigator,"languages",{value:["es-PE"],configurable:true})
+    window.dispatchEvent(new Event("languagechange"))
+  })
+  await dialog.getByRole("button",{name:"Iniciar grabación"}).waitFor()
+  await checkDialogFit(320)
+  await page.screenshot({path:path.join(evidence,"preset-es-320.png")})
+  await checkDialogFit(390)
+  await page.waitForFunction(() => document.querySelector(".microphone-input meter")?.value > 0.2)
+  await page.screenshot({path:path.join(evidence,"preset-es-390.png")})
+  await page.evaluate(() => { window.testSharedAudio = true })
+  await choose("Pantalla")
+  await page.waitForFunction(() => document.querySelector(".screen-selection video")?.videoWidth > 0)
+  await checkDialogFit(390)
+  await page.waitForFunction(() => document.querySelector(".microphone-input meter")?.value > 0.2)
+  await page.screenshot({path:path.join(evidence,"screen-es-390.png")})
+  await choose("Pantalla")
+  await page.evaluate(() => window.stopTestSystemAudio())
+  assert.equal(await page.evaluate(() => window.micCalls), 2)
+  assert.deepEqual(liveRequests, [])
+  const toggle = dialog.getByRole("switch",{name:"Transcripción en vivo"})
+  await toggle.check()
+  await dialog.getByText(/se cobran aparte/).waitFor()
+  await dialog.getByRole("radio",{name:"En el dispositivo"}).check()
+  assert.equal(await toggle.isChecked(),false)
+  await dialog.getByRole("radio",{name:"OpenAI",exact:true}).check()
+  assert.equal(await toggle.isChecked(),false)
+  await toggle.check()
+  await choose("Opciones avanzadas")
+  await dialog.getByRole("combobox",{name:"Proveedor de transcripción en vivo"}).filter({hasText:"OpenAI Realtime"}).waitFor()
+  await choose("Opciones avanzadas")
+  await page.evaluate(() => {
+    delete navigator.languages
+    window.dispatchEvent(new Event("languagechange"))
+  })
+  await page.setViewportSize({width:1280,height:900})
+  await dialog.getByText(/billed separately/).waitFor()
   await dialog.getByRole("button",{name:"Start recording"}).click()
   const preview = dialog.getByRole("region",{name:"Transcript preview"})
   const atBottom = el => el.scrollHeight > el.clientHeight && el.scrollHeight - el.clientHeight - el.scrollTop <= 4
@@ -736,6 +844,11 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   assert.ok(await preview.evaluate(atBottom))
   await dialog.getByRole("button",{name:"Stop recording"}).click()
   await dialog.getByText("Complete preview").waitFor()
+  await choose("Transcription · OpenAI")
+  assert.ok(await dialog.getByRole("radio",{name:"OpenAI",exact:true}).isChecked())
+  await choose("Record again")
+  assert.equal(await dialog.getByRole("switch").isChecked(), false)
+  await page.unroute("**/api/auth/session?audience=app")
   assert.deepEqual(packets,packets.map((_,i)=>i))
   await dialog.getByRole("button", {name:"Back to library"}).click()
   const origin = (await (await fetch(base+"/api/projects")).json()).find(p=>p.name==="Integration workspace")
@@ -770,7 +883,7 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
     await firstPage.close()
   }
   assert.deepEqual(errors, [])
-  console.log("Passed upload dialog, standalone live capture, both caption modes, Meet participant and tab-capture entry, microphone, camera, screen, late-permission cleanup, empty-project state and responsive dialog checks.")
+  console.log("Passed upload dialog, standalone live capture, live transcription opt-in, no live requests by default, hidden Meet invitations, microphone, camera, screen, late-permission cleanup, empty-project state and responsive dialog checks.")
   }
 } finally {
   if (browser) await browser.close()

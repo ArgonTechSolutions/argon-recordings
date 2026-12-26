@@ -501,6 +501,92 @@ def test_scope_expansion_preserves_requested_fractional_video_bounds(client,tmp_
     assert request['start']==.03 and request['end']==1.037
 
 
+def test_report_uses_current_names_for_reader_and_writer_without_changing_quotes(client,tmp_path,monkeypatch):
+    from test_speaker_review import mutation
+    rid,body,_=draft(client,tmp_path)
+    base=f'/api/recordings/{rid}'
+    text='Yo llevo el postre.'
+    with client.app.state.store.db() as db:
+        db.execute("UPDATE segments SET text=?,words='[]' WHERE recording_id=?",(text,rid))
+    speaker=client.post(base+'/speakers',json={**mutation(client,rid),'label':'Luis'}).json()['id']
+    assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':{
+        'interval':{'start':0,'end':1},'speaker':speaker}}).is_success
+    sent=transport(monkeypatch,client,body,images=False)
+    report=body['report']
+    report['items'][0]['owner']=None
+    report['language']='es'
+    for name in ['Luis','Lucía']:
+        if name!='Luis':
+            assert client.put(base+'/speakers/'+speaker,json={**mutation(client,rid),'label':name}).is_success
+        report['reference']['versions']=client.get(base+'/evidence').json()['versions']
+        report['items'][0]['text']=name+' lleva el postre.'
+        estimate=client.post(base+'/report-generation/estimate',json={}).json()
+        assert estimate['cached_batches']==0
+        sent.clear()
+        client.portal.call(client.app.state.generation.run,queue(client,rid))
+        reader,writer=sent
+        for payload,key in ((reader,'passages'),(writer,'evidence')):
+            passage=json.loads(payload['input'][0]['content'])[key][0]
+            assert passage['speaker_names']==[name] and passage['text']==text
+            assert 'speaker_names' in payload['instructions'] and name not in payload['instructions']
+        assert 'speaker-0' not in encode(sent)
+        assert client.post(base+'/report-generation/estimate',json={}).json()['cached_batches']==1
+    assert 'Luis' not in encode(sent)
+
+
+def test_report_names_respect_manual_word_assignments_merges_and_unknown_ranges(client,tmp_path):
+    from test_speaker_review import mutation
+    rid,_,_=draft(client,tmp_path)
+    base=f'/api/recordings/{rid}'
+    with client.app.state.store.db() as db:
+        words=[{'word':'Uno','start':0,'end':.4},{'word':' dos','start':.5,'end':1}]
+        db.execute('UPDATE segments SET text=?,words=? WHERE recording_id=?',('Uno dos',json.dumps(words),rid))
+        db.execute('UPDATE recordings SET duration=3 WHERE id=?',(rid,))
+        for i in [1,2]:
+            db.execute('INSERT INTO segments(id,recording_id,start,end,text,words) VALUES(?,?,?,?,?,?)',
+                       (f'part-{i}',rid,i,i+1,'Sin palabras alineadas.','[]'))
+    def source():
+        with client.app.state.store.db() as db:
+            return client.app.state.generation.source(db,rid,GenerateReport(end=2))[2]
+    def assign(start,end,speaker):
+        assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':{
+            'interval':{'start':start,'end':end},'speaker':speaker}}).is_success
+    ana,luis,other=[client.post(base+'/speakers',json={**mutation(client,rid),'label':name}).json()['id']
+                    for name in ('Ana','Luis','Fuera del intervalo')]
+    assign(0,2,ana)
+    assign(.5,1,luis)
+    assign(1.5,2,None)
+    assign(2,3,other)
+    assert [p['speaker_names'] for p in source()]==[['Ana','Luis'],['Ana',None]]
+    assert client.post(base+'/speakers/merge',json={**mutation(client,rid),'source':ana,'destination':luis}).is_success
+    assert [p['speaker_names'] for p in source()]==[['Luis'],['Luis',None]]
+    assign(0,2,None)
+    assert all('speaker_names' not in p for p in source())
+
+
+def test_report_named_automatic_speaker_respects_edits_and_stale_diarization(client,tmp_path):
+    from test_speaker_review import mutation
+    rid,body,_=draft(client,tmp_path)
+    base=f'/api/recordings/{rid}'
+    ref=body['report']['reference']
+    with client.app.state.store.db() as db:
+        db.execute("INSERT INTO speaker_identities VALUES(?, 'speaker-0', '')",(rid,))
+        db.execute("INSERT INTO diarization_results VALUES(?,?,?,?,?,?)",(rid,'job',ref['source_sha256'],
+            ref['versions']['transcript'],'test',json.dumps([{'start':0,'end':1,'speaker':'speaker-0'}])))
+        unnamed=client.app.state.generation.source(db,rid,GenerateReport())[2][0]
+        assert unnamed['voice_id']=='speaker-0' and 'speaker_names' not in unnamed
+    assert client.put(base+'/speakers/speaker-0',json={**mutation(client,rid),'label':'Ana'}).is_success
+    with client.app.state.store.db() as db:
+        named=client.app.state.generation.source(db,rid,GenerateReport())[2][0]
+        assert named['speaker_names']==['Ana'] and 'voice_id' not in named
+        db.execute('UPDATE diarization_results SET transcript_version=transcript_version+1 WHERE recording_id=?',(rid,))
+        assert 'speaker_names' not in client.app.state.generation.source(db,rid,GenerateReport())[2][0]
+    assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':{
+        'interval':{'start':0,'end':1},'speaker':'speaker-0'}}).is_success
+    with client.app.state.store.db() as db:
+        assert client.app.state.generation.source(db,rid,GenerateReport())[2][0]['speaker_names']==['Ana']
+
+
 def test_writer_receives_corrections_and_unselected_passages(client,tmp_path,monkeypatch):
     rid,body,_=draft(client,tmp_path)
     correction='Corrección: se aprobaron 8 500 soles por trimestre.'
@@ -525,6 +611,17 @@ def test_writer_receives_corrections_and_unselected_passages(client,tmp_path,mon
     assert context['evidence'][0]['text'].endswith(correction)
     assert context['evidence'][5]['text']==agreement
     assert not writer['tools']
+
+
+def test_compact_report_evidence_keeps_names_aligned_across_unnamed_rows():
+    from argon_recordings.report_reading import evidence_columns
+    passages=[{'id':f'p{i}','start':i,'end':i+1,'text':'De acuerdo.'} for i in range(1100)]
+    passages[1001]['speaker_names']=['Lucía']
+    evidence,complete=writer_evidence(passages,[],{})
+    assert complete and isinstance(evidence[0],list)
+    columns=evidence_columns(passages)
+    assert dict(zip(columns,evidence[1001],strict=True))==passages[1001]
+    assert dict(zip(columns,evidence[1000],strict=True))['speaker_names'] is None
 
 
 def test_repeated_reader_note_does_not_crowd_out_a_different_request():
@@ -604,6 +701,12 @@ def test_long_source_page_is_citable_with_canonical_id_and_time(client,tmp_path,
         for i in range(1,201):
             db.execute('INSERT INTO segments(id,recording_id,start,end,text,words) VALUES(?,?,?,?,?,?)',
                        (f'canonical-{i}',rid,i,i+1,'General discussion. '*42,'[]'))
+    from test_speaker_review import mutation
+    base=f'/api/recordings/{rid}'
+    speaker=client.post(base+'/speakers',json={**mutation(client,rid),'label':'Ana'}).json()['id']
+    assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':{
+        'interval':{'start':0,'end':201},'speaker':speaker}}).is_success
+    with client.app.state.store.db() as db:
         ref,_,_=client.app.state.generation.source(db,rid,GenerateReport())
     jid=queue(client,rid)
     original=httpx.AsyncClient
@@ -613,13 +716,14 @@ def test_long_source_page_is_citable_with_canonical_id_and_time(client,tmp_path,
         if payload['model']==READER_MODEL: return reading_response(payload)
         context=json.loads(payload['input'][0]['content'])
         assert not context['evidence_complete']
+        assert all(p['speaker_names']==['Ana'] for p in context['evidence'])
         if not requested:
             visible={s['offset'] for s in context['evidence']}
             requested.append(next(i for i in range(1,201) if i not in visible))
             output=[{'type':'function_call','call_id':'read','name':'read_transcript','arguments':encode({'offset':requested[0]})}]
         else:
             row=json.loads(payload['input'][-1]['output'])['items'][0]
-            assert row['id']==f'p{requested[0]}'
+            assert row['id']==f'p{requested[0]}' and row['speaker_names']==['Ana']
             value={'reference':ref.model_dump(),'scope':context['scope'],'language':'en','coverage':'complete',
                    'citations':[{'id':'example','evidence_id':row['id']}],
                    'items':[{'id':'result','kind':'summary','basis':'explicit','text':row['text'],'citation_ids':['example']}]}
@@ -915,3 +1019,122 @@ def test_retry_rechecks_current_configuration_and_source(client,tmp_path):
     with g.store.db() as db:db.execute("UPDATE report_generation SET request='{} invalid' WHERE id=?",(jid,))
     response=client.post(endpoint)
     assert response.status_code==422 and 'Saved settings' in response.json()['detail']
+
+
+@pytest.mark.parametrize('requested,output', [(None, 'es'), ('auto', 'es'), ('en', 'en')])
+def test_summary_follows_transcript_unless_overridden(client,tmp_path,monkeypatch,requested,output):
+    rid,body,_=draft(client,tmp_path)
+    with client.app.state.store.db() as db:
+        db.execute("UPDATE recordings SET language='auto' WHERE id=?", (rid,))
+        db.execute("UPDATE segments SET text='Vamos a enviar el informe el viernes.' WHERE recording_id=?", (rid,))
+    body['report']['reference']['versions']=client.get(f'/api/recordings/{rid}/evidence').json()['versions']
+    body['report']['language']=output
+    body['report']['items'][0].update(owner=None,text='Enviar el informe.' if output=='es' else 'Send the report.')
+    jid=queue(client,rid,**({'language':requested} if requested else {}))
+    sent=transport(monkeypatch,client,body,images=False)
+    client.portal.call(client.app.state.generation.run,jid)
+    assert [p['model'] for p in sent]==[READER_MODEL,WRITER_MODEL]
+    for payload in sent:
+        assert json.loads(payload['input'][0]['content'])['language']==(requested or 'auto')
+        assert ('predominant language' in payload['instructions']) == (output=='es')
+    report=client.get(f'/api/recordings/{rid}/reports').json()['reports'][0]
+    assert report['title']==('Resumen' if output=='es' else 'Summary')
+
+
+def test_partial_apply_and_adjust_pending_proposal(client,tmp_path,monkeypatch):
+    rid,body,_=draft(client,tmp_path)
+    report=body['report']
+    report.update(template_version='argon-summary-v3',
+        blocks=[{'id':'tasks','kind':'actions','title':'Tasks','item_ids':['action','other']}])
+    report['items'].append(dict(report['items'][0],id='other',text='Check the build.'))
+    saved=save(client,rid,body)
+    root=f'/api/recordings/{rid}/reports/{saved["id"]}'
+    options=dict(kind='custom',instruction='Edit both tasks',update_existing=True,
+                 previous_report_id=saved['id'],base_revision=saved['revision'])
+    jid=queue(client,rid,**options)
+    report['items'][0]['text']='Ship patch'
+    report['items'][1]['text']='Verify build'
+    report['items'][1]['citation_ids']=['speech']
+    report['blocks'][0]['title']='Assignments'
+    sent=transport(monkeypatch,client,body)
+    client.portal.call(client.app.state.generation.run,jid)
+    path=root+'/proposals/'+jid
+    changes=client.get(path).json()['changes']
+    assert {c['id'] for c in changes}=={'title:tasks','item:action','item:other','media:other'}
+    selection={'expected_revision':saved['revision'],'change_ids':['item:action','title:tasks']}
+    for bad in ([], ['bad'], ['item:action']*2):
+        assert client.post(path+'/apply',json=dict(selection,change_ids=bad)).status_code in {409,422}
+    applied=client.post(path+'/apply',json=selection)
+    assert applied.is_success,applied.text
+    detail=client.get(root).json()
+    assert detail['content_version']==2
+    assert [i['text'] for i in detail['report']['items']]==['Ship patch','Check the build.']
+    assert detail['report']['blocks'][0]['title']=='Assignments'
+    assert client.post(path+'/apply',json=selection).status_code==409
+    remaining=client.get(path).json()
+    assert remaining['state']=='pending'
+    assert {c['id'] for c in remaining['changes']}=={'item:other','media:other'}
+    options.update(instruction='Clarify build',base_revision=detail['revision'],prior_proposal_id=jid)
+    assert client.post(f'/api/recordings/{rid}/report-generation/estimate',json=dict(options,prior_proposal_id='f'*32)).status_code==409
+    adjusted=queue(client,rid,**options)
+    report['items'][1]['text']='Verify the final build'
+    client.portal.call(client.app.state.generation.run,adjusted)
+    writer=[p for p in sent if p['model']==WRITER_MODEL][-1]
+    content=writer['input'][0]['content']
+    context=json.loads(content[0]['text'] if isinstance(content,list) else content)
+    assert context['refining_proposal'] and context['previous_request']=='Edit both tasks'
+    assert context['previous_report']['items'][1]['text']=='Verify build'
+    assert client.get(path).json()['state']=='discarded'
+    assert client.get(root).json()['content_version']==2
+    new=root+'/proposals/'+adjusted
+    result=client.post(new+'/apply',json=dict(expected_revision=detail['revision'],change_ids=['item:other']))
+    assert result.is_success,result.text
+    assert result.json()['report']['items'][1]['citation_ids']==['speech','screen']
+    assert [c['id'] for c in client.get(new).json()['changes']]==['media:other']
+    assert client.post(new+'/discard').is_success
+    assert client.get(root).json()['report']['items'][1]['text']=='Verify the final build'
+    assert client.get(root+'/versions/2').json()['report']['items'][1]['text']=='Check the build.'
+
+
+def test_discard_during_adjustment_does_not_publish_replacement(client,tmp_path,monkeypatch):
+    rid,body,_=draft(client,tmp_path)
+    original=save(client,rid,body)
+    opts=dict(previous_report_id=original['id'],update_existing=True,base_revision=original['revision'])
+    jid=queue(client,rid,**opts)
+    sent=transport(monkeypatch,client,body)
+    client.portal.call(client.app.state.generation.run,jid)
+    count=len(sent)
+    path=f'/api/recordings/{rid}/reports/{original["id"]}/proposals'
+    adjusted=queue(client,rid,**opts,prior_proposal_id=jid)
+    assert client.post(path+'/'+jid+'/discard').is_success
+    with pytest.raises(HTTPException) as error:
+        client.portal.call(client.app.state.generation.run,adjusted)
+    assert error.value.status_code==409 and len(sent)==count
+    assert [p['state'] for p in client.get(path).json()['proposals']]==['discarded']
+
+
+def test_partial_merge_preserves_aliased_sources_and_linked_sections(client,tmp_path):
+    from argon_recordings.report_changes import apply_selection, changes, harmonize
+    _, body, _ = draft(client,tmp_path)
+    old=Report.model_validate(body['report'])
+    old.template_version='argon-summary-v3'
+    old.items.append(old.items[0].model_copy(update={'id':'b','text':'Another task'}))
+    changed=old.model_copy(deep=True)
+    changed.citations[0].evidence_id='different-source'
+    changed.items[0].text='Change the first item'
+    changed.items[1].text='Change the second item'
+    result,complete=apply_selection(old,changed,['item:action'])
+    assert not complete and result.items[1].text=='Another task'
+    refs={c.id:c.evidence_id for c in result.citations}
+    assert refs[result.items[0].owner.citation_ids[0]]=='different-source'
+    assert refs[result.items[1].owner.citation_ids[0]]==old.citations[0].evidence_id
+    assert [c.id for c in changes(result,harmonize(result,changed))]==['item:b']
+    from argon_recordings.report_contract import ReportBlock
+    old.blocks=[ReportBlock(id='one',kind='actions',title='One',item_ids=['action','b'])]
+    changed.blocks=[ReportBlock(id='one',kind='actions',title='One',item_ids=['action']),
+                    ReportBlock(id='two',kind='actions',title='Two',item_ids=['b'])]
+    groups=changes(old,harmonize(old,changed))
+    assert groups[0].block_ids==['one','two'] and groups[0].item_ids==['b']
+    assert groups[1].id=='item:action'
+    moved,_=apply_selection(old,changed,[groups[0].id])
+    assert moved.blocks==changed.blocks and moved.items[0]==old.items[0]

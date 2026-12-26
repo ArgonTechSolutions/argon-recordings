@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   PencilLine,
+  History,
   Check,
 } from "lucide-react"
 import { useTranslation } from "@/lib/i18n"
@@ -179,10 +180,14 @@ export function Corrections({
           <Button
             size="sm"
             variant="ghost"
+            className="history-toggle"
+            aria-expanded={showHistory}
+            title={t("Correction history")}
             onClick={() => setShowHistory(!showHistory)}
           >
-            {t("Corrections")}
-            {pending.length ? ` (${pending.length})` : ""}
+            <History aria-hidden="true" />
+            <span className="sr-only">{t("Correction history")}</span>
+            {pending.length > 0 && <span>{pending.length}</span>}
           </Button>
         )}
       </div>

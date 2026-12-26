@@ -1133,6 +1133,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/users/{uid}/recording-preset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Recording Preset */
+        put: operations["recording_preset_api_admin_users__uid__recording_preset_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users/{uid}": {
         parameters: {
             query?: never;
@@ -2099,6 +2116,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recordings/{rid}/reports/name-updates/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Batch */
+        get: operations["preview_batch_api_recordings__rid__reports_name_updates_batch_get"];
+        put?: never;
+        /** Apply Batch */
+        post: operations["apply_batch_api_recordings__rid__reports_name_updates_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recordings/{rid}/reports/{report_id}/versions": {
         parameters: {
             query?: never;
@@ -2247,23 +2282,6 @@ export interface paths {
         put?: never;
         /** Archive */
         post: operations["archive_api_recordings__rid__reports__report_id__archive_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/recordings/{rid}/reports/{report_id}/review": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Review */
-        post: operations["review_api_recordings__rid__reports__report_id__review_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2489,6 +2507,24 @@ export interface paths {
         put?: never;
         /** Cancel */
         post: operations["cancel_api_recordings__rid__report_generation__jid__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recordings/{rid}/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Options */
+        get: operations["options_api_recordings__rid__questions_get"];
+        put?: never;
+        /** Ask */
+        post: operations["ask_api_recordings__rid__questions_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3092,6 +3128,13 @@ export interface components {
             counts: components["schemas"]["AnalysisCounts"];
             budgets: components["schemas"]["AnalysisBudgets"];
         };
+        /** ApplyChanges */
+        ApplyChanges: {
+            /** Expected Revision */
+            expected_revision: number;
+            /** Change Ids */
+            change_ids: string[];
+        };
         /** ArchiveBody */
         ArchiveBody: {
             /** Archived */
@@ -3527,6 +3570,15 @@ export interface components {
              */
             extraction: number;
         };
+        /** Excerpt */
+        Excerpt: {
+            /** Start */
+            start: number;
+            /** Text */
+            text: string;
+            /** Speakers */
+            speakers: string[];
+        };
         /** Failure */
         Failure: {
             /** Message */
@@ -3552,7 +3604,7 @@ export interface components {
             focus: string;
             /**
              * Language
-             * @default en
+             * @default auto
              */
             language: string;
             /**
@@ -3562,6 +3614,8 @@ export interface components {
             visuals: boolean;
             /** Previous Report Id */
             previous_report_id?: string | null;
+            /** Prior Proposal Id */
+            prior_proposal_id?: string | null;
             /**
              * Update Existing
              * @default false
@@ -4212,6 +4266,20 @@ export interface components {
             /** Fallback */
             fallback: boolean;
         };
+        /** ProposalChange */
+        ProposalChange: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "item" | "media" | "title" | "structure" | "notes" | "order" | "document";
+            /** Item Ids */
+            item_ids?: string[];
+            /** Block Ids */
+            block_ids?: string[];
+        };
         /** ProposalDecision */
         ProposalDecision: {
             /** Expected Revision */
@@ -4238,6 +4306,30 @@ export interface components {
             sustained_motion?: boolean | null;
             /** Stability Score */
             stability_score?: number | null;
+        };
+        /** Question */
+        Question: {
+            /** Question */
+            question: string;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "openai" | "local";
+        };
+        /** QuestionAnswer */
+        QuestionAnswer: {
+            /** Answer */
+            answer: string;
+            /** Sources */
+            sources: components["schemas"]["Excerpt"][];
+        };
+        /** QuestionProviders */
+        QuestionProviders: {
+            /** Openai */
+            openai: boolean;
+            /** Local */
+            local: boolean;
         };
         /** Recording */
         Recording: {
@@ -4335,6 +4427,14 @@ export interface components {
         RecordingMove: {
             /** Project Id */
             project_id: string;
+        };
+        /** RecordingPreset */
+        RecordingPreset: {
+            /**
+             * Preset
+             * @enum {string}
+             */
+            preset: "auto" | "local" | "device" | "openai";
         };
         /** RecordingRename */
         RecordingRename: {
@@ -4487,14 +4587,45 @@ export interface components {
              */
             archived: boolean;
             generator: components["schemas"]["Generator"];
+            name_update?: components["schemas"]["ReportNameUpdate"] | null;
             report: components["schemas"]["Report-Output"];
             /** Selected Image Count */
             selected_image_count: number;
             /** Content Version */
             content_version: number;
         };
+        /** ReportNameBatch */
+        "ReportNameBatch-Input": {
+            reference: components["schemas"]["Reference"];
+            /** Revision */
+            revision: number;
+            /** Report Ids */
+            report_ids: string[];
+            /** Skipped */
+            skipped: number;
+        };
+        /** ReportNameBatch */
+        "ReportNameBatch-Output": {
+            reference: components["schemas"]["Reference"];
+            /** Revision */
+            revision: number;
+            /** Report Ids */
+            report_ids: string[];
+            /** Skipped */
+            skipped: number;
+        };
+        /** ReportNameUpdate */
+        ReportNameUpdate: {
+            reference: components["schemas"]["Reference"];
+            /** Names */
+            names: components["schemas"]["SpeakerRename"][];
+            /** Edits */
+            edits: components["schemas"]["SpeakerNameEdit"][];
+        };
         /** ReportProposal */
         ReportProposal: {
+            /** Changes */
+            changes?: components["schemas"]["ProposalChange"][];
             /** Base Revision */
             base_revision: number;
             report: components["schemas"]["Report-Output"];
@@ -4572,11 +4703,6 @@ export interface components {
         ResolveReportComment: {
             /** Resolved */
             resolved: boolean;
-        };
-        /** ReviewReport */
-        ReviewReport: {
-            /** Expected Revision */
-            expected_revision: number;
         };
         /** ReviewedProposal */
         ReviewedProposal: {
@@ -4685,6 +4811,18 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** SpeakerNameEdit */
+        SpeakerNameEdit: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "passage" | "heading" | "caption";
+            /** Index */
+            index: number;
+            /** Text */
+            text: string;
+        };
         /** SpeakerOptions */
         SpeakerOptions: {
             /**
@@ -4697,6 +4835,13 @@ export interface components {
              * @default 16
              */
             max_speakers: number;
+        };
+        /** SpeakerRename */
+        SpeakerRename: {
+            /** Before */
+            before: string;
+            /** After */
+            after: string;
         };
         /** SpeakerTurn */
         SpeakerTurn: {
@@ -7475,6 +7620,41 @@ export interface operations {
             };
         };
     };
+    recording_preset_api_admin_users__uid__recording_preset_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordingPreset"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_user_api_admin_users__uid__patch: {
         parameters: {
             query?: never;
@@ -9812,6 +9992,72 @@ export interface operations {
             };
         };
     };
+    preview_batch_api_recordings__rid__reports_name_updates_batch_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportNameBatch-Output"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_batch_api_recordings__rid__reports_name_updates_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportNameBatch-Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportNameBatch-Output"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     content_versions_api_recordings__rid__reports__report_id__versions_get: {
         parameters: {
             query?: never;
@@ -10058,7 +10304,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ApplyChanges"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -10126,42 +10376,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ArchiveReport"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReportView"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    review_api_recordings__rid__reports__report_id__review_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                rid: string;
-                report_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReviewReport"];
             };
         };
         responses: {
@@ -10679,6 +10893,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GenerationJob"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    options_api_recordings__rid__questions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionProviders"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_api_recordings__rid__questions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Question"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionAnswer"];
                 };
             };
             /** @description Validation Error */

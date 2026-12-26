@@ -45,12 +45,19 @@ def render(report,captured,metadata,inline_images=None):
         if citation.kind=='transcript':
             links[citation.id]=f'transcript.html#s{segments[citation.evidence_id][0]}'
         else: links[citation.id]=image_filename(citation.evidence_id)
-    state=('Checked by an editor' if metadata['status']=='reviewed' else 'Draft · Not checked by an editor')+(' · Archived' if metadata.get('archived') else '')+(' · Source changed' if metadata['stale'] else '')
-    body=[f'<h1>{text(metadata["title"])}</h1>',f'<p>{text(state)}</p>',
-          f'<p>Scope: {stamp(report.scope.start)}–{stamp(report.scope.end)} · {text(report.coverage)}</p>']
-    md=[f'# {markdown(metadata["title"])}',markdown(state),
-        'Coverage and image inspection are importer assertions. Review status is an explicit editor action.',
-        f'Scope: {stamp(report.scope.start)}–{stamp(report.scope.end)} · {report.coverage}']
+    spanish=report.language.lower().split('-')[0]=='es'
+    state=[]
+    if metadata.get('archived'): state.append('Archivado' if spanish else 'Archived')
+    if metadata['stale']: state.append('Fuente modificada' if spanish else 'Source changed')
+    body=[f'<h1>{text(metadata["title"])}</h1>']
+    md=[f'# {markdown(metadata["title"])}']
+    if state:
+        label=' · '.join(state)
+        body.append(f'<p>{text(label)}</p>')
+        md.append(markdown(label))
+    scope=f'Scope: {stamp(report.scope.start)}–{stamp(report.scope.end)} · {report.coverage}'
+    body.append(f'<p>{text(scope)}</p>')
+    md.extend(['Coverage and image inspection are importer assertions.',scope])
     if report.limitations:
         body.append('<h2>Limitations</h2><ul>'+''.join(f'<li>{text(item)}</li>' for item in report.limitations)+'</ul>')
         md.append('## Limitations\n\n'+'\n'.join('- '+markdown(item) for item in report.limitations))

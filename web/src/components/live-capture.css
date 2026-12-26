@@ -27,49 +27,84 @@
   max-width: 640px;
   margin: clamp(32px, 7vh, 80px) auto;
 }
-.capture-steps {
-  display: flex;
-  justify-content: space-between;
-  margin: 0 0 32px;
-  font-size: 12px;
-  color: var(--muted-foreground);
-}
-.capture-steps li {
+.advanced-live {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
-.capture-steps li:not(:last-child) {
-  flex: 1;
+.recording-presets {
+  min-width: 0;
 }
-.capture-steps li:not(:last-child)::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--border);
-  margin: 0 12px 0 4px;
+.recording-presets legend {
+  font-size: 14px;
+  font-weight: 500;
+  margin-bottom: 10px;
 }
-.capture-steps span {
+.recording-presets > div:first-of-type {
   display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  font-size: 11px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 4px;
+  gap: 3px;
+  background: var(--muted);
+  border-radius: 14px;
 }
-.capture-steps [aria-current] {
-  color: var(--foreground);
-  font-weight: 600;
+.recording-presets label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.25;
+  text-align: center;
+  position: relative;
+  cursor: pointer;
+  gap: 7px;
+  min-height: 76px;
+  padding: 8px 3px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  font-size: clamp(12px, 3.4vw, 14px);
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }
-.capture-steps [aria-current] span {
-  background: var(--primary);
-  color: var(--primary-foreground);
-  border-color: transparent;
+.recording-presets input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: inherit;
 }
-.capture-steps [data-done="true"] span {
+.recording-presets label:has(:checked) {
   color: var(--primary);
-  border-color: currentColor;
+  background: var(--background);
+  border-color: var(--primary);
+  box-shadow: 0 1px 4px #0001;
+}
+.recording-presets label:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.recording-presets label:has(:disabled) {
+  opacity: .5;
+  cursor: default;
+}
+.preset-description {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 12px;
+}
+.preset-description:empty { display: none; }
+.live-capture-form .advanced-toggle {
+  align-self: center;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.advanced-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+.live-capture-form:has(.advanced-toggle[aria-expanded=false]) .advanced-toggle {
+  order: 2;
 }
 .capture-workspace h1 {
   font-size: clamp(25px, 4vw, 36px);
@@ -77,45 +112,141 @@
   letter-spacing: -0.03em;
   outline: none;
 }
-.capture-sources,
-.live-capture-form,
-.capture-preparation {
+.live-capture-form, .capture-preparation {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
-.capture-sources,
-.live-capture-form {
-  margin-top: 24px;
-}
-.capture-sources {
-  gap: 10px;
-}
-.capture-sources button {
+.live-capture-form { margin-top: 20px; }
+.capture-inputs {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  min-width: 0;
+}
+.microphone-input, .screen-sound, .capture-inputs > button, .live-switch {
+  display: flex;
   align-items: center;
-  gap: 20px;
-  width: 100%;
-  text-align: left;
-  cursor: pointer;
-  padding: 21px;
-  background: var(--card);
+  gap: 9px;
+  min-height: 46px;
+  padding: 10px 14px;
+  font-size: 14px;
+  font-weight: 500;
   border: 1px solid var(--border);
+  border-radius: 10px;
 }
-.capture-sources button:hover,
-.capture-sources button:focus-visible {
-  background: var(--accent);
-  border-color: var(--primary);
+.microphone-input { grid-column: 1 / -1; }
+.microphone-input, .screen-sound {
+  position: relative;
+  isolation: isolate;
+  flex-wrap: wrap;
+  padding: 0;
+  background: var(--background);
 }
-.capture-sources button svg:first-child {
+.microphone-input label, .screen-sound label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+}
+.screen-sound label { cursor: pointer; }
+.screen-sound input { margin-left: auto; }
+.microphone-input > small:not(.sr-only), .screen-sound > small:not(.sr-only),
+.microphone-input .input-retry {
+  padding: 0 14px 10px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.level-fill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  transform-origin: left;
+  transform: scaleX(0);
+  background: color-mix(in srgb, var(--primary) 24%, transparent);
+}
+.microphone-input, .screen-sound { overflow: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .level-fill { transition: transform 70ms linear; }
+}
+.input-retry, .preview-caption {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+}
+.missing-sound, .preview-caption { justify-content: space-between; }
+.screen-selection .missing-sound { font-size: 12px; }
+.screen-selection .missing-sound button {
+  padding-inline: 2px;
+  font-size: 12px;
+}
+.preview-caption small { font-size: 12px; }
+.screen-selection .preview-caption button {
   color: var(--primary);
+  padding: 6px;
+  font-size: 13px;
 }
-.capture-sources strong {
-  font-size: 16px;
-  font-weight: 550;
+.capture-inputs :is(button, label:has(:enabled)), .live-switch:has(:enabled) {
+  cursor: pointer;
 }
-.capture-sources small,
+.capture-inputs button[aria-pressed=true], .microphone-input:has(:checked), .screen-sound:has(:checked) {
+  background: var(--choice);
+  color: var(--highlight);
+  border-color: color-mix(in srgb, var(--highlight) 40%, transparent);
+}
+.capture-inputs input, .capture-inputs button svg:last-child {
+  margin-left: auto;
+}
+.capture-inputs input, .screen-sound input {
+  accent-color: var(--primary);
+  width: 18px;
+  height: 18px;
+}
+.capture-inputs label:has(input:disabled:checked) input {
+  appearance: none;
+  background: var(--primary);
+  clip-path: polygon(10% 45%, 37% 72%, 86% 19%, 96% 29%, 37% 92%, 0 55%);
+}
+.live-switch { justify-content: space-between; }
+.live-switch small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  margin-top: 3px;
+  color: var(--muted-foreground);
+}
+.live-switch input {
+  appearance: none;
+  cursor: inherit;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 20px;
+  background: var(--muted-foreground);
+}
+.live-switch input::before {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: white;
+}
+.live-switch input:checked { background: var(--primary); }
+.live-switch input:checked::before { transform: translateX(18px); }
+.live-switch input:disabled { opacity: .5; }
+.live-switch input:focus-visible, .capture-inputs input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
 .caption-options p,
 .caption-options small {
   display: block;
@@ -167,9 +298,6 @@
   border: 1px solid var(--border);
   padding: 12px 8px;
   font-size: 13px;
-}
-.caption-options label:nth-child(4) {
-  flex: 1.6;
 }
 .caption-options input {
   accent-color: var(--primary);
@@ -229,7 +357,7 @@
 .live-microphone-level small {
   color: var(--muted-foreground);
 }
-.live-capture-form meter {
+.live-capture-form meter:not(.sr-only) {
   width: 100%;
   min-width: 36px;
 }
@@ -301,21 +429,7 @@
   .capture-workspace {
     margin: 24px auto;
   }
-  .capture-steps {
-    margin-bottom: 24px;
-    font-size: 11px;
-  }
-  .capture-steps li {
-    flex-direction: column;
-    flex: 1;
-  }
-  .capture-steps li:not(:last-child)::after {
-    display: none;
-  }
-  .capture-sources button {
-    gap: 12px;
-    padding: 15px 12px;
-  }
+  .capture-inputs > button { gap: 6px; padding-inline: 9px; }
   .live-capture-form .capture-panel {
     padding: 14px;
   }
@@ -335,7 +449,7 @@
     flex: 1;
   }
 }
-.caption-options .preview-model {
+.preview-model {
   display: flex;
   gap: 12px;
   align-items: center;
@@ -369,10 +483,6 @@
     width: 18px;
     height: 18px;
   }
-  .caption-options:not(.final-engine) > div:has(label:nth-child(4)) {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
 }
 .computer-audio-input {
   font-size: 13px;
@@ -388,7 +498,7 @@
   margin-block: 8px;
 }
 
-.live-capture-header button, .capture-workspace > button {
+.live-capture-header button {
   text-transform: none;
   letter-spacing: normal;
   font-size: 13px;
@@ -413,6 +523,8 @@
 
 .screen-selection {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: 12px;
   gap: 10px;
   padding: 12px;
   background: var(--muted);
@@ -421,6 +533,17 @@
 .screen-selection .capture-preview {
   width: 100%;
   max-height: 20dvh;
+}
+@media (max-width: 560px) {
+  .live-capture-form:has(.screen-selection) {
+    gap: 12px;
+    margin-top: 14px;
+  }
+  .screen-selection {
+    gap: 6px;
+    padding: 10px;
+  }
+  .screen-selection .capture-preview { max-height: 15dvh; }
 }
 .screen-selection > *,
 .screen-selection button {
@@ -432,4 +555,21 @@
   white-space: normal;
   overflow-wrap: anywhere;
   padding-block: 8px;
+}
+.review-options button {
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  padding: 10px;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+}
+.review-options button[aria-expanded=true] svg { transform: rotate(180deg); }
+.review-options p { margin-top: 8px; font-size: 13px; }
+.live-capture-form .upload-dialog-footer button {
+  padding-inline: 12px;
+  white-space: normal;
+  height: auto;
+  line-height: 1.3;
 }

@@ -40,6 +40,10 @@ class Password(Strict):
     password: str = Field(min_length=15, max_length=128)
 
 
+class RecordingPreset(Strict):
+    preset: Literal['auto', 'local', 'device', 'openai']
+
+
 class UserUpdate(Strict):
     admin: bool
     disabled: bool
@@ -119,6 +123,10 @@ def install(app, get_accounts):
             return {'enabled': False, 'user': None, 'csrf': None, 'oidc': False}
         token = request.cookies.get(cookie(audience), '')
         user = manager.session(token, audience)
+        if user and audience == 'app':
+            with manager.store.db() as db:
+                row = db.execute('SELECT value FROM account_settings WHERE key=?', ('recording-preset:' + user['id'],)).fetchone()
+                user['recording_preset'] = row[0] if row else 'auto'
         login_token = request.cookies.get('recordings_login') or secrets.token_urlsafe(32)
         response = JSONResponse({'enabled': True, 'user': user, 'csrf': csrf(token if user else login_token),
                                  'oidc': manager.oidc_config() is not None, 'registration': manager.policy(),
@@ -209,7 +217,21 @@ def install(app, get_accounts):
     @app.get('/api/admin/users')
     def users():
         with auth().store.db() as db:
-            return [dict(row) for row in db.execute('SELECT id,email,name,admin,disabled,created FROM users ORDER BY created')]
+            return [dict(row) for row in db.execute(
+                "SELECT u.id,u.email,u.name,u.admin,u.disabled,u.created,coalesce(s.value,'auto') recording_preset "
+                "FROM users u LEFT JOIN account_settings s ON s.key='recording-preset:' || u.id ORDER BY u.created")]
+
+    @app.put('/api/admin/users/{uid}/recording-preset')
+    def recording_preset(uid: str, body: RecordingPreset, request: Request):
+        manager = auth()
+        with manager.store.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if not db.execute('SELECT 1 FROM users WHERE id=?', (uid,)).fetchone():
+                raise HTTPException(404, 'Account not found')
+            db.execute('INSERT OR REPLACE INTO account_settings(key,value) VALUES(?,?)',
+                       ('recording-preset:' + uid, body.preset))
+            manager.audit(db, request.state.account['id'], 'recording-preset', uid)
+        return body
 
     @app.patch('/api/admin/users/{uid}')
     def update_user(uid: str, body: UserUpdate, request: Request):
