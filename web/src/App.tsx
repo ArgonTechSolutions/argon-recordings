@@ -489,7 +489,7 @@ function App() {
       ) ?? [])
     : []
   const hasFrames = preview || frames.length > 0
-  if (openingRecorder || (liveCaptureOpen && projects.isLoading))
+  if (openingRecorder || (liveCaptureOpen && (projects.isLoading || health.isLoading)))
     return <main><LoadingState label={t("Opening recorder…")} /></main>
   if (liveCaptureOpen && activeProject && canEdit) {
     const leave = (saved?: Recording) => {

@@ -465,9 +465,7 @@ export function RecordingReports({
   const instructionInput = useRef<HTMLTextAreaElement>(null)
   const rangeDetails = useRef<HTMLDetailsElement>(null)
   const statusPanel = useRef<HTMLDivElement>(null)
-  const [language, setLanguage] = useState(
-    recording.language === "es" ? "es" : "en"
-  )
+  const [language, setLanguage] = useState("auto")
   const [visuals, setVisuals] = useState(false)
   const includeVisuals = recording.has_video !== false && visuals
   const [start, setStart] = useState(0)
@@ -1317,7 +1315,7 @@ export function RecordingReports({
         <summary>
           <span>{t("Report settings")}</span>
           <span className="muted">
-            {language === "es" ? t("Spanish") : t("English")} · {start === 0 && end === recording.duration
+            {language === "auto" ? t("Transcript language") : language === "es" ? t("Spanish") : t("English")} · {start === 0 && end === recording.duration
               ? t("Full recording")
               : `${stamp(start)}–${stamp(end)}`}{includeVisuals ? t(" · Visuals") : ""}
           </span>
@@ -1330,6 +1328,7 @@ export function RecordingReports({
             disabled={generate.isPending}
             onChange={setLanguage}
             items={[
+              { value: "auto", label: t("Transcript language") },
               { value: "en", label: t("English") },
               { value: "es", label: t("Spanish") },
             ]}
@@ -1468,7 +1467,7 @@ export function RecordingReports({
                 setUpdateExisting(false)
                 setProposeChanges(false)
                 setKind("report")
-                setLanguage(recording.language === "es" ? "es" : "en")
+                setLanguage("auto")
                 setVisuals(false)
                 setStart(0)
                 setEnd(recording.duration ?? 0)

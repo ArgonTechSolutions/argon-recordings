@@ -5,6 +5,7 @@ import { transcribeOnDevice } from "@/lib/device-transcript"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
+  ChevronDown,
   Square,
   ArrowRight,
   AudioLines,
@@ -23,6 +24,8 @@ import {
 import { Input } from "@/components/ui/input"
 import { ValueSelect } from "@/components/value-select"
 import { MeetingCapture } from "@/components/meeting-capture"
+import { RecordingPresets } from "@/components/recording-presets"
+import { recordingDefaults, type FinalProvider } from "@/lib/recording-preset"
 import { CapturePage } from "@/components/capture-page"
 import { LiveTranscript } from "@/components/live-transcript"
 import "@/components/live-capture.css"
@@ -57,6 +60,17 @@ const signalMessage = (
   return ""
 }
 
+function ExtraOptions({ live, children }: { live: boolean; children: React.ReactNode }) {
+  const t = useTranslation()
+  if (live) return children
+  return (
+    <details className="capture-options">
+      <summary>{t("More options")}</summary>
+      {children}
+    </details>
+  )
+}
+
 export function UploadDialog({
   open,
   onOpenChange,
@@ -89,10 +103,18 @@ export function UploadDialog({
   const [language, setLanguage] = useState("auto")
   const [urgent, setUrgent] = useState(false)
   const [captureMode, setCaptureMode] = useState(
-    source === "file" ? "file" : ""
+    source === "file" ? "file" : "microphone"
   )
   const [deviceStatus, setDeviceStatus] = useState("")
-  const [transcriptionProvider, setTranscriptionProvider] = useState("local")
+  const defaults = recordingDefaults(
+    source === "live" ? user?.recording_preset : "auto",
+    inferenceOffline,
+    transcriptionApiAvailable
+  )
+  const [liveProvider, setLiveProvider] = useState(defaults.live)
+  const [transcriptionProvider, setTranscriptionProvider] = useState<FinalProvider>(defaults.final)
+  const [advanced, setAdvanced] = useState(false)
+  const [reviewOptions, setReviewOptions] = useState(false)
   const [diarize, setDiarize] = useState(false)
   const [shareAudio, setShareAudio] = useState(true)
   const [computerInput, setComputerInput] = useState("")
@@ -100,8 +122,10 @@ export function UploadDialog({
   const [recording, setRecording] = useState(false)
   const [captureHasAudio, setCaptureHasAudio] = useState<boolean | null>(null)
   const queue = useOfflineQueue(inferenceOffline && captureHasAudio !== false ? file : null)
-  const blocked = inferenceOffline && captureHasAudio !== false &&
-    transcriptionProvider === "local" && !queue.checked
+  const [uploadDraftActive, setUploadDraftActive] = useState(false)
+  const unavailableApi = transcriptionProvider === "openai" && !transcriptionApiAvailable && !uploadDraftActive
+  const blocked = captureHasAudio !== false &&
+    (unavailableApi || (inferenceOffline && transcriptionProvider === "local" && !queue.checked))
   const [pendingAction, setPendingAction] = useState<"inputs" | "test" | "record" | null>(null)
   const capturePending = pendingAction !== null
   const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([])
@@ -122,7 +146,6 @@ export function UploadDialog({
   )
   const [captureError, setCaptureError] = useState<string | null>(null)
   const [captureMessage, setCaptureMessage] = useState<string | null>(null)
-  const [uploadDraftActive, setUploadDraftActive] = useState(false)
   const [percent, setPercent] = useState(0)
   const abort = useRef<AbortController | null>(null)
   const draft = useRef<{ id: string; projectId: string } | null>(null)
@@ -403,7 +426,7 @@ export function UploadDialog({
       setSelectedFile(null)
       setTitle("")
       setShareAudio(true)
-      setCaptureMode(source === "file" ? "file" : "")
+      setCaptureMode(source === "file" ? "file" : "microphone")
       setCaptureHasAudio(null)
       setTranscriptionProvider("local")
       setDiarize(false)
@@ -490,7 +513,7 @@ export function UploadDialog({
     clearUploadDraft()
     setSelectedFile(null)
     setTitle("")
-    setCaptureMode(source === "file" ? "file" : "")
+    setCaptureMode(source === "file" ? "file" : "microphone")
     setCaptureHasAudio(null)
     setCaptureError(
       translate("The project changed. Start a new recording in the selected project.")
@@ -952,6 +975,7 @@ export function UploadDialog({
       captureBytes.current = 0
       captureOverflowed.current = false
       const hasAudio = recorderStream.getAudioTracks().length > 0
+      setReviewOptions(false)
       setCaptureHasAudio(hasAudio)
       if (!hasAudio) {
         setTranscriptionProvider("local")
@@ -1102,6 +1126,19 @@ export function UploadDialog({
     }
   }
   const setup = source === "live" && !file && !recording
+  // Never change providers mid-stream or silently enable a paid fallback.
+  if (setup && !capturePending) {
+    if ((liveProvider === "server" && inferenceOffline) ||
+        (liveProvider === "openai" && !transcriptionApiAvailable)) setLiveProvider("off")
+    if (transcriptionProvider === "openai" && !transcriptionApiAvailable)
+      setTranscriptionProvider("local")
+  }
+  const choosePreset = (value: FinalProvider) => {
+    const preset = recordingDefaults(value, inferenceOffline, transcriptionApiAvailable)
+    setLiveProvider(preset.live)
+    setTranscriptionProvider(preset.final)
+    setDiarize(false)
+  }
   const needsScreenAudio = Boolean(
     selectedScreen && shareAudio && !computerInput && !selectedScreen.getAudioTracks().length
   )
@@ -1118,6 +1155,10 @@ export function UploadDialog({
   const audioEnabled =
     captureMode !== "camera-only" &&
     (captureMode !== "screen" || shareAudio || addMicrophone)
+  const compactReview = source === "live" && !blocked && !queue.checked
+  const showOptions = !compactReview || reviewOptions
+  const finalLabel = transcriptionProvider === "openai" ? "OpenAI"
+    : transcriptionProvider === "device" ? t("On device") : t("Self-hosted")
   const chooseSource = (value: string) => {
     captureRequestToken.current++
     releaseCapture()
@@ -1125,7 +1166,7 @@ export function UploadDialog({
     setComputerInput("")
     setAddMicrophone(true)
     setCaptureMode(value)
-    setTranscriptionProvider("local")
+    setAdvanced(false)
     setDiarize(false)
     setElapsedSeconds(0)
     selectFile(null)
@@ -1260,7 +1301,35 @@ export function UploadDialog({
           <span>{t("Include my microphone")}</span>
         </label>
       )}
-      {setup &&
+      {setup && audioEnabled && captureMode !== "meet" && (
+        <>
+          <RecordingPresets
+            live={liveProvider}
+            final={transcriptionProvider}
+            pending={capturePending}
+            offline={inferenceOffline}
+            apiAvailable={transcriptionApiAvailable}
+            onChoose={choosePreset}
+          />
+          {user?.recording_preset === "openai" && !transcriptionApiAvailable && (
+            <p className="capture-message" role="status">{t("OpenAI is unavailable. Check the selected transcription method before recording.")}</p>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            className="advanced-toggle"
+            aria-expanded={advanced}
+            disabled={capturePending}
+            onClick={() => {
+              if (audioTestActive) stopAudioTest()
+              setAdvanced(!advanced)
+            }}
+          >
+            {t("Advanced options")} <ChevronDown size={15} />
+          </Button>
+        </>
+      )}
+      {setup && advanced &&
         captureMode !== "camera-only" &&
         captureMode !== "meet" &&
         (captureMode !== "screen" || addMicrophone) && (
@@ -1444,7 +1513,7 @@ export function UploadDialog({
               {t("Choose different inputs for computer audio and microphone.")}
             </p>
           )}
-          {setup && audioEnabled && (
+          {setup && advanced && audioEnabled && (
             <section className="audio-test-panel" aria-label={t("Audio test")}>
               <div className="audio-test-heading">
                 <div>
@@ -1513,6 +1582,9 @@ export function UploadDialog({
           )}
           {source === "live" && audioEnabled && (
             <LiveTranscript
+              advanced={advanced}
+              mode={liveProvider}
+              setMode={setLiveProvider}
               key={project.id}
               projectId={project.id}
               debugId={debugId}
@@ -1522,6 +1594,25 @@ export function UploadDialog({
               setup={setup}
               pending={capturePending}
             />
+          )}
+          {setup && advanced && audioEnabled && (
+            <label className="advanced-final">
+              {t("Final transcription")}
+              <ValueSelect
+                label={t("Final transcription")}
+                value={transcriptionProvider}
+                disabled={capturePending}
+                items={[
+                  { value: "local", label: t("Self-hosted"), disabled: inferenceOffline },
+                  { value: "device", label: t("On device") },
+                  { value: "openai", label: "OpenAI", disabled: !transcriptionApiAvailable },
+                ]}
+                onChange={(value) => {
+                  if (value === "local" || value === "device" || value === "openai")
+                    setTranscriptionProvider(value)
+                }}
+              />
+            </label>
           )}
           {setup && (
             <Button
@@ -1584,20 +1675,36 @@ export function UploadDialog({
                     " " + t("OpenAI can only start after preparation.")}
                 </p>
               )}
-              {captureHasAudio !== false && (
+              {compactReview && (
+                <div className="review-options">
+                  <Button type="button" variant="outline" aria-expanded={reviewOptions}
+                    onClick={() => setReviewOptions(!reviewOptions)}>
+                    {captureHasAudio === false ? t("More options")
+                      : t("Transcription · {method}", { method: finalLabel })}
+                    <ChevronDown size={15} />
+                  </Button>
+                  {!reviewOptions && captureHasAudio !== false && transcriptionProvider === "openai" && (
+                    <p>{t("OpenAI processes the recording and bills this workspace.")}</p>
+                  )}
+                  {!reviewOptions && captureHasAudio !== false && transcriptionProvider === "device" && (
+                    <p>{t("Saving uploads the recording and transcript to your project.")}</p>
+                  )}
+                </div>
+              )}
+              {showOptions && captureHasAudio !== false && (
                 <fieldset
                   className="caption-options final-engine"
                   disabled={mutation.isPending || uploadDraftActive}
                 >
                   <legend>{t("Final transcription")}</legend>
                   <div>
-                    {[
-                      ["device", t("Local")],
+                    {([
+                      ["device", source === "live" ? t("On device") : t("Local")],
                       ["local", t("Self-hosted")],
                       ...(transcriptionApiAvailable
-                        ? [["openai", "OpenAI"]]
+                        ? [["openai", "OpenAI"] as const]
                         : []),
-                    ].map(([value, label]) => (
+                    ] as const).map(([value, label]) => (
                       <label key={value}>
                         <input
                           type="radio"
@@ -1620,7 +1727,7 @@ export function UploadDialog({
                     ))}
                   </div>
                   <p>
-                    {blocked ? t("Choose an available method or queue this recording.") : transcriptionProvider === "device"
+                    {unavailableApi ? t("OpenAI is unavailable. Choose another transcription method.") : blocked ? t("Choose an available method or queue this recording.") : transcriptionProvider === "device"
                       ? t("Cohere Nano Q4 runs here (~300 MB on first use). Saving uploads the recording and transcript to this project. No speaker detection.")
                       : transcriptionProvider === "openai"
                         ? t("OpenAI processes the recording and bills this workspace.")
@@ -1628,7 +1735,7 @@ export function UploadDialog({
                   </p>
                 </fieldset>
               )}
-              {inferenceOffline && captureHasAudio !== false && (
+              {showOptions && inferenceOffline && captureHasAudio !== false && (
                 <OfflineQueue
                   checked={queue.checked}
                   disabled={mutation.isPending || (uploadDraftActive && transcriptionProvider !== "local")}
@@ -1641,7 +1748,7 @@ export function UploadDialog({
                   }}
                 />
               )}
-              {captureHasAudio !== false && !blocked &&
+              {showOptions && captureHasAudio !== false && !blocked &&
                 transcriptionProvider !== "device" && (
                   <label className="priority-option">
                     <input
@@ -1666,38 +1773,39 @@ export function UploadDialog({
                     </span>
                   </label>
                 )}
-              <details className="capture-options">
-                <summary>{t("More options")}</summary>
-                <div className="upload-options">
-                  <label>
-                    {t("Spoken language")}
-                    <ValueSelect
-                      label={t("Spoken language")}
-                      value={language}
-                      disabled={mutation.isPending || uploadDraftActive}
-                      onChange={setLanguage}
-                      className="w-full"
-                      items={[
-                        { value: "auto", label: t("Detect automatically") },
-                        { value: "es", label: t("Spanish") },
-                        { value: "en", label: t("English") },
-                      ]}
-                    />
-                  </label>
-                  <label className="priority-option">
-                    <input
-                      type="checkbox"
-                      checked={urgent}
-                      disabled={mutation.isPending || uploadDraftActive}
-                      onChange={(e) => setUrgent(e.target.checked)}
-                    />
-                    <span>
-                      {t("Prioritize this recording")}
-                      <small>{t("Moves ahead of recent normal jobs.")}</small>
-                    </span>
-                  </label>
-                </div>
-              </details>
+              {showOptions && (
+                <ExtraOptions live={source === "live"}>
+                  <div className="upload-options">
+                    <label>
+                      {t("Spoken language")}
+                      <ValueSelect
+                        label={t("Spoken language")}
+                        value={language}
+                        disabled={mutation.isPending || uploadDraftActive}
+                        onChange={setLanguage}
+                        className="w-full"
+                        items={[
+                          { value: "auto", label: t("Detect automatically") },
+                          { value: "es", label: t("Spanish") },
+                          { value: "en", label: t("English") },
+                        ]}
+                      />
+                    </label>
+                    <label className="priority-option">
+                      <input
+                        type="checkbox"
+                        checked={urgent}
+                        disabled={mutation.isPending || uploadDraftActive}
+                        onChange={(e) => setUrgent(e.target.checked)}
+                      />
+                      <span>
+                        {t("Prioritize this recording")}
+                        <small>{t("Moves ahead of recent normal jobs.")}</small>
+                      </span>
+                    </label>
+                  </div>
+                </ExtraOptions>
+              )}
               {mutation.isPending && (
                 <div className="upload-progress">
                   <progress

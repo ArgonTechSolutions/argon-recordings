@@ -2,7 +2,6 @@ import { useTranslation } from "@/lib/i18n"
 import { useEffect, useRef, type ReactNode } from "react"
 import {
   ArrowLeft,
-  Check,
   ChevronRight,
   Mic,
   MonitorUp,
@@ -37,7 +36,6 @@ const sources = [
     icon: Users,
   },
 ] as const
-const steps = ["Source", "Setup", "Record", "Review"] as const
 
 export function CapturePage({
   project,
@@ -77,34 +75,37 @@ export function CapturePage({
         <span title={project}>{t("Save to {project}", { project })}</span>
       </header>
       <section className="capture-workspace" aria-label={t("Live recording")}>
-        {mode !== "meet" && (
-          <ol className="capture-steps" aria-label={t("Recording progress")}>
-            {steps.map((label, index) => (
-              <li
-                key={label}
-                aria-current={step === index ? "step" : undefined}
-                data-done={index < step}
-              >
-                <span>{index < step ? <Check size={13} /> : index + 1}</span>
-                {t(label)}
-              </li>
-            ))}
-          </ol>
-        )}
-        <h1 tabIndex={-1} ref={heading}>
-          {!active
-            ? t("What would you like to record?")
-            : review
-              ? t("Review your recording")
-              : recording
-                ? t("Recording in progress")
-                : mode === "meet"
-                  ? "Google Meet"
-                  : t("{source} setup", { source: t.locale === "es" ? t(active.title).toLowerCase() : t(active.title) })}
-        </h1>
+        <div className="capture-title">
+          <h1 tabIndex={-1} ref={heading}>
+            {!active
+              ? t("What would you like to record?")
+              : review
+                ? t("Review your recording")
+                : recording
+                  ? t("Recording in progress")
+                  : mode === "meet"
+                    ? "Google Meet"
+                    : t(active.title)}
+          </h1>
+          {step === 1 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="link"
+              disabled={pending}
+              onClick={() => onChoose("")}
+            >
+              {t("Change source")} <ChevronRight size={15} />
+            </Button>
+          )}
+        </div>
         {!active ? (
           <div className="capture-sources">
-            <p>{t("Choose a source. You can check your settings before recording.")}</p>
+            <p>
+              {t(
+                "Choose a source. You can check your settings before recording."
+              )}
+            </p>
             {sources.map(({ id, icon: Icon, title, description }) => (
               <button
                 type="button"
@@ -122,20 +123,7 @@ export function CapturePage({
             ))}
           </div>
         ) : (
-          <>
-            {step === 1 && (
-              <Button
-                type="button"
-                size="sm"
-                variant="link"
-                disabled={pending}
-                onClick={() => onChoose("")}
-              >
-                <ArrowLeft size={13} /> {t("Change source")}
-              </Button>
-            )}
-            {children}
-          </>
+          children
         )}
       </section>
     </main>

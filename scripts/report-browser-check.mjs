@@ -30,6 +30,7 @@ try {
  await page.setViewportSize({width:1440,height:900})
  await page.getByLabel('Questions, figures or comments').fill('Keep this text · 12')
  const originalLanguage=await page.locator('.report-create-settings summary .muted').innerText()
+ assert.equal(originalLanguage,'Transcript language · Full recording')
  const selectLanguage=async option=>{
    await page.locator('.language-select').getByRole('combobox').click()
    await page.getByRole('option',{name:option,exact:typeof option==='string'}).click()
@@ -42,7 +43,7 @@ try {
  await page.getByRole('button',{name:'Generar borrador',exact:true}).waitFor()
  assert.equal(await page.getByLabel('Preguntas, cifras o comentarios').inputValue(),'Keep this text · 12')
  assert.equal(await page.locator('.report-create-settings summary .muted').innerText(),
-   originalLanguage.startsWith('English')?'Inglés · Grabación completa':'Español · Grabación completa')
+   'Idioma de la transcripción · Grabación completa')
  for(const width of [320,390,1440]){
    await page.setViewportSize({width,height:900})
    // Let responsive toolbar styles settle when switching desktop to mobile.

@@ -915,3 +915,23 @@ def test_retry_rechecks_current_configuration_and_source(client,tmp_path):
     with g.store.db() as db:db.execute("UPDATE report_generation SET request='{} invalid' WHERE id=?",(jid,))
     response=client.post(endpoint)
     assert response.status_code==422 and 'Saved settings' in response.json()['detail']
+
+
+@pytest.mark.parametrize('requested,output', [(None, 'es'), ('auto', 'es'), ('en', 'en')])
+def test_summary_follows_transcript_unless_overridden(client,tmp_path,monkeypatch,requested,output):
+    rid,body,_=draft(client,tmp_path)
+    with client.app.state.store.db() as db:
+        db.execute("UPDATE recordings SET language='auto' WHERE id=?", (rid,))
+        db.execute("UPDATE segments SET text='Vamos a enviar el informe el viernes.' WHERE recording_id=?", (rid,))
+    body['report']['reference']['versions']=client.get(f'/api/recordings/{rid}/evidence').json()['versions']
+    body['report']['language']=output
+    body['report']['items'][0].update(owner=None,text='Enviar el informe.' if output=='es' else 'Send the report.')
+    jid=queue(client,rid,**({'language':requested} if requested else {}))
+    sent=transport(monkeypatch,client,body,images=False)
+    client.portal.call(client.app.state.generation.run,jid)
+    assert [p['model'] for p in sent]==[READER_MODEL,WRITER_MODEL]
+    for payload in sent:
+        assert json.loads(payload['input'][0]['content'])['language']==(requested or 'auto')
+        assert ('predominant language' in payload['instructions']) == (output=='es')
+    report=client.get(f'/api/recordings/{rid}/reports').json()['reports'][0]
+    assert report['title']==('Resumen' if output=='es' else 'Summary')

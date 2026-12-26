@@ -3414,6 +3414,53 @@
         }
       }
     },
+    "/api/admin/users/{uid}/recording-preset": {
+      "put": {
+        "summary": "Recording Preset",
+        "operationId": "recording_preset_api_admin_users__uid__recording_preset_put",
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Uid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingPreset"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/users/{uid}": {
       "patch": {
         "summary": "Update User",
@@ -11119,9 +11166,9 @@
           "language": {
             "type": "string",
             "maxLength": 35,
-            "pattern": "^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]+)*$",
+            "pattern": "^(?:auto|[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]+)*)$",
             "title": "Language",
-            "default": "en"
+            "default": "auto"
           },
           "visuals": {
             "type": "boolean",
@@ -13303,6 +13350,26 @@
           "project_id"
         ],
         "title": "RecordingMove"
+      },
+      "RecordingPreset": {
+        "properties": {
+          "preset": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "local",
+              "device",
+              "openai"
+            ],
+            "title": "Preset"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "preset"
+        ],
+        "title": "RecordingPreset"
       },
       "RecordingRename": {
         "properties": {

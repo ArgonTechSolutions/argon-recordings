@@ -1,3 +1,4 @@
+import type { RecordingPreset } from "@/lib/recording-preset"
 import { LoadingState } from "@/components/loading-state"
 import { LanguageSelect } from "@/components/language-select"
 import { translate, useTranslation } from "@/lib/i18n"
@@ -431,6 +432,7 @@ export function AccountControls() {
 }
 
 type User = {
+  recording_preset: RecordingPreset
   id: string
   email: string
   name: string
@@ -462,6 +464,7 @@ export function AdminPanel() {
   const cache = useQueryClient()
   const [error, setError] = useState("")
   const [link, setLink] = useState("")
+  const [savingPreset, setSavingPreset] = useState<string | null>(null)
   const users = useQuery({
     queryKey: ["admin-users"],
     queryFn: () => request<User[]>("/api/admin/users"),
@@ -739,6 +742,7 @@ export function AdminPanel() {
               </section>
               <section className="admin-card">
                 <h2>{t("Users")}</h2>
+                <p>{t("Automatic uses your server when online. OpenAI bills live and saved transcripts separately. Users can change the preset before recording.")}</p>
                 {users.data?.map((user) => (
                   <article className="admin-row" key={user.id}>
                     <div>
@@ -751,6 +755,26 @@ export function AdminPanel() {
                             ? t("Administrator")
                             : t("Member")}
                       </small>
+                    </div>
+                    <div className="admin-preset">
+                      <small>{t("Recording default")}</small>
+                      <ValueSelect
+                        label={t("Recording default for {name}", { name: user.email })}
+                        value={user.recording_preset ?? "auto"}
+                        disabled={savingPreset !== null}
+                        items={[
+                          { value: "auto", label: t("Automatic") },
+                          { value: "local", label: t("Self-hosted") },
+                          { value: "device", label: t("On device") },
+                          { value: "openai", label: "OpenAI" },
+                        ]}
+                        onChange={async (preset) => {
+                          setSavingPreset(user.id)
+                          await act(`/api/admin/users/${user.id}/recording-preset`, "PUT", { preset })
+                          setSavingPreset(null)
+                        }}
+                      />
+                      {savingPreset === user.id && <small role="status">{t("Saving…")}</small>}
                     </div>
                     <div className="admin-actions">
                       <Button

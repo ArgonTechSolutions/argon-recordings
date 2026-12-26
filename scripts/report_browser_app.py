@@ -54,7 +54,7 @@ async def synthetic_response(request):
             report['limitations']=(report.get('limitations') or [])+['The owner still needs confirmation.']
         else:
             report={'template_version':'argon-summary-v3','reference':reference,'scope':first['scope'],
-                'language':first['language'],'coverage':'complete','limitations':[], 'citations':citations,
+                'language':'en' if first['language']=='auto' else first['language'],'coverage':'complete','limitations':[], 'citations':citations,
                 'items':[{'id':'main','kind':'action' if first['kind']=='actions' else 'summary','basis':'explicit',
                     'text':'Review the mobile workflow. Source: '+segments[0]['text'],
                     'citation_ids':[c['id'] for c in citations],'owner':None,'due':None,'visual_observation':False}]}

@@ -30,7 +30,13 @@ from .report_reading import (READER_MODEL, WRITER_MODEL, Reading, ReadingNote, R
                              full_evidence, EVIDENCE_COLUMNS, distinct_notes)
 
 MODEL = WRITER_MODEL
-PROMPT_VERSION = 'recording-report-6'
+PROMPT_VERSION = 'recording-report-7'
+TRANSCRIPT_LANGUAGE = (
+    '\nWhen language is auto, write all notes, headings and report prose in the predominant language '
+    'of the scoped transcript. Spanish speech requires Spanish output. Ignore the language of the '
+    'instructions, previous drafts and user interface when determining the transcript language. '
+    'Return its actual language code (e.g. es or en), never auto. Keep literal quotations unchanged.'
+)
 RESERVATION = 0.0  # Kept for the standalone connection check; estimates are advisory.
 VISUAL_ROUNDS = 5
 MAX_EDITORIAL_CONTEXT_BYTES = 24 * 1024
@@ -60,7 +66,7 @@ class GenerateReport(Strict):
     kind: Literal['summary', 'actions', 'report', 'custom'] = 'summary'
     instruction: str = Field(default='', max_length=2000)
     focus: str = Field(default='', max_length=2000)
-    language: str = Field(default='en', pattern=r'^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]+)*$', max_length=35)
+    language: str = Field(default='auto', pattern=r'^(?:auto|[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]+)*)$', max_length=35)
     visuals: bool = False
     previous_report_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
     update_existing: bool = False
@@ -506,6 +512,8 @@ class Generation:
                   else {**item,'id':short[item['id']]} for item in batch]
         inputs=[{'role':'user','content':encode({'language':body.language, **guidance, 'notes' if consolidate else 'passages':supplied})}]
         instructions = READING_SYSTEM + ('\n' + GUIDED_READING if guidance else '')
+        if body.language == 'auto':
+            instructions += TRANSCRIPT_LANGUAGE
         schema=reading_schema(reverse)
         if consolidate:
             schema['properties']['notes']['maxItems']=min(8,max(1,len(batch)//2))
@@ -645,6 +653,8 @@ class Generation:
                 row, reference=self.check(jid)
                 # Refresh extraction revision after this run's own derivations.
                 instructions=SYSTEM+'\nCurrent reference: '+reference.model_dump_json()+'\nScope: '+json.dumps(scope)
+                if body.language == 'auto':
+                    instructions += TRANSCRIPT_LANGUAGE
                 if body.update_existing:
                     instructions+='\nThis is a proposed update to an existing document. Preserve its current scope, language, visible items and transcript citations by default. Improve or add to existing material according to the request and open comments; remove or replace existing material only when explicitly requested. Do not treat comments as evidence.'
                     if body.visuals:
@@ -739,6 +749,10 @@ class Generation:
                 texts=[c['text'] for o in output if o.get('type')=='message' for c in o.get('content',[]) if c.get('type')=='output_text']
                 try:
                     report=WriterReport.model_validate_json(''.join(texts)).expand(visible,inspected)
+                    if report.language.lower() == 'auto':
+                        raise ContractError('Return the actual transcript language code, not auto')
+                    if body.language != 'auto' and report.language.lower().split('-')[0] != body.language.lower().split('-')[0]:
+                        raise ContractError('Write in the requested report language and use its language code')
                     _,current=self.check(jid)
                     if not reference_matches(report.reference,current) or report.scope.model_dump()!=scope:
                         raise HTTPException(409,'Generated report source does not match this run')
@@ -775,13 +789,17 @@ class Generation:
                 with self.store.db() as db:
                     revision=db.execute('SELECT revision FROM report_versions WHERE recording_id=?',(rid,)).fetchone()
                 titles={'summary':'Summary','actions':'Action list','report':'Report','custom':'Custom report'}
+                spanish=report.language.lower().split('-')[0]=='es'
+                if spanish:
+                    titles={'summary':'Resumen','actions':'Lista de acciones','report':'Informe','custom':'Informe personalizado'}
+                default_title=('Informe revisado' if spanish else 'Refined report') if body.previous_report_id else titles[body.kind]
                 target_title=None
                 if body.update_existing:
                     with self.store.db() as db:
                         target=db.execute('SELECT title FROM reports WHERE id=? AND recording_id=?',(body.previous_report_id,rid)).fetchone()
                     if not target: raise HTTPException(404,'Previous report not found')
                     target_title=target['title']
-                self.save_report(rid,SaveReport(title=target_title or ('Refined report' if body.previous_report_id else titles[body.kind]),generator={'name':'OpenAI','version':PROMPT_VERSION,'model':MODEL},
+                self.save_report(rid,SaveReport(title=target_title or default_title,generator={'name':'OpenAI','version':PROMPT_VERSION,'model':MODEL},
                     report=report,inspected_images=[{'id':i,'sha256':inspected[i].sha256,'inspected':True} for i in selected],expected_revision=revision[0] if revision else 0),
                     generation_id=jid,update_existing_id=body.previous_report_id if body.update_existing else None,
                     base_revision=body.base_revision if body.update_existing else None,proposal=body.update_existing and body.propose_changes,

@@ -400,10 +400,6 @@
 .live-capture-page .capture-sources button:hover {
   background: var(--choice);
 }
-.live-capture-page .capture-steps [aria-current] {
-  font-weight: 600;
-  color: var(--foreground);
-}
 .live-capture-page .start-recording[data-slot="button"] {
   min-height: 64px;
   font-size: 18px;
