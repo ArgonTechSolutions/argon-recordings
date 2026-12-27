@@ -358,10 +358,11 @@ function App() {
     () => navigationPassages(transcript.data?.segments ?? [], usesOpenAI),
     [transcript.data, usesOpenAI]
   )
-  const speakerPassages = new Map(
-    speakers.data?.passages.map((p) => [p.segment_id, p])
+  const speakerPassages = useMemo(
+    () => new Map(speakers.data?.passages.map((p) => [p.segment_id, p])),
+    [speakers.data]
   )
-  const speakerLabel = (segmentId: string) => {
+  const speakerLabel = useCallback((segmentId: string) => {
     const passage = speakerPassages.get(segmentId)
     if (!passage) return t("Speaker data not loaded")
     const labels = passage.speaker_ids.map(
@@ -373,7 +374,7 @@ function App() {
     )
     if (passage.has_unknown) labels.push(t("Unknown"))
     return labels.join(" / ") || t("Unknown")
-  }
+  }, [speakerPassages, speakers.data, t])
   const filteredPassages =
     preview || speakerFilter === "all"
       ? passages
@@ -1500,6 +1501,7 @@ function App() {
                               key={current.id}
                               recordingId={current.id}
                               language={current.language}
+                              speakerName={speakers.data?.model || speakers.data?.overrides.length ? speakerLabel : undefined}
                               openaiAvailable={!!health.data?.transcription_api_available}
                               offline={inferenceOffline}
                               segments={segments}

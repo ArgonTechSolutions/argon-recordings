@@ -436,8 +436,6 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
-.retranscribe-dialog legend { margin-bottom: 8px; font-weight: 550; }
-.retranscribe-dialog fieldset small { display: block; margin-top: 6px; }
 .guided.retranscribe-dialog .retry-pair button[aria-pressed=true] {
   border-color: var(--primary);
   background: var(--primary);
@@ -461,85 +459,126 @@
 .retry-change:has(:checked) { background: var(--guide-fill); }
 .retry-change input { width: 20px; height: 20px; accent-color: var(--primary); }
 
-.retranscribe-dialog .retry-languages {
-  grid-template-columns: 1.35fr 1fr 1fr;
-  gap: 4px;
+.guided.retry-setup[data-slot="dialog-content"] {
+  width: min(660px, calc(100vw - 20px));
+  max-width: 660px;
+  max-height: min(94dvh, 840px);
+  --accent-ink: color-mix(in srgb, var(--primary) 50%, var(--foreground));
+  transition-property: opacity, transform;
 }
-.guided.retranscribe-dialog .retry-languages button {
-  min-width: 0;
-  padding-inline: 3px;
-  font-size: clamp(13px, 3.8vw, 15px);
+.guided.retry-setup [data-slot="dialog-header"] {
+  padding: 15px 16px 10px;
+  gap: 9px;
+  max-height: 42dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
-.guided.retranscribe-dialog .retry-advanced {
-  justify-content: space-between;
-  background: transparent;
-  border: 0;
-  padding-inline: 0;
-  font-size: 14px;
+.retry-setup [data-slot="dialog-title"] { padding-right: 42px; }
+.retry-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.13fr);
+  gap: 8px;
 }
-.retry-advanced span { margin-left: auto; color: var(--muted-foreground); font-size: 13px; font-weight: 400; }
-.retry-advanced[aria-expanded=true] svg { transform: rotate(180deg); }
-@media (max-width: 360px) {
-  .guided.retranscribe-dialog .retry-advanced { gap: 4px; font-size: 13px; }
-  .retry-advanced span { font-size: 12px; }
+.retry-language { position: relative; }
+.retry-language > svg {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  width: 17px;
+  transform: translateY(-50%);
+  pointer-events: none;
 }
-.retranscribe-dialog .retry-paid { flex-direction: column; }
-.retranscribe-dialog .retry-paid small { text-align: center; font-size: 13px; }
-.retry-rail {
-  display: flex;
-  align-items: center;
-  margin-inline: 18px;
-  height: 44px;
-  touch-action: none;
-  cursor: pointer;
-}
-.retry-track {
-  height: 8px;
+.guided.retry-setup .retry-options button {
   width: 100%;
-  background: var(--guide-edge);
-  border-radius: 10px;
-}
-.retry-highlight { background: var(--primary); border-radius: inherit; }
-.retry-thumb {
-  width: 28px;
-  height: 32px;
-  border: 2px solid var(--primary);
-  border-radius: 10px;
-  background: var(--popover);
-  box-shadow: 0 1px 3px #0003;
-  cursor: grab;
-}
-/* Leave both handles reachable even when a single short passage is selected. */
-.retry-rail, .retry-rail * {
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-user-drag: none;
-}
-.retry-rail.many-stops { height: 82px; margin-inline: 19px; }
-.many-stops .retry-thumb[data-edge=start] { transform: translateY(-19px); }
-.many-stops .retry-thumb[data-edge=end] { transform: translateY(19px); }
-.retry-thumb::before {
-  content: "";
-  position: absolute;
-  inset: -7px;
-}
-.retry-thumb::after {
-  content: "";
-  position: absolute;
-  inset: 8px 9px;
-  border-inline: 2px solid var(--primary);
-}
-.retry-thumb:focus-within { outline: 2px solid var(--foreground); outline-offset: 3px; }
-.retry-edge > div { display: flex; align-items: center; gap: 6px; }
-.retry-edge span { flex: 1; font-size: 14px; }
-.retry-edge b { font-variant-numeric: tabular-nums; margin-inline-start: 6px; }
-.guided.retranscribe-dialog .retry-edge button { width: 44px; padding: 0; }
-.guided.retranscribe-dialog .retry-edge p {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 42px;
+  padding: 6px 10px;
+  border-color: var(--border);
+  background: var(--guide-fill);
   font-size: 14px;
-  margin-top: 4px;
 }
-.retry-edge + .retry-edge { margin-top: 8px; }
+.guided.retry-setup .retry-language button { padding-left: 35px; }
+.retry-options button svg:last-child { margin-left: auto; width: 15px; }
+.retry-advanced[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.guided.retry-setup #retry-instruction,
+.guided.retry-setup #retranscribe-providers small,
+.guided.retry-setup footer small { display: block; font-size: 13px; line-height: 1.35; }
+#retranscribe-providers small { margin-top: 6px; }
+
+.guided.retry-setup .retry-transcript {
+  position: relative;
+  gap: 3px;
+  padding: 8px;
+  scroll-padding-block: 8px;
+}
+.guided.retry-setup .retry-transcript .retry-passage {
+  display: grid;
+  width: 100%;
+  grid-template-columns: max-content minmax(0, 1fr) 18px;
+  align-items: start;
+  gap: 10px;
+  padding: 12px 10px;
+  background: transparent;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 15px;
+  line-height: 1.5;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.guided.retry-setup .retry-transcript .retry-passage[aria-pressed=true] {
+  background: color-mix(in srgb, var(--primary) 14%, var(--popover));
+  color: var(--foreground);
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--guide-edge));
+}
+.guided.retry-setup .retry-transcript .retry-passage:hover { box-shadow: none; }
+@media (hover: hover) {
+  .guided.retry-setup .retry-transcript .retry-passage[aria-pressed=false]:hover {
+    background: var(--guide-fill);
+  }
+}
+.retry-passage .retry-time, .retry-summary { font-variant-numeric: tabular-nums; }
+.retry-passage .retry-time, .guided .retry-lines small {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 550;
+}
+.retry-time { line-height: 22px; }
+.retry-passage:is([aria-current=time],[aria-pressed=true]) .retry-time,
+.retry-passage > svg { color: var(--accent-ink, var(--primary)); }
+.retry-lines, .retry-lines > span { display: grid; gap: 3px; min-width: 0; }
+.retry-lines > span + span { margin-top: 8px; }
+.retry-passage > svg { margin-top: 2px; }
+.guided.retry-setup footer { flex-direction: column; gap: 6px; padding: 4px 16px 14px; }
+.retry-summary {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.guided.retry-setup .retry-summary button {
+  flex: none;
+  min-height: 42px;
+  padding: 6px;
+  border: none;
+  background: transparent;
+  color: var(--accent-ink, var(--primary));
+  font-size: 13px;
+  gap: 5px;
+}
+.guided.retry-setup footer > button.guide-primary { flex: none; }
+@media (max-width: 380px) {
+  .guided.retry-setup [data-slot="dialog-header"] { padding-inline: 12px; }
+  .guided.retry-setup .retry-options button { font-size: 13px; gap: 4px; padding-inline: 7px; }
+  .retry-language > svg { width: 14px; left: 6px; }
+  .guided.retry-setup .retry-language button { padding-left: 24px; }
+  .retry-advanced svg:first-child { display: none; }
+  .guided.retry-setup .retry-transcript .retry-passage { padding: 10px 6px; gap: 6px; }
+  .guided.retry-setup footer { padding-inline: 12px; }
+  .retry-summary { font-size: 13px; }
+}

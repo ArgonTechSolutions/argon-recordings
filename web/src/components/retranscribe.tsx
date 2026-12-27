@@ -1,8 +1,20 @@
 import { useMemo, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { AudioLines, ChevronDown } from "lucide-react"
+import {
+  AudioLines,
+  ChevronDown,
+  Languages,
+  SlidersHorizontal,
+  RotateCcw,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { passageStops, RetranscribeRange, stamp } from "./retranscribe-range"
+import { ValueSelect } from "@/components/value-select"
+import {
+  passageStops,
+  RetranscribeRange,
+  stamp,
+  type PassageSelection,
+} from "./retranscribe-range"
 import {
   Dialog,
   DialogContent,
@@ -19,6 +31,7 @@ export function Retranscribe({
   segments,
   time,
   language,
+  speakerName,
   openaiAvailable,
   batch,
   disabled,
@@ -28,6 +41,7 @@ export function Retranscribe({
   segments: Transcript["segments"]
   time: number
   language: string
+  speakerName?: (id: string) => string
   openaiAvailable: boolean
   batch: Proposal[]
   disabled: boolean
@@ -39,13 +53,12 @@ export function Retranscribe({
   const [spoken, setSpoken] = useState("auto")
   const [advanced, setAdvanced] = useState(false)
   const [cloud, setCloud] = useState(false)
-  const [range, setRange] = useState(false)
-  const [bounds, setBounds] = useState<[number, number]>([0, 1])
+  const [selection, setSelection] = useState<PassageSelection>(null)
+  const [initialIndex, setInitialIndex] = useState(0)
   const stops = useMemo(() => passageStops(segments), [segments])
-  const first = stops[bounds[0]],
-    last = stops[bounds[1] - 1]
-  const valid =
-    !!stops.length && (!range || (!!first && !!last && last.end > first.start))
+  const first = selection && stops[selection[0]]
+  const last = selection && stops[selection[1] ?? selection[0]]
+  const valid = !!stops.length && (!selection || (!!first && !!last))
   const [excluded, setExcluded] = useState(new Set<string>())
   const base = `/api/recordings/${recordingId}/retranscriptions`
   const batchId = batch[0]?.batch_id
@@ -62,7 +75,7 @@ export function Retranscribe({
           language: spoken,
           provider: cloud ? "openai" : "local",
           confirm_openai_charges: cloud,
-          ...(range && { start: first.start, end: last.end }),
+          ...(first && last && { start: first.start, end: last.end }),
         }),
       }),
     onSuccess: () => {
@@ -116,11 +129,11 @@ export function Retranscribe({
         review.reset()
         const active = stops.findIndex((stop) => stop.end > time)
         const start = active < 0 ? Math.max(0, stops.length - 1) : active
-        setBounds([start, start + 1])
+        setInitialIndex(start)
         setAdvanced(false)
         setCloud(false)
         setSpoken("auto")
-        setRange(false)
+        setSelection(null)
         setOpen(true)
       }}
     >
@@ -151,77 +164,43 @@ export function Retranscribe({
       {trigger}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
-          className="guided retranscribe-dialog"
+          className={
+            batchId
+              ? "guided retranscribe-dialog"
+              : "guided retranscribe-dialog retry-setup"
+          }
           aria-describedby={undefined}
         >
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
-          </DialogHeader>
-          <div className="guide-body">
-            {!batchId ? (
+            {!batchId && (
               <>
-                <fieldset disabled={busy}>
-                  <legend>{t("Spoken language")}</legend>
-                  <div className="retry-pair retry-languages">
-                    {["auto", "es", "en"].map((code) => (
-                      <Button
-                        key={code}
-                        aria-pressed={spoken === code}
-                        onClick={() => setSpoken(code)}
-                      >
-                        {label(code)}
-                      </Button>
-                    ))}
+                <div className="retry-options">
+                  <div className="retry-language">
+                    <Languages aria-hidden="true" />
+                    <ValueSelect
+                      label={t("Spoken language")}
+                      value={spoken}
+                      items={["auto", "es", "en"].map((value) => ({
+                        value,
+                        label: label(value),
+                      }))}
+                      onChange={setSpoken}
+                      disabled={busy}
+                    />
                   </div>
-                  {language !== spoken && (
-                    <small>
-                      {t("Original language setting · {language}", {
-                        language: label(language),
-                      })}
-                    </small>
-                  )}
-                </fieldset>
-                <div className="retry-pair">
                   <Button
-                    aria-pressed={!range}
-                    disabled={busy}
-                    onClick={() => setRange(false)}
+                    className="retry-advanced"
+                    aria-label={t("Advanced options")}
+                    aria-expanded={advanced}
+                    aria-controls="retranscribe-providers"
+                    onClick={() => setAdvanced(!advanced)}
                   >
-                    {t("Full recording")}
-                  </Button>
-                  <Button
-                    aria-pressed={range}
-                    disabled={busy || stops.length < 2}
-                    onClick={() => setRange(true)}
-                  >
-                    {t("Time range")}
+                    <SlidersHorizontal aria-hidden="true" />
+                    {cloud ? "OpenAI" : t("Self-hosted")}
+                    <ChevronDown aria-hidden="true" />
                   </Button>
                 </div>
-                {range && valid && (
-                  <RetranscribeRange
-                    stops={stops}
-                    bounds={bounds}
-                    onChange={setBounds}
-                    disabled={busy}
-                  />
-                )}
-                {!valid && (
-                  <p role="alert">{t("No passages in this time range")}</p>
-                )}
-                <Button
-                  className="retry-advanced"
-                  aria-expanded={advanced}
-                  aria-controls="retranscribe-providers"
-                  onClick={() => setAdvanced(!advanced)}
-                >
-                  {t("Advanced options")}
-                  {!advanced && (
-                    <span aria-hidden="true">
-                      {cloud ? "OpenAI" : t("Self-hosted")}
-                    </span>
-                  )}
-                  <ChevronDown aria-hidden="true" />
-                </Button>
                 <div id="retranscribe-providers" hidden={!advanced}>
                   <div className="retry-pair">
                     <Button
@@ -239,6 +218,13 @@ export function Retranscribe({
                       OpenAI
                     </Button>
                   </div>
+                  {language !== spoken && (
+                    <small>
+                      {t("Original language setting · {language}", {
+                        language: label(language),
+                      })}
+                    </small>
+                  )}
                   {!openaiAvailable && (
                     <small>
                       {t(
@@ -247,107 +233,152 @@ export function Retranscribe({
                     </small>
                   )}
                 </div>
-                {!(offline && !paid) && (
-                  <small>
+                <p id="retry-instruction" aria-live="polite">
+                  {selection?.length === 1
+                    ? t("Tap another passage to extend the selection.")
+                    : t("Tap the first and last passages to select a range.")}
+                </p>
+              </>
+            )}
+          </DialogHeader>
+          {!batchId ? (
+            <RetranscribeRange
+              stops={stops}
+              initialIndex={initialIndex}
+              selection={selection}
+              onChange={setSelection}
+              speakerName={speakerName}
+              disabled={busy}
+            />
+          ) : (
+            <div className="guide-body">
+              {remaining ? (
+                <>
+                  <p role="status">
+                    {t("{done} of {total} passages", {
+                      done: batch.length - remaining,
+                      total: batch.length,
+                    })}
+                  </p>
+                  <progress
+                    value={batch.length - remaining}
+                    max={batch.length}
+                  />
+                  <p>
                     {t(
-                      "Review the proposed text before applying. Speakers stay the same."
+                      "You can close this window and come back to review the changes."
                     )}
+                  </p>
+                </>
+              ) : (
+                <>
+                  {cloudError && <p role="alert">{t.label(cloudError)}</p>}
+                  {!!failed && (
+                    <p role="alert">
+                      {t(
+                        "Passages that could not be transcribed will keep their original text ({count}).",
+                        { count: failed }
+                      )}
+                    </p>
+                  )}
+                  {changes.length > 0 ? (
+                    <>
+                      <div className="retry-selection">
+                        <span>
+                          {t("{selected} of {total} selected", {
+                            selected: selected.length,
+                            total: changes.length,
+                          })}
+                        </span>
+                        <Button
+                          disabled={busy}
+                          onClick={() =>
+                            setExcluded(
+                              new Set(
+                                selected.length === changes.length
+                                  ? selected
+                                  : []
+                              )
+                            )
+                          }
+                        >
+                          {selected.length === changes.length
+                            ? t("Clear selection")
+                            : t("Select all")}
+                        </Button>
+                      </div>
+                      <small>
+                        {t(
+                          "Only selected passages will change. Existing reports will keep their text."
+                        )}
+                      </small>
+                      {changes.map((c) => (
+                        <label className="retry-change" key={c.id}>
+                          <span>
+                            <input
+                              type="checkbox"
+                              checked={!excluded.has(c.id)}
+                              disabled={busy}
+                              onChange={(e) => {
+                                const next = new Set(excluded)
+                                if (e.target.checked) next.delete(c.id)
+                                else next.add(c.id)
+                                setExcluded(next)
+                              }}
+                            />
+                            {stamp(c.start)} – {stamp(c.end)}
+                          </span>
+                          <small>{t("Before")}</small>
+                          <span>{c.original}</span>
+                          <small>{t("After")}</small>
+                          <strong>{c.text}</strong>
+                        </label>
+                      ))}
+                    </>
+                  ) : (
+                    !failed && <p>{t("No changes to apply.")}</p>
+                  )}
+                </>
+              )}
+              {!paid && offline && !!remaining && (
+                <p role="status">
+                  {t("Your request will wait until a processor is online.")}
+                </p>
+              )}
+              {review.error && <p role="alert">{review.error.message}</p>}
+            </div>
+          )}
+          <footer>
+            {!batchId && (
+              <>
+                <div className="retry-summary">
+                  <span role="status">
+                    {first && last
+                      ? stamp(first.start) + " – " + stamp(Math.ceil(last.end))
+                      : t("Full recording")}
+                  </span>
+                  {selection && (
+                    <Button
+                      disabled={busy}
+                      variant="ghost"
+                      onClick={() => setSelection(null)}
+                    >
+                      <RotateCcw aria-hidden="true" />
+                      {t("Select all")}
+                    </Button>
+                  )}
+                </div>
+                {!valid && (
+                  <p role="alert">{t("No passages in this time range")}</p>
+                )}
+                {queue.error && <p role="alert">{queue.error.message}</p>}
+                {!paid && offline && (
+                  <small role="status">
+                    {t("Your request will wait until a processor is online.")}
                   </small>
                 )}
               </>
-            ) : remaining ? (
-              <>
-                <p role="status">
-                  {t("{done} of {total} passages", {
-                    done: batch.length - remaining,
-                    total: batch.length,
-                  })}
-                </p>
-                <progress value={batch.length - remaining} max={batch.length} />
-                <p>
-                  {t(
-                    "You can close this window and come back to review the changes."
-                  )}
-                </p>
-              </>
-            ) : (
-              <>
-                {cloudError && <p role="alert">{t.label(cloudError)}</p>}
-                {!!failed && (
-                  <p role="alert">
-                    {t(
-                      "Passages that could not be transcribed will keep their original text ({count}).",
-                      { count: failed }
-                    )}
-                  </p>
-                )}
-                {changes.length > 0 ? (
-                  <>
-                    <div className="retry-selection">
-                      <span>
-                        {t("{selected} of {total} selected", {
-                          selected: selected.length,
-                          total: changes.length,
-                        })}
-                      </span>
-                      <Button
-                        disabled={busy}
-                        onClick={() =>
-                          setExcluded(
-                            new Set(
-                              selected.length === changes.length ? selected : []
-                            )
-                          )
-                        }
-                      >
-                        {selected.length === changes.length
-                          ? t("Clear selection")
-                          : t("Select all")}
-                      </Button>
-                    </div>
-                    <small>
-                      {t(
-                        "Only selected passages will change. Existing reports will keep their text."
-                      )}
-                    </small>
-                    {changes.map((c) => (
-                      <label className="retry-change" key={c.id}>
-                        <span>
-                          <input
-                            type="checkbox"
-                            checked={!excluded.has(c.id)}
-                            disabled={busy}
-                            onChange={(e) => {
-                              const next = new Set(excluded)
-                              if (e.target.checked) next.delete(c.id)
-                              else next.add(c.id)
-                              setExcluded(next)
-                            }}
-                          />
-                          {stamp(c.start)} – {stamp(c.end)}
-                        </span>
-                        <small>{t("Before")}</small>
-                        <span>{c.original}</span>
-                        <small>{t("After")}</small>
-                        <strong>{c.text}</strong>
-                      </label>
-                    ))}
-                  </>
-                ) : (
-                  !failed && <p>{t("No changes to apply.")}</p>
-                )}
-              </>
             )}
-            {!paid && offline && (!batchId || !!remaining) && (
-              <p role="status">
-                {t("Your request will wait until a processor is online.")}
-              </p>
-            )}
-            {(queue.error || review.error) && (
-              <p role="alert">{(queue.error ?? review.error)?.message}</p>
-            )}
-          </div>
-          <footer className={paid && !batchId ? "retry-paid" : undefined}>
             {paid && !batchId && (
               <small>
                 {t("OpenAI receives the selected audio. Charges apply.")}
