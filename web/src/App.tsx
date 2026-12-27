@@ -1500,6 +1500,7 @@ function App() {
                               key={current.id}
                               recordingId={current.id}
                               language={current.language}
+                              openaiAvailable={!!health.data?.transcription_api_available}
                               offline={inferenceOffline}
                               segments={segments}
                               time={time}

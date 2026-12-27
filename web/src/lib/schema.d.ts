@@ -3393,7 +3393,13 @@ export interface components {
             /** Batch Id */
             batch_id?: string | null;
             /** Requested Language */
-            requested_language?: ("es" | "en") | null;
+            requested_language?: ("auto" | "es" | "en") | null;
+            /**
+             * Provider
+             * @default local
+             * @enum {string}
+             */
+            provider: "local" | "openai";
             /** Segment Id */
             segment_id: string;
             /** Original */
@@ -4746,9 +4752,21 @@ export interface components {
         RetranscriptionRequest: {
             /**
              * Language
+             * @default auto
              * @enum {string}
              */
-            language: "es" | "en";
+            language: "auto" | "es" | "en";
+            /**
+             * Provider
+             * @default local
+             * @enum {string}
+             */
+            provider: "local" | "openai";
+            /**
+             * Confirm Openai Charges
+             * @default false
+             */
+            confirm_openai_charges: boolean;
             /**
              * Start
              * @default 0

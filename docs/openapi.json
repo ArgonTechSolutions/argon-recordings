@@ -10810,6 +10810,7 @@
               {
                 "type": "string",
                 "enum": [
+                  "auto",
                   "es",
                   "en"
                 ]
@@ -10819,6 +10820,15 @@
               }
             ],
             "title": "Requested Language"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "local",
+              "openai"
+            ],
+            "title": "Provider",
+            "default": "local"
           },
           "segment_id": {
             "type": "string",
@@ -14602,10 +14612,26 @@
           "language": {
             "type": "string",
             "enum": [
+              "auto",
               "es",
               "en"
             ],
-            "title": "Language"
+            "title": "Language",
+            "default": "auto"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "local",
+              "openai"
+            ],
+            "title": "Provider",
+            "default": "local"
+          },
+          "confirm_openai_charges": {
+            "type": "boolean",
+            "title": "Confirm Openai Charges",
+            "default": false
           },
           "start": {
             "type": "number",
@@ -14628,9 +14654,6 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "language"
-        ],
         "title": "RetranscriptionRequest"
       },
       "RetranscriptionReview": {

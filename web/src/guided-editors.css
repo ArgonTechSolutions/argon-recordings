@@ -177,7 +177,7 @@
   font-weight: 550;
   gap: 8px;
 }
-.guided .guide-body input:not([type="checkbox"]) {
+.guided .guide-body input:not([type="checkbox"], [type="range"]) {
   background: var(--background);
   padding: 12px;
   font-size: 16px;
@@ -460,3 +460,86 @@
 .retry-change small { margin-top: 6px; }
 .retry-change:has(:checked) { background: var(--guide-fill); }
 .retry-change input { width: 20px; height: 20px; accent-color: var(--primary); }
+
+.retranscribe-dialog .retry-languages {
+  grid-template-columns: 1.35fr 1fr 1fr;
+  gap: 4px;
+}
+.guided.retranscribe-dialog .retry-languages button {
+  min-width: 0;
+  padding-inline: 3px;
+  font-size: clamp(13px, 3.8vw, 15px);
+}
+.guided.retranscribe-dialog .retry-advanced {
+  justify-content: space-between;
+  background: transparent;
+  border: 0;
+  padding-inline: 0;
+  font-size: 14px;
+}
+.retry-advanced span { margin-left: auto; color: var(--muted-foreground); font-size: 13px; font-weight: 400; }
+.retry-advanced[aria-expanded=true] svg { transform: rotate(180deg); }
+@media (max-width: 360px) {
+  .guided.retranscribe-dialog .retry-advanced { gap: 4px; font-size: 13px; }
+  .retry-advanced span { font-size: 12px; }
+}
+.retranscribe-dialog .retry-paid { flex-direction: column; }
+.retranscribe-dialog .retry-paid small { text-align: center; font-size: 13px; }
+.retry-rail {
+  display: flex;
+  align-items: center;
+  margin-inline: 18px;
+  height: 44px;
+  touch-action: none;
+  cursor: pointer;
+}
+.retry-track {
+  height: 8px;
+  width: 100%;
+  background: var(--guide-edge);
+  border-radius: 10px;
+}
+.retry-highlight { background: var(--primary); border-radius: inherit; }
+.retry-thumb {
+  width: 28px;
+  height: 32px;
+  border: 2px solid var(--primary);
+  border-radius: 10px;
+  background: var(--popover);
+  box-shadow: 0 1px 3px #0003;
+  cursor: grab;
+}
+/* Leave both handles reachable even when a single short passage is selected. */
+.retry-rail, .retry-rail * {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+.retry-rail.many-stops { height: 82px; margin-inline: 19px; }
+.many-stops .retry-thumb[data-edge=start] { transform: translateY(-19px); }
+.many-stops .retry-thumb[data-edge=end] { transform: translateY(19px); }
+.retry-thumb::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+.retry-thumb::after {
+  content: "";
+  position: absolute;
+  inset: 8px 9px;
+  border-inline: 2px solid var(--primary);
+}
+.retry-thumb:focus-within { outline: 2px solid var(--foreground); outline-offset: 3px; }
+.retry-edge > div { display: flex; align-items: center; gap: 6px; }
+.retry-edge span { flex: 1; font-size: 14px; }
+.retry-edge b { font-variant-numeric: tabular-nums; margin-inline-start: 6px; }
+.guided.retranscribe-dialog .retry-edge button { width: 44px; padding: 0; }
+.guided.retranscribe-dialog .retry-edge p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 14px;
+  margin-top: 4px;
+}
+.retry-edge + .retry-edge { margin-top: 8px; }

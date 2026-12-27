@@ -1,8 +1,8 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { AudioLines } from "lucide-react"
+import { AudioLines, ChevronDown } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { passageStops, RetranscribeRange, stamp } from "./retranscribe-range"
 import {
   Dialog,
   DialogContent,
@@ -14,20 +14,12 @@ import { useTranslation } from "@/lib/i18n"
 import type { components } from "@/lib/schema"
 
 type Proposal = components["schemas"]["CorrectionView"]
-const stamp = (seconds: number) =>
-  [Math.floor(seconds / 60), Math.floor(seconds % 60)]
-    .map((n) => String(n).padStart(2, "0"))
-    .join(":")
-function seconds(value: string) {
-  const match = /^(\d+):([0-5]\d)$/.exec(value.trim())
-  return match ? Number(match[1]) * 60 + Number(match[2]) : NaN
-}
-
 export function Retranscribe({
   recordingId,
   segments,
   time,
   language,
+  openaiAvailable,
   batch,
   disabled,
   offline,
@@ -36,6 +28,7 @@ export function Retranscribe({
   segments: Transcript["segments"]
   time: number
   language: string
+  openaiAvailable: boolean
   batch: Proposal[]
   disabled: boolean
   offline: boolean
@@ -43,12 +36,16 @@ export function Retranscribe({
   const t = useTranslation()
   const cache = useQueryClient()
   const [open, setOpen] = useState(false)
-  const [spoken, setSpoken] = useState(
-    language === "es" || language === "en" ? language : ""
-  )
+  const [spoken, setSpoken] = useState("auto")
+  const [advanced, setAdvanced] = useState(false)
+  const [cloud, setCloud] = useState(false)
   const [range, setRange] = useState(false)
-  const [from, setFrom] = useState("")
-  const [to, setTo] = useState("")
+  const [bounds, setBounds] = useState<[number, number]>([0, 1])
+  const stops = useMemo(() => passageStops(segments), [segments])
+  const first = stops[bounds[0]],
+    last = stops[bounds[1] - 1]
+  const valid =
+    !!stops.length && (!range || (!!first && !!last && last.end > first.start))
   const [excluded, setExcluded] = useState(new Set<string>())
   const base = `/api/recordings/${recordingId}/retranscriptions`
   const batchId = batch[0]?.batch_id
@@ -63,7 +60,9 @@ export function Retranscribe({
         method: "POST",
         body: JSON.stringify({
           language: spoken,
-          ...(range && { start: seconds(from), end: seconds(to) }),
+          provider: cloud ? "openai" : "local",
+          confirm_openai_charges: cloud,
+          ...(range && { start: first.start, end: last.end }),
         }),
       }),
     onSuccess: () => {
@@ -107,8 +106,6 @@ export function Retranscribe({
     : batchId
       ? t("Review transcription")
       : t("Retranscribe")
-  const lastSecond = () =>
-    Math.ceil(segments.reduce((last, s) => Math.max(last, s.end), 0))
   const trigger = (
     <Button
       className="retranscribe-trigger"
@@ -117,10 +114,12 @@ export function Retranscribe({
       onClick={() => {
         queue.reset()
         review.reset()
-        const end = lastSecond()
-        const start = Math.max(0, Math.min(Math.floor(time), end - 1))
-        setFrom(stamp(start))
-        setTo(stamp(Math.min(start + 30, end)))
+        const active = stops.findIndex((stop) => stop.end > time)
+        const start = active < 0 ? Math.max(0, stops.length - 1) : active
+        setBounds([start, start + 1])
+        setAdvanced(false)
+        setCloud(false)
+        setSpoken("auto")
         setRange(false)
         setOpen(true)
       }}
@@ -131,13 +130,10 @@ export function Retranscribe({
   )
   if (!open) return trigger
 
-  const start = seconds(from),
-    end = seconds(to)
-  const valid =
-    !range ||
-    (end > start &&
-      end <= lastSecond() &&
-      segments.some((s) => s.start < end && s.end > start && s.end > s.start))
+  const paid = batchId ? batch[0].provider === "openai" : cloud
+  const cloudError = batch.find(
+    (row) => row.provider === "openai" && row.state === "failed"
+  )?.error
   const failed = batch.filter((row) => row.state === "failed").length
   const changes = remaining
     ? []
@@ -166,8 +162,8 @@ export function Retranscribe({
               <>
                 <fieldset disabled={busy}>
                   <legend>{t("Spoken language")}</legend>
-                  <div className="retry-pair">
-                    {["es", "en"].map((code) => (
+                  <div className="retry-pair retry-languages">
+                    {["auto", "es", "en"].map((code) => (
                       <Button
                         key={code}
                         aria-pressed={spoken === code}
@@ -177,11 +173,13 @@ export function Retranscribe({
                       </Button>
                     ))}
                   </div>
-                  <small>
-                    {t("Original language setting · {language}", {
-                      language: label(language),
-                    })}
-                  </small>
+                  {language !== spoken && (
+                    <small>
+                      {t("Original language setting · {language}", {
+                        language: label(language),
+                      })}
+                    </small>
+                  )}
                 </fieldset>
                 <div className="retry-pair">
                   <Button
@@ -193,48 +191,69 @@ export function Retranscribe({
                   </Button>
                   <Button
                     aria-pressed={range}
-                    disabled={busy}
+                    disabled={busy || stops.length < 2}
                     onClick={() => setRange(true)}
                   >
                     {t("Time range")}
                   </Button>
                 </div>
-                {range && (
-                  <>
-                    <div className="retry-pair">
-                      <label>
-                        {t("From (mm:ss)")}
-                        <Input
-                          value={from}
-                          disabled={busy}
-                          onChange={(e) => setFrom(e.target.value)}
-                        />
-                      </label>
-                      <label>
-                        {t("To (mm:ss)")}
-                        <Input
-                          value={to}
-                          disabled={busy}
-                          onChange={(e) => setTo(e.target.value)}
-                        />
-                      </label>
-                    </div>
-                    {valid ? (
-                      <small>
-                        {t(
-                          "Includes complete passages that overlap this range."
-                        )}
-                      </small>
-                    ) : (
-                      <p role="alert">{t("Choose a valid time range")}</p>
-                    )}
-                  </>
+                {range && valid && (
+                  <RetranscribeRange
+                    stops={stops}
+                    bounds={bounds}
+                    onChange={setBounds}
+                    disabled={busy}
+                  />
                 )}
-                <p>
-                  {t(
-                    "Review before applying. Your server keeps speaker assignments and uses no OpenAI credits."
+                {!valid && (
+                  <p role="alert">{t("No passages in this time range")}</p>
+                )}
+                <Button
+                  className="retry-advanced"
+                  aria-expanded={advanced}
+                  aria-controls="retranscribe-providers"
+                  onClick={() => setAdvanced(!advanced)}
+                >
+                  {t("Advanced options")}
+                  {!advanced && (
+                    <span aria-hidden="true">
+                      {cloud ? "OpenAI" : t("Self-hosted")}
+                    </span>
                   )}
-                </p>
+                  <ChevronDown aria-hidden="true" />
+                </Button>
+                <div id="retranscribe-providers" hidden={!advanced}>
+                  <div className="retry-pair">
+                    <Button
+                      aria-pressed={!cloud}
+                      disabled={busy}
+                      onClick={() => setCloud(false)}
+                    >
+                      {t("Self-hosted")}
+                    </Button>
+                    <Button
+                      aria-pressed={cloud}
+                      disabled={busy || !openaiAvailable}
+                      onClick={() => setCloud(true)}
+                    >
+                      OpenAI
+                    </Button>
+                  </div>
+                  {!openaiAvailable && (
+                    <small>
+                      {t(
+                        "OpenAI is unavailable. Choose another transcription method."
+                      )}
+                    </small>
+                  )}
+                </div>
+                {!(offline && !paid) && (
+                  <small>
+                    {t(
+                      "Review the proposed text before applying. Speakers stay the same."
+                    )}
+                  </small>
+                )}
               </>
             ) : remaining ? (
               <>
@@ -253,6 +272,7 @@ export function Retranscribe({
               </>
             ) : (
               <>
+                {cloudError && <p role="alert">{t.label(cloudError)}</p>}
                 {!!failed && (
                   <p role="alert">
                     {t(
@@ -318,7 +338,7 @@ export function Retranscribe({
                 )}
               </>
             )}
-            {offline && (!batchId || !!remaining) && (
+            {!paid && offline && (!batchId || !!remaining) && (
               <p role="status">
                 {t("Your request will wait until a processor is online.")}
               </p>
@@ -327,14 +347,21 @@ export function Retranscribe({
               <p role="alert">{(queue.error ?? review.error)?.message}</p>
             )}
           </div>
-          <footer>
+          <footer className={paid && !batchId ? "retry-paid" : undefined}>
+            {paid && !batchId && (
+              <small>
+                {t("OpenAI receives the selected audio. Charges apply.")}
+              </small>
+            )}
             {!batchId ? (
               <Button
                 className="guide-primary"
-                disabled={busy || disabled || !spoken || !valid}
+                disabled={
+                  busy || disabled || !valid || (cloud && !openaiAvailable)
+                }
                 onClick={() => queue.mutate()}
               >
-                {t("Start transcription")}
+                {cloud ? t("Transcribe with OpenAI") : t("Start transcription")}
               </Button>
             ) : (
               <>

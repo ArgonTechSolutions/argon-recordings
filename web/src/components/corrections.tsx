@@ -32,12 +32,14 @@ const timestamp = (value: number) =>
 export function Corrections({
   recordingId,
   language,
+  openaiAvailable,
   offline,
   segments,
   time,
 }: {
   recordingId: string
   language: string
+  openaiAvailable: boolean
   offline: boolean
   segments: Passage[]
   time: number
@@ -212,6 +214,7 @@ export function Corrections({
       <Retranscribe
         recordingId={recordingId}
         language={language}
+        openaiAvailable={openaiAvailable}
         time={time}
         segments={segments}
         batch={batch}

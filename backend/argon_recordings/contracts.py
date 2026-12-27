@@ -244,7 +244,9 @@ class CorrectionCreate(CorrectionCandidates):
 
 
 class RetranscriptionRequest(Strict):
-    language: Literal['es', 'en']
+    language: Literal['auto', 'es', 'en'] = 'auto'
+    provider: Literal['local', 'openai'] = 'local'
+    confirm_openai_charges: bool = False
     start: float = Field(default=0, ge=0, allow_inf_nan=False)
     end: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
@@ -269,7 +271,8 @@ class CorrectionCandidateHit(Strict):
 class CorrectionView(Strict):
     id: str
     batch_id: str | None = None
-    requested_language: Literal['es', 'en'] | None = None
+    requested_language: Literal['auto', 'es', 'en'] | None = None
+    provider: Literal['local', 'openai'] = 'local'
     segment_id: str
     original: str
     hint: str

@@ -68,6 +68,8 @@ CREATE TABLE IF NOT EXISTS corrections(id TEXT PRIMARY KEY,recording_id TEXT NOT
             for column in ('worker', 'batch_id', 'requested_language'):
                 if column not in correction_columns:
                     db.execute(f'ALTER TABLE corrections ADD COLUMN {column} TEXT')
+            if 'provider' not in correction_columns:
+                db.execute("ALTER TABLE corrections ADD COLUMN provider TEXT NOT NULL DEFAULT 'local'")
             db.execute('CREATE INDEX IF NOT EXISTS corrections_queue ON corrections(state,created)')
             db.executescript("""
 CREATE TABLE IF NOT EXISTS preparations(job_id TEXT PRIMARY KEY REFERENCES jobs(id),lease_id TEXT NOT NULL,duration REAL NOT NULL,artifacts TEXT NOT NULL,result_sha TEXT NOT NULL,has_video INTEGER,has_audio INTEGER,openai_audio_mode TEXT);

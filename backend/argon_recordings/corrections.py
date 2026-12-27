@@ -99,7 +99,7 @@ def install(app, store, recording_or_404, worker_auth, embeddings):
         recording_or_404(rid)
         with store().db() as db:
             return [dict(r, proposal=json.loads(r['proposal']) if r['proposal'] else None) for r in db.execute(
-                'SELECT c.id,c.segment_id,c.original,c.hint,c.state,c.proposal,c.error,c.batch_id,c.requested_language,s.start,s.end FROM corrections c JOIN segments s ON s.id=c.segment_id WHERE c.recording_id=? ORDER BY c.created DESC', (rid,))]
+                'SELECT c.id,c.segment_id,c.original,c.hint,c.state,c.proposal,c.error,c.batch_id,c.requested_language,c.provider,s.start,s.end FROM corrections c JOIN segments s ON s.id=c.segment_id WHERE c.recording_id=? ORDER BY c.created DESC', (rid,))]
 
     def apply_text(db, rid, rows):
         before = evidence_snapshot(db, store(), rid)
@@ -127,7 +127,7 @@ def install(app, store, recording_or_404, worker_auth, embeddings):
                    (after.versions.transcript, rid, before.source_sha256, before.versions.transcript))
 
     @app.post('/api/recordings/{rid}/retranscriptions', status_code=201)
-    def retranscribe(rid: str, body: RetranscriptionRequest):
+    def retranscribe(rid: str, body: RetranscriptionRequest, request: Request, background_tasks: BackgroundTasks):
         recording = recording_or_404(rid)
         if recording['status'] != 'ready':
             raise HTTPException(409, 'A ready transcript is required')
@@ -135,19 +135,30 @@ def install(app, store, recording_or_404, worker_auth, embeddings):
         if not end or end <= body.start:
             raise HTTPException(422, 'Choose a valid time range')
         batch = identity()
+        paid = body.provider == 'openai'
+        if paid and not body.confirm_openai_charges:
+            raise HTTPException(409, 'Confirm OpenAI charges before retranscribing.')
         with store().db() as db:
             db.execute('BEGIN IMMEDIATE')
             if db.execute("SELECT 1 FROM corrections WHERE recording_id=? AND state IN ('queued','running','proposed')", (rid,)).fetchone():
                 raise HTTPException(409, 'Review the existing correction first')
             if not db.execute("SELECT 1 FROM artifacts WHERE recording_id=? AND name='audio.wav'", (rid,)).fetchone():
                 raise HTTPException(409, 'Retained audio is required')
+            if paid:
+                from .ai_settings import controls
+                if not app.state.generation.key or not controls(db, app.state.generation.budget).enabled:
+                    raise HTTPException(409, 'OpenAI transcription is disabled or has no API key configured.')
             # Keep the original IDs and complete speaker passages at both edges.
             rows = db.execute('SELECT id,text FROM segments WHERE recording_id=? AND end>start AND end>? AND start<? ORDER BY start,id',
                               (rid,body.start,end)).fetchall()
             if not rows:
                 raise HTTPException(422, 'No passages in this time range')
-            db.executemany('''INSERT INTO corrections(id,recording_id,segment_id,original,hint,state,created,batch_id,requested_language)
-                VALUES(?,?,?,?,'','queued',?,?,?)''', ((identity(),rid,r['id'],r['text'],time.time(),batch,body.language) for r in rows))
+            db.executemany('''INSERT INTO corrections(id,recording_id,segment_id,original,hint,state,created,batch_id,requested_language,provider)
+                VALUES(?,?,?,?,'','queued',?,?,?,?)''', ((identity(),rid,r['id'],r['text'],time.time(),batch,body.language,body.provider) for r in rows))
+        if paid:
+            from .cloud_retranscription import run_batch
+            user = getattr(request.state, 'account', None)
+            background_tasks.add_task(run_batch, app, batch, user['id'] if user else None)
         return {'batch_id':batch,'queued':len(rows)}
 
     @app.post('/api/recordings/{rid}/retranscriptions/{batch}/review')
@@ -196,7 +207,7 @@ def install(app, store, recording_or_404, worker_auth, embeddings):
             if not store().capacity_available(db, worker):
                 return None
             db.execute("UPDATE corrections SET state='failed',error='Lease retries exhausted' WHERE state='running' AND lease_until<=? AND attempts>=3", (now,))
-            row = db.execute("SELECT c.*,s.start,s.end,coalesce(c.requested_language,r.language) AS language,r.duration AS recording_duration FROM corrections c JOIN segments s ON s.id=c.segment_id JOIN recordings r ON r.id=c.recording_id WHERE c.state='queued' OR (c.state='running' AND c.lease_until<=? AND c.attempts<3) ORDER BY c.created LIMIT 1", (now,)).fetchone()
+            row = db.execute("SELECT c.*,s.start,s.end,coalesce(c.requested_language,r.language) AS language,r.duration AS recording_duration FROM corrections c JOIN segments s ON s.id=c.segment_id JOIN recordings r ON r.id=c.recording_id WHERE c.provider='local' AND (c.state='queued' OR (c.state='running' AND c.lease_until<=? AND c.attempts<3)) ORDER BY c.created LIMIT 1", (now,)).fetchone()
             if not row:
                 return None
             token = identity()

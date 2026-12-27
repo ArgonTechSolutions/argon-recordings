@@ -91,6 +91,8 @@ def create_app(settings=None):
         from .meeting_captures import MeetingCaptures
         app.state.meeting_captures = MeetingCaptures(app, settings)
         app.state.meeting_captures.start()
+        from .cloud_retranscription import recover_interrupted
+        recover_interrupted(app.state.store)
         if hasattr(app.state, 'resume_openai_transcriptions'):
             app.state.resume_openai_transcriptions()
         try:

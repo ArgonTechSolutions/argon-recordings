@@ -21,6 +21,11 @@ DIARIZED_OUTPUT = 10.00 / 1_000_000
 
 def reserve_audio_call(db, generation, chunk_id, rid, model, seconds):
     """Run inside the same BEGIN IMMEDIATE used to claim this chunk."""
+    requester = db.execute('SELECT transcription_requester FROM recordings WHERE id=?', (rid,)).fetchone()[0]
+    return reserve_transcription(db, generation, chunk_id, rid, requester, model, seconds)
+
+
+def reserve_transcription(db, generation, chunk_id, rid, requester, model, seconds):
     if not math.isfinite(seconds) or seconds <= 0:
         raise ValueError('Invalid audio duration')
     if model == FILE_MODEL:
@@ -31,7 +36,6 @@ def reserve_audio_call(db, generation, chunk_id, rid, model, seconds):
         amount = windows * (16_000 * DIARIZED_AUDIO + 2_000 * DIARIZED_OUTPUT)
     else:
         raise ValueError('Unsupported audio pricing model')
-    requester = db.execute('SELECT transcription_requester FROM recordings WHERE id=?', (rid,)).fetchone()[0]
     return _reserve(db, generation, chunk_id, rid, requester, model, seconds, amount)
 
 
