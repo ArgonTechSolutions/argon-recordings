@@ -109,6 +109,7 @@ try {
     }
     const startRecording = MediaRecorder.prototype.start
     MediaRecorder.prototype.start = function (...args) {
+      window.recorderStarts = (window.recorderStarts ?? 0) + 1
       window.recorderTracks = this.stream.getTracks()
       startRecording.apply(this, args)
       if (window.forceMediaLimitEvent) {
@@ -392,6 +393,7 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   assert.equal(await dialog.getByText(/Google Meet|Change source/).count(),0)
   await choose("Camera")
   await page.waitForFunction(() => document.querySelector(".screen-selection video")?.videoWidth > 0)
+  assert.equal(await dialog.getByRole("group",{name:"Switch camera"}).count(),0)
   await page.evaluate(() => { window.testSharedAudio = true })
   assert.equal(await dialog.getByRole("button",{name:"Camera"}).getAttribute("aria-pressed"),"true")
   await choose("Screen")
@@ -733,6 +735,185 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
       await page.evaluate(() => window.stopTestSystemAudio())
     }
   }
+  // Simulate the phone's lens selection while keeping Chromium's real tracks
+  // and recorder. Fail if a second camera is opened before releasing the first.
+  await openLive()
+  await page.evaluate(() => {
+    const devices = navigator.mediaDevices
+    const list = devices.enumerateDevices.bind(devices)
+    const open = devices.getUserMedia.bind(devices)
+    window.firstMic = window.micTrack
+    devices.enumerateDevices = async () => [
+      ...(await list()).filter(d => d.kind !== "videoinput"),
+      ...["user","environment"].map(deviceId => ({ kind: "videoinput", deviceId })),
+    ]
+    devices.getUserMedia = async options => {
+      if (!options.video) return open(options)
+      if (window.cameraTrack?.readyState === "live" || options.audio !== false)
+        throw new Error("Only the camera should reopen")
+      const {facingMode, deviceId} = options.video
+      if (window.pauseSwitch && facingMode?.exact) {
+        window.pauseSwitch = false
+        await new Promise(resolve => { window.resumeSwitch = resolve })
+      }
+      if (window.rejectSwitch && facingMode?.exact) {
+        window.rejectSwitch = false
+        throw new DOMException("Unavailable", "OverconstrainedError")
+      }
+      const facing = facingMode?.exact ?? facingMode?.ideal ?? deviceId?.exact
+      if (window.denyCamera) throw new DOMException("Denied", "NotAllowedError")
+      // Give each lens a distinct colour and aspect ratio so the saved frames,
+      // independently of the preview, prove which lens reached the recorder.
+      window.cameraCalls = (window.cameraCalls ?? 0) + 1
+      const canvas = document.createElement("canvas")
+      const front = facing === "user"
+      canvas.width = front ? 360 : 480
+      canvas.height = 270
+      const ctx = canvas.getContext("2d")
+      const stream = canvas.captureStream(20)
+      const track = window.cameraTrack = stream.getVideoTracks()[0]
+      const timer = setInterval(() => {
+        if (track.readyState === "ended") return clearInterval(timer)
+        ctx.fillStyle = front ? "#a14438" : "#285e97"
+        ctx.fillRect(0,0,canvas.width,canvas.height)
+        ctx.fillStyle = "white"
+        ctx.font = "24px sans-serif"
+        ctx.fillText(front ? "Frontal" : "Trasera", 20, 40)
+        ctx.fillRect(Math.floor(performance.now()/10) % canvas.width, 244, 16, 6)
+      }, 50)
+      const settings = track.getSettings()
+      track.getSettings = () => ({...settings, deviceId:facing, facingMode:facing})
+      return stream
+    }
+  })
+  await choose("Camera")
+  const selectedLens = name => dialog.getByRole("button",{name,exact:true,pressed:true}).waitFor()
+  await selectedLens("Front")
+  await page.waitForFunction(() => document.querySelector(".screen-selection video")?.videoWidth > 0)
+  await page.evaluate(() => { window.pauseSwitch = true })
+  const rear = dialog.getByRole("button",{name:"Rear",exact:true})
+  const beforeSwitch = await rear.boundingBox()
+  await choose("Rear")
+  await page.waitForFunction(() => !!window.resumeSwitch)
+  assert.ok(await rear.isDisabled())
+  assert.ok(await dialog.getByRole("button",{name:"Start recording"}).isDisabled())
+  assert.equal((await rear.boundingBox()).y, beforeSwitch.y)
+  await page.evaluate(() => window.resumeSwitch())
+  await selectedLens("Rear")
+  await choose("Front")
+  await selectedLens("Front")
+  await page.evaluate(() => {
+    window.rejectSwitch = true
+    Object.defineProperty(navigator, "languages", { value: ["es-PE"], configurable: true })
+    window.dispatchEvent(new Event("languagechange"))
+  })
+  await choose("Trasera")
+  await dialog.getByText("No se pudo cambiar de cámara.").waitFor()
+  await selectedLens("Frontal")
+  await choose("Trasera")
+  await selectedLens("Trasera")
+  await page.waitForFunction(() => document.querySelector(".screen-selection video")?.videoWidth > 0)
+  for (const width of [320,390]) {
+    await checkDialogFit(width)
+    assert.ok(await dialog.getByRole("group",{name:"Cambiar cámara"}).locator("button")
+      .evaluateAll(buttons => buttons.length === 2 && buttons.every(b => b.offsetHeight >= 44)))
+    await page.screenshot({path:path.join(evidence,"camera-es-"+width+".png")})
+  }
+  await page.evaluate(() => { window.chosenCamera = window.cameraTrack })
+  await choose("Iniciar grabación")
+  await dialog.getByRole("button",{name:"Detener grabación"}).waitFor()
+  await selectedLens("Trasera")
+  assert.ok(await page.evaluate(() => window.micCalls === 1 && window.cameraCalls === 5 &&
+    document.querySelector(".recording-video video").srcObject.getVideoTracks()[0] === window.chosenCamera &&
+    window.recorderTracks.includes(window.firstMic)))
+  await page.waitForTimeout(900)
+  const liveSwitch = dialog.getByRole("group",{name:"Cambiar cámara"})
+  const firstPosition = await liveSwitch.boundingBox()
+  await page.evaluate(() => { window.pauseSwitch = true; delete window.resumeSwitch })
+  await choose("Frontal")
+  await page.waitForFunction(() => !!window.resumeSwitch)
+  assert.ok(await dialog.getByRole("button",{name:"Frontal"}).isDisabled())
+  assert.ok(await dialog.getByRole("button",{name:"Detener grabación"}).isEnabled())
+  await page.waitForTimeout(500)
+  await page.evaluate(() => window.resumeSwitch())
+  await selectedLens("Frontal")
+  await page.waitForFunction(() => document.querySelector(".recording-video video")?.videoWidth === 360)
+  assert.equal((await liveSwitch.boundingBox()).y, firstPosition.y)
+  for (const width of [320,390]) {
+    await checkDialogFit(width)
+    await page.screenshot({path:path.join(evidence,"switch-live-es-"+width+".png")})
+  }
+  await page.waitForTimeout(600)
+  await page.evaluate(() => { window.rejectSwitch = true })
+  await choose("Trasera")
+  await dialog.getByText("No se pudo cambiar de cámara.").waitFor()
+  await selectedLens("Frontal")
+  await page.evaluate(() => { window.denyCamera = true })
+  await choose("Trasera")
+  await dialog.getByText("Imagen en pausa. Elige una cámara para continuar.").waitFor()
+  await page.evaluate(() => { window.denyCamera = false })
+  await choose("Trasera")
+  await selectedLens("Trasera")
+  await page.waitForTimeout(950)
+  assert.ok(await page.evaluate(() => window.recorderStarts === 1 && window.micCalls === 1 &&
+    window.firstMic.readyState === "live" && window.recorderTracks.includes(window.firstMic) &&
+    window.chosenCamera.readyState === "ended"))
+  await page.evaluate(() => {
+    delete navigator.languages
+    window.dispatchEvent(new Event("languagechange"))
+  })
+  await choose("Stop recording")
+  const take = page.locator("video.recording-preview")
+  await take.waitFor()
+  const switched = path.join(evidence, "switched.webm")
+  fs.writeFileSync(switched, Buffer.from(await take.evaluate(async v =>
+    Array.from(new Uint8Array(await (await fetch(v.src)).arrayBuffer())))))
+  const pixels = execFileSync("ffmpeg", ["-v","error","-i",switched,"-an","-vf",
+    "fps=5,scale=1:1","-pix_fmt","rgb24","-f","rawvideo","pipe:1"])
+  let sequence = ""
+  for (let i = 0; i < pixels.length; i += 3) {
+    const diff = pixels[i] - pixels[i+2]
+    sequence += diff > 30 ? "F" : diff < -30 ? "R" : "?"
+  }
+  assert.match(sequence,/^R{2,}F{2,}R{2,}$/)
+  const lensAudio = JSON.parse(execFileSync("ffprobe", ["-v","error","-select_streams","a",
+    "-show_entries","packet=pts_time","-of","json",switched])).packets.map(p => Number(p.pts_time))
+  assert.ok(lensAudio.at(-1) > 3 && lensAudio.every((t,i) => !i || (t > lensAudio[i-1] && t - lensAudio[i-1] < 0.2)))
+  console.log("Single take, rear/front/rear at 5 fps:", sequence, "continuous audio seconds:", lensAudio.at(-1))
+  assert.ok(await page.evaluate(() => window.cameraTrack.readyState === "ended" &&
+    window.recorderTracks.every(track => track.readyState === "ended")))
+  await choose("Record again")
+  await selectedLens("Rear")
+  // Stopping must work even when a switch is still waiting for permission.
+  await page.getByLabel("Include my microphone").uncheck()
+  await choose("Start recording")
+  await page.waitForTimeout(700)
+  await choose("Front")
+  await selectedLens("Front")
+  await page.waitForTimeout(600)
+  assert.ok(await page.evaluate(() => window.recorderTracks.length === 1 && window.recorderTracks[0].kind === "video"))
+  await page.evaluate(() => { window.pauseSwitch = true; delete window.resumeSwitch })
+  await choose("Rear")
+  await page.waitForFunction(() => !!window.resumeSwitch)
+  await choose("Stop recording")
+  await take.waitFor()
+  await page.evaluate(() => { window.late = window.cameraTrack; window.resumeSwitch() })
+  await page.waitForFunction(() => window.cameraTrack !== window.late && window.cameraTrack.readyState === "ended")
+  await choose("Record again")
+  await selectedLens("Front")
+  // If the browser cannot record a canvas, keep direct camera capture working.
+  await page.evaluate(() => { HTMLCanvasElement.prototype.captureStream = undefined })
+  await choose("Start recording")
+  await dialog.getByRole("button",{name:"Stop recording"}).waitFor()
+  assert.equal(await dialog.getByRole("group",{name:"Switch camera"}).count(),0)
+  assert.ok(await page.evaluate(() => window.recorderTracks.includes(window.cameraTrack)))
+  await page.waitForTimeout(700)
+  await choose("Stop recording")
+  await take.waitFor()
+  await page.setViewportSize({width:1280,height:900})
+  await choose("Back to library")
+  await page.reload()
+
   // Losing shared audio must stop the take even when there is still live video.
   await openLive()
   await page.evaluate(() => { window.testSharedAudio = true })
@@ -849,6 +1030,19 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   await choose("Record again")
   assert.equal(await dialog.getByRole("switch").isChecked(), false)
   await page.unroute("**/api/auth/session?audience=app")
+  const beforeChange = await page.evaluate(() => window.micCalls)
+  await dialog.locator(".capture-destination").click()
+  await page.locator(".project-picker").getByText("Integration workspace").click()
+  await dialog.getByRole("button",{name:"Save to Integration workspace",exact:true}).waitFor()
+  await dialog.getByLabel("Microphone level").waitFor()
+  assert.equal(await page.evaluate(() => window.micCalls), beforeChange)
+  await dialog.locator(".capture-destination").click()
+  await page.locator(".project-picker").getByRole("button",{name:"New project"}).click()
+  await page.getByLabel("Project name",{exact:true}).fill("Created during setup")
+  await page.getByRole("button",{name:"Create project",exact:true}).click()
+  await dialog.getByRole("button",{name:"Save to Created during setup",exact:true}).waitFor()
+  await dialog.getByLabel("Microphone level").waitFor()
+  assert.equal(await page.evaluate(() => window.micCalls), beforeChange)
   assert.deepEqual(packets,packets.map((_,i)=>i))
   await dialog.getByRole("button", {name:"Back to library"}).click()
   const origin = (await (await fetch(base+"/api/projects")).json()).find(p=>p.name==="Integration workspace")
@@ -862,6 +1056,41 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
   await page.waitForURL("**/?project="+secondProject.id+"&recording="+demo.id)
   await page.getByRole("heading",{name:demo.title,exact:true}).waitFor()
   assert.ok((await (await fetch(listUrl)).json()).some(r=>r.id===demo.id))
+  const pickerPage = await context.newPage()
+  pickerPage.on("pageerror", error => errors.push(error.message))
+  await pickerPage.setViewportSize({width:320,height:650})
+  const many = Array.from({length:32}, (_,i) => ({
+    ...origin,id:"extra-"+i,name:i===31 ? "Reunión familiar" : "Proyecto "+(i+1),
+  }))
+  await pickerPage.route("**/api/projects", async route => {
+    if (route.request().method() !== "GET") return route.continue()
+    const rows = await (await route.fetch()).json()
+    await route.fulfill({json:[...rows,...many,{...origin,id:"readonly",name:"Reunión privada",role:"viewer"}]})
+  })
+  await pickerPage.route("**/api/projects/extra-*/recordings*", route => route.fulfill({json:[]}))
+  await pickerPage.route("**/api/projects/readonly/recordings*", route => route.fulfill({json:[]}))
+  await pickerPage.goto(base)
+  await pickerPage.getByRole("button",{name:"Record live",exact:true}).click()
+  const picker = pickerPage.locator(".project-picker")
+  await picker.getByText("Reunión familiar").waitFor()
+  assert.ok(await picker.locator(".guide-body").evaluate(el=>el.scrollHeight>el.clientHeight && el.scrollWidth<=el.clientWidth))
+  await pickerPage.waitForTimeout(250)
+  await pickerPage.screenshot({path:path.join(evidence,"project-picker.png")})
+  const projectSearch = picker.getByRole("searchbox")
+  await projectSearch.fill("REUNION")
+  assert.equal(await picker.locator(".guide-choice").count(),1)
+  await picker.getByText("Reunión familiar").waitFor()
+  await projectSearch.fill("Equipo móvil")
+  await picker.getByText("No matching projects").waitFor()
+  await picker.getByRole("button",{name:"New project"}).click()
+  assert.equal(await pickerPage.getByLabel("Project name",{exact:true}).inputValue(),"Equipo móvil")
+  await pickerPage.getByRole("button",{name:"Cancel",exact:true}).click()
+  await picker.getByText("No matching projects").waitFor()
+  await picker.getByRole("button",{name:"New project"}).click()
+  await pickerPage.getByRole("button",{name:"Create project",exact:true}).click()
+  await pickerPage.getByTestId("live-capture-page").waitFor()
+  await pickerPage.getByRole("button",{name:"Save to Equipo móvil",exact:true}).waitFor()
+  await pickerPage.close()
   for (const entry of ["Record live", "Upload file"]) {
     const firstPage = await context.newPage()
     let created = false
@@ -877,9 +1106,13 @@ with httpx.Client(base_url=sys.argv[1], headers={"Authorization":"Bearer "+os.en
     await firstPage.waitForTimeout(250)
     await firstPage.screenshot({path:path.join(evidence,"first-"+entry+".png")})
     await firstPage.getByRole("button",{name:"Create project",exact:true}).click()
-    if (entry === "Record live") await firstPage.getByTestId("live-capture-page").waitFor()
-    else await firstPage.getByText("Choose a file",{exact:true}).waitFor()
-    await firstPage.getByText("Save to First project for "+entry,{exact:true}).waitFor()
+    if (entry === "Record live") {
+      await firstPage.getByTestId("live-capture-page").waitFor()
+      await firstPage.getByRole("button",{name:"Save to First project for "+entry,exact:true}).waitFor()
+    } else {
+      await firstPage.getByText("Choose a file",{exact:true}).waitFor()
+      await firstPage.getByText("Save to First project for "+entry,{exact:true}).waitFor()
+    }
     await firstPage.close()
   }
   assert.deepEqual(errors, [])

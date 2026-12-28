@@ -1,6 +1,6 @@
 import { useTranslation } from "@/lib/i18n"
 import { useEffect, useRef, type ReactNode } from "react"
-import { ArrowLeft, Check, Mic, MonitorUp, Plus, Video } from "lucide-react"
+import { ArrowLeft, Check, ChevronDown, Folder, Mic, MonitorUp, Plus, Video } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
 const videoSources = [
@@ -59,12 +59,14 @@ export function CaptureInputs({
 
 export function CapturePage({
   project,
+  onChooseProject,
   recording,
   review,
   onLeave,
   children,
 }: {
   project: string
+  onChooseProject?: () => void
   recording: boolean
   review: boolean
   onLeave: () => void
@@ -82,7 +84,13 @@ export function CapturePage({
         <Button type="button" size="sm" variant="ghost" onClick={onLeave}>
           <ArrowLeft size={15} /> {t("Back to library")}
         </Button>
-        <span title={project}>{t("Save to {project}", { project })}</span>
+        {onChooseProject ? (
+          <Button type="button" variant="ghost" className="capture-destination"
+            onClick={onChooseProject} title={t("Choose a project")}
+            aria-label={t("Save to {project}", { project })} aria-haspopup="dialog">
+            <Folder aria-hidden="true" /><span>{project}</span><ChevronDown aria-hidden="true" />
+          </Button>
+        ) : <span title={project}>{t("Save to {project}", { project })}</span>}
       </header>
       <section className="capture-workspace" aria-label={t("Live recording")}>
         <h1 tabIndex={-1} ref={heading}>

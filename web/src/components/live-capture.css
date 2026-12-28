@@ -16,6 +16,17 @@
   min-height: 72px;
   border-bottom: 1px solid var(--border);
 }
+.live-capture-header button.capture-destination {
+  min-width: 0;
+  flex-shrink: 1;
+  min-height: 44px;
+  color: var(--accent-ink);
+  gap: 4px;
+}
+.live-capture-header .capture-destination span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .live-capture-header > span {
   overflow: hidden;
   white-space: nowrap;
@@ -529,6 +540,40 @@
   padding: 12px;
   background: var(--muted);
   font-size: 14px;
+}
+.recording-video {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font-size: 14px;
+  color: var(--foreground);
+}
+.recording-video .camera-facing {
+  background: var(--muted);
+  border-radius: 12px;
+  padding: 3px;
+}
+:is(.screen-selection, .recording-video)[aria-busy=true] .capture-preview {
+  opacity: .5;
+}
+.camera-facing {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.camera-facing button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  border-radius: 9px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.camera-facing button[aria-pressed=true] {
+  color: var(--highlight);
+  background: var(--background);
 }
 .screen-selection .capture-preview {
   width: 100%;

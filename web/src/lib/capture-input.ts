@@ -28,7 +28,7 @@ export function useCaptureInput() {
   const prepare = useCallback(
     async (
       kind: "audio" | "video",
-      request: () => Promise<MediaStream>,
+      request: (isCurrent: () => boolean) => Promise<MediaStream>,
       failure: Message,
       ended: Message = failure
     ) => {
@@ -36,7 +36,7 @@ export function useCaptureInput() {
       const token = generation.current
       setInput({ pending: true })
       try {
-        const stream = await request()
+        const stream = await request(() => token === generation.current)
         if (token !== generation.current) {
           stop(stream)
           return
@@ -73,6 +73,7 @@ export function useCaptureInput() {
           { once: true }
         )
         setInput({ track, audio })
+        return track
       } catch {
         if (token === generation.current)
           setInput({

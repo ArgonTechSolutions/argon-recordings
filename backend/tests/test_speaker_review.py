@@ -263,3 +263,27 @@ def test_word_correction_keeps_current_speaker_timing_names_and_overrides(client
         db.execute('UPDATE segments SET text=? WHERE id=?', ('Hola colegas',sid))
     correct('colegas','vecinos')
     assert client.get(base+'/speakers').json()['stale']
+
+
+def test_retranscription_keeps_named_speakers_and_overrides(client):
+    rid, body = setup(client)
+    base = f'/api/recordings/{rid}'
+    publish(client,rid,body['reference'],result())
+    assert client.put(base+'/speakers/speaker-0',json={**mutation(client,rid),'label':'Ana'}).is_success
+    other = client.post(base+'/speakers',json={**mutation(client,rid),'label':'Luis'}).json()['id']
+    assert client.post(base+'/speaker-overrides',json={**mutation(client,rid),'override':{
+        'interval':{'start':.6,'end':1},'speaker':other}}).is_success
+    before = client.get(base+'/speakers').json()
+    batch = client.post(base+'/retranscriptions',json={'language':'es'}).json()
+    task = client.post('/api/worker/corrections/claim',headers=AUTH).json()
+    assert client.post('/api/worker/corrections/'+task['id']+'/complete',
+        headers={**AUTH,'X-Lease-Id':task['lease_id']},
+        json={'segments':[{'start':0,'end':1,'text':'Ya estamos listos.'}]}).is_success
+    assert client.post(base+'/retranscriptions/'+batch['batch_id']+'/review',
+                       json={'accept':[task['id']]}).is_success
+    after = client.get(base+'/speakers').json()
+    assert not after['stale']
+    for key in ('speakers','turns','overrides'):
+        assert after[key] == before[key]
+    assert after['passages'][0]['segment_id'] == before['passages'][0]['segment_id']
+    assert after['passages'][0]['speaker_ids'] == before['passages'][0]['speaker_ids']

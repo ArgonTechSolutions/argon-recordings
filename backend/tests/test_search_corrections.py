@@ -160,3 +160,173 @@ def test_dismissing_running_retry_fences_publication(c):
     h = dict(AUTH, **{'X-Lease-Id': job['lease_id']})
     assert c.post(f'/api/worker/corrections/{job["id"]}/complete', headers=h, json={'segments': [{'start': 0, 'end': 1, 'text': 'cancelled'}]}).status_code == 409
     assert c.get(f'/api/recordings/{rid}/transcript').json()['segments'][0]['text'].startswith('PostgreSQL')
+
+
+def test_retranscription_review_preserves_passages(c, tmp_path):
+    _, rid, sid = ready(c)
+    with c.app.state.store.db() as db:
+        db.execute("UPDATE recordings SET language='auto',transcription_provider='openai',diarize=1 WHERE id=?", (rid,))
+        db.execute("UPDATE segments SET end=.5 WHERE id=?", (sid,))
+        db.execute("INSERT INTO segments VALUES(?,?,?,?,?,?)", ('second', rid, .5, 1, 'claims', '[]'))
+    root = f'/api/recordings/{rid}'
+    path = root + '/retranscriptions'
+    before = c.get(root + '/transcript').json()['segments']
+    response = c.post(path, json={'language': 'es'})
+    assert response.status_code == 201, response.text
+    assert response.json()['queued'] == 2
+    review = path + '/' + response.json()['batch_id'] + '/review'
+    assert c.post(path, json={'language': 'es'}).status_code == 409
+
+    def forward(request):
+        if request.url.path.endswith('/audio'):
+            assert request.url.params.get('clip') == 'true'
+        return forward_to_api(c, request)
+
+    class Synthetic:
+        def transcribe(self, audio, language, advance, hint=None):
+            import wave
+            with wave.open(str(audio)) as source:
+                assert source.getnframes() == 8000
+            assert language == 'es' and hint is None
+            return [Segment(start=0, end=.5, text='reclamos')]
+
+    with httpx.Client(base_url='http://testserver', headers=AUTH, transport=httpx.MockTransport(forward)) as transport:
+        for _ in range(2):
+            assert run_once(transport, Synthetic(), tmp_path)
+    assert c.get(root + '/transcript').json()['segments'] == before
+    rows = {r['segment_id']: r for r in c.get(root + '/corrections').json()}
+    assert all(r['state'] == 'proposed' and r['requested_language'] == 'es' for r in rows.values()), rows
+    selected = rows['second']['id']
+    assert c.post(review, json={'accept': [selected, 'foreign']}).status_code == 409
+    assert c.post(root + '/corrections/' + selected + '/accept').status_code == 409
+    assert c.post(review, json={'accept': [selected]}).json() == {'accepted': 1}
+    after = c.get(root + '/transcript').json()['segments']
+    assert after[0] == before[0]
+    assert after[1] == dict(before[1], text='reclamos')
+    assert c.post(review, json={'accept': []}).status_code == 409
+
+
+def test_retranscription_range_and_inflight_cancellation(c):
+    _, rid, sid = ready(c)
+    with c.app.state.store.db() as db:
+        db.execute("UPDATE segments SET start=.5 WHERE id=?", (sid,))
+        db.execute("INSERT INTO segments VALUES(?,?,?,?,?,?)", ('first', rid, 0, .5, 'Hello', '[]'))
+    path = f'/api/recordings/{rid}/retranscriptions'
+    for body in [{'language': 'unsupported'}, {'language': 'es', 'start': 3}, {'language': 'es', 'start': .5, 'end': .4}]:
+        assert c.post(path, json=body).status_code == 422
+    batch = c.post(path, json={'language': 'en', 'start': .5, 'end': .75}).json()
+    assert batch['queued'] == 1
+    job = c.post('/api/worker/corrections/claim', headers=AUTH).json()
+    assert job['language'] == 'en' and job['segment_id'] == sid and job['end'] == 1
+    review = path + '/' + batch['batch_id'] + '/review'
+    assert c.post(review, json={'accept': [job['id']]}).status_code == 409
+    assert c.post(review, json={'accept': []}).status_code == 200
+    h = dict(AUTH, **{'X-Lease-Id': job['lease_id']})
+    assert c.post(f'/api/worker/corrections/{job["id"]}/complete', headers=h,
+                  json={'segments': [{'start': .5, 'end': 1, 'text': 'late'}]}).status_code == 409
+    assert c.post(path, json={'language': 'es'}).status_code == 201
+
+
+def test_retranscription_defaults_are_local_and_automatic(c):
+    _, rid, _ = ready(c)
+    root = f'/api/recordings/{rid}'
+    assert c.post(root + '/retranscriptions', json={}).status_code == 201
+    job = c.post('/api/worker/corrections/claim', headers=AUTH).json()
+    assert job['language'] == 'auto' and job['provider'] == 'local'
+    assert c.get(root).json()['language'] == 'es'
+
+
+@pytest.mark.parametrize('language', ['auto', 'es'])
+def test_cloud_retranscription_is_opt_in_and_sends_only_chosen_audio(c, monkeypatch, language):
+    import io
+    import wave
+    _, rid, sid = ready(c)
+    root = f'/api/recordings/{rid}'
+    path = root + '/retranscriptions'
+    body = {'provider': 'openai', 'language': language, 'start': .5}
+    with c.app.state.store.db() as db:
+        db.execute("UPDATE segments SET end=.5 WHERE id=?", (sid,))
+        db.execute("INSERT INTO segments VALUES(?,?,?,?,?,?)", ('second', rid, .5, 1, 'claims', '[]'))
+    assert c.post(path, json=body).status_code == 409
+    body['confirm_openai_charges'] = True
+    assert c.post(path, json=body).status_code == 409
+    c.app.state.generation.key = 'test-only'
+    calls = []
+
+    def provider(url, *, headers, data, files, **options):
+        with wave.open(io.BytesIO(files['file'][1].read())) as audio:
+            calls.append((url, data, audio.getnframes()))
+        assert c.post('/api/worker/corrections/claim', headers=AUTH).json() is None
+        return httpx.Response(200, json={'text':'Reclamos.', 'usage':{'type':'duration','seconds':.5}})
+
+    monkeypatch.setattr('argon_recordings.chunk_tasks.httpx.post', provider)
+    batch = c.post(path, json=body).json()
+    fields = {'model':'gpt-transcribe', 'response_format':'json'}
+    if language == 'es':
+        fields['languages[]'] = 'es'
+    assert calls == [('https://api.openai.com/v1/audio/transcriptions', fields, 8000)]
+    row, = c.get(root + '/corrections').json()
+    assert row['state'] == 'proposed' and row['provider'] == 'openai'
+    assert row['requested_language'] == language
+    assert c.get(root + '/transcript').json()['segments'][1]['text'] == 'claims'
+    assert c.post(path + '/' + batch['batch_id'] + '/review', json={'accept':[row['id']]}).is_success
+    assert c.get(root + '/transcript').json()['segments'][1]['text'] == 'Reclamos.'
+    with c.app.state.store.db() as db:
+        assert db.execute("SELECT status FROM audio_call_costs WHERE chunk_id=?", (row['id'],)).fetchone()[0] == 'measured'
+
+
+@pytest.mark.parametrize('outcome', ['cancel', 'network', 'rejected', 'budget'])
+def test_paid_retranscription_stops_safely(c, monkeypatch, outcome):
+    from test_ai_settings import config
+    _, rid, sid = ready(c)
+    root = f'/api/recordings/{rid}'
+    generation = c.app.state.generation
+    generation.key = 'test-only'
+    if outcome == 'budget':
+        config(generation, monthly_hard_usd=.00001)
+    with c.app.state.store.db() as db:
+        db.execute("UPDATE segments SET end=.5 WHERE id=?", (sid,))
+        db.execute("INSERT INTO segments VALUES(?,?,?,?,?,?)", ('second', rid, .5, 1, 'claims', '[]'))
+    calls = []
+
+    def provider(*args, **kwargs):
+        calls.append(1)
+        if outcome == 'network':
+            raise httpx.ReadTimeout('private details')
+        if outcome == 'cancel':
+            batch = c.get(root + '/corrections').json()[0]['batch_id']
+            assert c.post(root + '/retranscriptions/' + batch + '/review', json={'accept':[]}).is_success
+            return httpx.Response(200, json={'text':'Too late'})
+        return httpx.Response(400)
+
+    monkeypatch.setattr('argon_recordings.chunk_tasks.httpx.post', provider)
+    assert c.post(root + '/retranscriptions', json={'provider':'openai','confirm_openai_charges':True}).is_success
+    assert len(calls) == (0 if outcome == 'budget' else 1)
+    history = c.get(root + '/corrections').json()
+    assert {r['state'] for r in history} == {'dismissed' if outcome=='cancel' else 'failed'}
+    assert 'private details' not in str(history)
+    with c.app.state.store.db() as db:
+        statuses = [r[0] for r in db.execute('SELECT status FROM audio_call_costs')]
+        assert statuses == {'cancel':['estimated'],'network':['uncertain'],'rejected':['rejected'],'budget':[]}[outcome]
+    assert c.post('/api/worker/corrections/claim', headers=AUTH).json() is None
+
+
+def test_interrupted_cloud_batch_does_not_replay_or_claim_local_work(c):
+    from argon_recordings.cloud_retranscription import recover_interrupted
+    from argon_recordings.transcription_costs import FILE_MODEL, reserve_transcription
+    _, rid, _ = ready(c)
+    _, other, _ = ready(c)
+    store = c.app.state.store
+    generation = c.app.state.generation
+    generation.key = 'test-only'
+    for recording in (rid, other):
+        assert c.post(f'/api/recordings/{recording}/retranscriptions', json={}).is_success
+    with store.db() as db:
+        db.execute("UPDATE corrections SET provider='openai',state='running' WHERE recording_id=?", (rid,))
+        cid = db.execute('SELECT id FROM corrections WHERE recording_id=?', (rid,)).fetchone()[0]
+        reserve_transcription(db, generation, cid, rid, None, FILE_MODEL, 1)
+    recover_interrupted(store)
+    with store.db() as db:
+        assert db.execute('SELECT status FROM audio_call_costs').fetchone()[0] == 'uncertain'
+        assert db.execute('SELECT state FROM corrections WHERE id=?', (cid,)).fetchone()[0] == 'failed'
+    assert c.post('/api/worker/corrections/claim', headers=AUTH).json()['recording_id'] == other

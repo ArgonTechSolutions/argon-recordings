@@ -177,7 +177,7 @@
   font-weight: 550;
   gap: 8px;
 }
-.guided .guide-body input:not([type="checkbox"]) {
+.guided .guide-body input:not([type="checkbox"], [type="range"]) {
   background: var(--background);
   padding: 12px;
   font-size: 16px;
@@ -414,4 +414,171 @@
     opacity: 0;
     transform: translateY(-5px);
   }
+}
+
+.transcript-tools .retranscribe-trigger {
+  grid-column: 1 / -1;
+  order: 4;
+  min-height: 44px;
+  white-space: normal;
+}
+.guided.retranscribe-dialog[data-slot="dialog-content"] { max-width: 520px; }
+.guided:is(.retranscribe-dialog, .project-setup) [data-slot="dialog-close"] {
+  top: 6px;
+  right: 10px;
+  width: 40px;
+  height: 40px;
+  background: transparent;
+}
+.guided.retranscribe-dialog footer { align-items: stretch; }
+.retranscribe-dialog .retry-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.guided.retranscribe-dialog .retry-pair button[aria-pressed=true] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.retranscribe-dialog progress { width: 100%; accent-color: var(--primary); }
+.retranscribe-dialog footer button { flex: 1; min-width: 0; }
+.retranscribe-dialog .retry-selection,
+.retranscribe-dialog .retry-change > span:first-child { display: flex; align-items: center; gap: 10px; }
+.retranscribe-dialog .retry-selection { justify-content: space-between; font-size: 14px; }
+.guided .guide-body .retry-change {
+  display: grid;
+  gap: 4px;
+  cursor: pointer;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  font-weight: 400;
+}
+.retry-change small { margin-top: 6px; }
+.retry-change:has(:checked) { background: var(--guide-fill); }
+.retry-change input { width: 20px; height: 20px; accent-color: var(--primary); }
+
+.guided.retry-setup[data-slot="dialog-content"] {
+  width: min(660px, calc(100vw - 20px));
+  max-width: 660px;
+  max-height: min(94dvh, 840px);
+  --accent-ink: color-mix(in srgb, var(--primary) 50%, var(--foreground));
+  transition-property: opacity, transform;
+}
+.guided.retry-setup [data-slot="dialog-header"] {
+  padding: 15px 16px 10px;
+  gap: 9px;
+  max-height: 42dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.retry-setup [data-slot="dialog-title"] { padding-right: 42px; }
+.retry-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.13fr);
+  gap: 8px;
+}
+.retry-language { position: relative; }
+.retry-language > svg {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  width: 17px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.guided.retry-setup .retry-options button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 42px;
+  padding: 6px 10px;
+  border-color: var(--border);
+  background: var(--guide-fill);
+  font-size: 14px;
+}
+.guided.retry-setup .retry-language button { padding-left: 35px; }
+.retry-options button svg:last-child { margin-left: auto; width: 15px; }
+.retry-advanced[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.guided.retry-setup #retry-instruction,
+.guided.retry-setup #retranscribe-providers small,
+.guided.retry-setup footer small { display: block; font-size: 13px; line-height: 1.35; }
+#retranscribe-providers small { margin-top: 6px; }
+
+.guided.retry-setup .retry-transcript {
+  position: relative;
+  gap: 3px;
+  padding: 8px;
+  scroll-padding-block: 8px;
+}
+.guided.retry-setup .retry-transcript .retry-passage {
+  display: grid;
+  width: 100%;
+  grid-template-columns: max-content minmax(0, 1fr) 18px;
+  align-items: start;
+  gap: 10px;
+  padding: 12px 10px;
+  background: transparent;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 15px;
+  line-height: 1.5;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.guided.retry-setup .retry-transcript .retry-passage[aria-pressed=true] {
+  background: color-mix(in srgb, var(--primary) 14%, var(--popover));
+  color: var(--foreground);
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--guide-edge));
+}
+.guided.retry-setup .retry-transcript .retry-passage:hover { box-shadow: none; }
+@media (hover: hover) {
+  .guided.retry-setup .retry-transcript .retry-passage[aria-pressed=false]:hover {
+    background: var(--guide-fill);
+  }
+}
+.retry-passage .retry-time, .retry-summary { font-variant-numeric: tabular-nums; }
+.retry-passage .retry-time, .guided .retry-lines small {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 550;
+}
+.retry-time { line-height: 22px; }
+.retry-passage:is([aria-current=time],[aria-pressed=true]) .retry-time,
+.retry-passage > svg { color: var(--accent-ink, var(--primary)); }
+.retry-lines, .retry-lines > span { display: grid; gap: 3px; min-width: 0; }
+.retry-lines > span + span { margin-top: 8px; }
+.retry-passage > svg { margin-top: 2px; }
+.guided.retry-setup footer { flex-direction: column; gap: 6px; padding: 4px 16px 14px; }
+.retry-summary {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.guided.retry-setup .retry-summary button {
+  flex: none;
+  min-height: 42px;
+  padding: 6px;
+  border: none;
+  background: transparent;
+  color: var(--accent-ink, var(--primary));
+  font-size: 13px;
+  gap: 5px;
+}
+.guided.retry-setup footer > button.guide-primary { flex: none; }
+@media (max-width: 380px) {
+  .guided.retry-setup [data-slot="dialog-header"] { padding-inline: 12px; }
+  .guided.retry-setup .retry-options button { font-size: 13px; gap: 4px; padding-inline: 7px; }
+  .retry-language > svg { width: 14px; left: 6px; }
+  .guided.retry-setup .retry-language button { padding-left: 24px; }
+  .retry-advanced svg:first-child { display: none; }
+  .guided.retry-setup .retry-transcript .retry-passage { padding: 10px 6px; gap: 6px; }
+  .guided.retry-setup footer { padding-inline: 12px; }
+  .retry-summary { font-size: 13px; }
 }

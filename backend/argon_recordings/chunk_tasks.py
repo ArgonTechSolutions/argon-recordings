@@ -137,6 +137,21 @@ def api_passages(start, end, text):
         start, text = stop, text[cut:]
 
 
+def post_transcription(api_key, audio, language, *, diarize=False, mp3=False):
+    from .transcription_costs import DIARIZED_MODEL, FILE_MODEL
+    fields = {'model': DIARIZED_MODEL if diarize else FILE_MODEL,
+              'response_format': 'diarized_json' if diarize else 'json'}
+    if diarize:
+        fields['chunking_strategy'] = 'auto'
+    if language != 'auto':
+        fields['language' if diarize else 'languages[]'] = language
+    upload = ('audio.mp3', audio, 'audio/mpeg') if mp3 else ('audio.wav', audio, 'audio/wav')
+    return httpx.post('https://api.openai.com/v1/audio/transcriptions',
+                      headers={'Authorization': 'Bearer ' + api_key}, data=fields, files={'file': upload},
+                      timeout=httpx.Timeout(connect=10, read=300, write=60, pool=10),
+                      trust_env=False, follow_redirects=False)
+
+
 def run_openai_transcription(app, jid):
     store = app.state.store
     logger = logging.getLogger(__name__)
@@ -228,24 +243,8 @@ def run_openai_transcription(app, jid):
                     call_id=None
                     from .transcription_costs import AudioAdmissionError
                     raise AudioAdmissionError('OpenAI transcription is disabled or has no API key configured.')
-                model = 'gpt-4o-transcribe-diarize' if job['diarize'] else 'gpt-transcribe'
-                fields = {'model': model}
-                if job['diarize']:
-                    fields.update(response_format='diarized_json',chunking_strategy='auto')
-                    if job['language'] != 'auto':
-                        fields['language'] = job['language']
-                else:
-                    fields['response_format'] = 'json'
-                    if job['language'] != 'auto':
-                        fields['languages[]'] = job['language']
-                media_type = 'audio/mpeg' if full_audio_path else 'audio/wav'
-                upload_name = 'audio.mp3' if full_audio_path else 'audio.wav'
                 with path.open('rb') as audio:
-                    response = httpx.post('https://api.openai.com/v1/audio/transcriptions',
-                        headers={'Authorization':'Bearer '+api_key},
-                        data=fields, files={'file':(upload_name,audio,media_type)},
-                        timeout=httpx.Timeout(connect=10,read=300,write=60,pool=10),
-                        trust_env=False,follow_redirects=False)
+                    response = post_transcription(api_key, audio, job['language'], diarize=job['diarize'], mp3=bool(full_audio_path))
                 if not 200 <= response.status_code < 300:
                     if 300 <= response.status_code < 400 or 400 <= response.status_code < 500 and response.status_code != 408:
                         from .transcription_costs import release_audio_call

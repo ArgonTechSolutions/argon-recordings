@@ -1,14 +1,16 @@
 """Selected, lease-fenced passage retries with explicit acceptance and text history."""
 from difflib import SequenceMatcher
+import io
 import json
 import time
 import unicodedata
 import re
 
 from fastapi import BackgroundTasks, Depends, Header, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from .contracts import CorrectionCandidates, CorrectionCreate, CorrectionCompletion, CorrectionCandidateHit, CorrectionView, Segment, Heartbeat, Failure
+from .contracts import RetranscriptionRequest, RetranscriptionReview
 from .store import identity
 from .evidence import snapshot as evidence_snapshot
 
@@ -97,7 +99,87 @@ def install(app, store, recording_or_404, worker_auth, embeddings):
         recording_or_404(rid)
         with store().db() as db:
             return [dict(r, proposal=json.loads(r['proposal']) if r['proposal'] else None) for r in db.execute(
-                'SELECT c.id,c.segment_id,c.original,c.hint,c.state,c.proposal,c.error,s.start,s.end FROM corrections c JOIN segments s ON s.id=c.segment_id WHERE c.recording_id=? ORDER BY c.created DESC', (rid,))]
+                'SELECT c.id,c.segment_id,c.original,c.hint,c.state,c.proposal,c.error,c.batch_id,c.requested_language,c.provider,s.start,s.end FROM corrections c JOIN segments s ON s.id=c.segment_id WHERE c.recording_id=? ORDER BY c.created DESC', (rid,))]
+
+    def apply_text(db, rid, rows):
+        before = evidence_snapshot(db, store(), rid)
+        for row in rows:
+            original = db.execute('SELECT * FROM segments WHERE id=?', (row['segment_id'],)).fetchone()
+            if original['text'] != row['original']:
+                raise HTTPException(409, 'Transcript changed; dismiss and retry this correction')
+            proposal = json.loads(row['proposal'])
+            text = ' '.join(s['text'].strip() for s in proposal)
+            words = corrected_words(original, text, [w for s in proposal for w in s['words']])
+            try:
+                Segment(start=original['start'], end=original['end'], text=text, words=words)
+            except ValueError as exc:
+                raise HTTPException(422, 'Proposal exceeds passage text or word limits') from exc
+            db.execute('UPDATE segments SET text=?,words=? WHERE id=?', (text, json.dumps(words), row['segment_id']))
+            db.execute('DELETE FROM segment_search WHERE segment_id=?', (row['segment_id'],))
+            db.execute('INSERT INTO segment_search VALUES(?,?,?)', (text, row['segment_id'], rid))
+        db.execute('DELETE FROM embedding_versions WHERE recording_id=?', (rid,))
+        db.execute('DELETE FROM embeddings WHERE recording_id=?', (rid,))
+        after = evidence_snapshot(db, store(), rid)
+        # Segment IDs, intervals and audio are unchanged. Carry forward only
+        # turns that were current before this transaction, never stale ones.
+        db.execute('UPDATE diarization_results SET transcript_version=? '
+                   'WHERE recording_id=? AND source_sha256=? AND transcript_version=?',
+                   (after.versions.transcript, rid, before.source_sha256, before.versions.transcript))
+
+    @app.post('/api/recordings/{rid}/retranscriptions', status_code=201)
+    def retranscribe(rid: str, body: RetranscriptionRequest, request: Request, background_tasks: BackgroundTasks):
+        recording = recording_or_404(rid)
+        if recording['status'] != 'ready':
+            raise HTTPException(409, 'A ready transcript is required')
+        end = body.end if body.end is not None else recording['duration']
+        if not end or end <= body.start:
+            raise HTTPException(422, 'Choose a valid time range')
+        batch = identity()
+        paid = body.provider == 'openai'
+        if paid and not body.confirm_openai_charges:
+            raise HTTPException(409, 'Confirm OpenAI charges before retranscribing.')
+        with store().db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if db.execute("SELECT 1 FROM corrections WHERE recording_id=? AND state IN ('queued','running','proposed')", (rid,)).fetchone():
+                raise HTTPException(409, 'Review the existing correction first')
+            if not db.execute("SELECT 1 FROM artifacts WHERE recording_id=? AND name='audio.wav'", (rid,)).fetchone():
+                raise HTTPException(409, 'Retained audio is required')
+            if paid:
+                from .ai_settings import controls
+                if not app.state.generation.key or not controls(db, app.state.generation.budget).enabled:
+                    raise HTTPException(409, 'OpenAI transcription is disabled or has no API key configured.')
+            # Keep the original IDs and complete speaker passages at both edges.
+            rows = db.execute('SELECT id,text FROM segments WHERE recording_id=? AND end>start AND end>? AND start<? ORDER BY start,id',
+                              (rid,body.start,end)).fetchall()
+            if not rows:
+                raise HTTPException(422, 'No passages in this time range')
+            db.executemany('''INSERT INTO corrections(id,recording_id,segment_id,original,hint,state,created,batch_id,requested_language,provider)
+                VALUES(?,?,?,?,'','queued',?,?,?,?)''', ((identity(),rid,r['id'],r['text'],time.time(),batch,body.language,body.provider) for r in rows))
+        if paid:
+            from .cloud_retranscription import run_batch
+            user = getattr(request.state, 'account', None)
+            background_tasks.add_task(run_batch, app, batch, user['id'] if user else None)
+        return {'batch_id':batch,'queued':len(rows)}
+
+    @app.post('/api/recordings/{rid}/retranscriptions/{batch}/review')
+    def review_batch(rid: str, batch: str, body: RetranscriptionReview, background_tasks: BackgroundTasks):
+        recording_or_404(rid)
+        selected = set(body.accept)
+        with store().db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            rows = db.execute('SELECT * FROM corrections WHERE recording_id=? AND batch_id=?',(rid,batch)).fetchall()
+            if not rows or any(r['state'] in ('accepted','dismissed') for r in rows):
+                raise HTTPException(409, 'Correction is no longer reviewable')
+            if selected:
+                proposals = [r for r in rows if r['state']=='proposed' and r['id'] in selected]
+                if len(proposals)!=len(selected) or any(r['state'] in ('queued','running') for r in rows):
+                    raise HTTPException(409, 'Correction is no longer reviewable')
+                apply_text(db, rid, proposals)
+            db.executemany("UPDATE corrections SET state=? WHERE id=?",
+                           (('accepted' if r['id'] in selected else 'dismissed',r['id']) for r in rows))
+        if selected and embeddings.configured:
+            background_tasks.add_task(embeddings.refresh, store(), rid)
+        return {'accepted':len(selected)}
 
     @app.post('/api/recordings/{rid}/corrections/{cid}/{action}')
     def review(rid: str, cid: str, action: str, background_tasks: BackgroundTasks):
@@ -107,31 +189,10 @@ def install(app, store, recording_or_404, worker_auth, embeddings):
         with store().db() as db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute('SELECT * FROM corrections WHERE id=? AND recording_id=?', (cid, rid)).fetchone()
-            if not row or (action == 'accept' and row['state'] != 'proposed') or row['state'] not in {'queued', 'running', 'proposed', 'failed'}:
+            if not row or row['batch_id'] or (action == 'accept' and row['state'] != 'proposed') or row['state'] not in {'queued', 'running', 'proposed', 'failed'}:
                 raise HTTPException(409, 'Correction is no longer reviewable')
             if action == 'accept':
-                original = db.execute('SELECT * FROM segments WHERE id=?', (row['segment_id'],)).fetchone()
-                if original['text'] != row['original']:
-                    raise HTTPException(409, 'Transcript changed; dismiss and retry this correction')
-                proposal = json.loads(row['proposal'])
-                text = ' '.join(s['text'].strip() for s in proposal)
-                words = corrected_words(original, text, [w for s in proposal for w in s['words']])
-                try:
-                    Segment(start=original['start'], end=original['end'], text=text, words=words)
-                except ValueError as exc:
-                    raise HTTPException(422, 'Proposal exceeds passage text or word limits') from exc
-                before = evidence_snapshot(db, store(), rid)
-                db.execute('UPDATE segments SET text=?,words=? WHERE id=?', (text, json.dumps(words), row['segment_id']))
-                db.execute('DELETE FROM segment_search WHERE segment_id=?', (row['segment_id'],))
-                db.execute('INSERT INTO segment_search VALUES(?,?,?)', (text, row['segment_id'], rid))
-                db.execute('DELETE FROM embedding_versions WHERE recording_id=?', (rid,))
-                db.execute('DELETE FROM embeddings WHERE recording_id=?', (rid,))
-                after = evidence_snapshot(db, store(), rid)
-                # Segment IDs, intervals and audio are unchanged. Carry forward only
-                # turns that were current before this transaction, never stale ones.
-                db.execute('UPDATE diarization_results SET transcript_version=? '
-                           'WHERE recording_id=? AND source_sha256=? AND transcript_version=?',
-                           (after.versions.transcript, rid, before.source_sha256, before.versions.transcript))
+                apply_text(db, rid, [row])
             db.execute('UPDATE corrections SET state=? WHERE id=?', ('accepted' if action == 'accept' else 'dismissed', cid))
         if action == 'accept' and embeddings.configured:
             background_tasks.add_task(embeddings.refresh, store(), rid)
@@ -146,7 +207,7 @@ def install(app, store, recording_or_404, worker_auth, embeddings):
             if not store().capacity_available(db, worker):
                 return None
             db.execute("UPDATE corrections SET state='failed',error='Lease retries exhausted' WHERE state='running' AND lease_until<=? AND attempts>=3", (now,))
-            row = db.execute("SELECT c.*,s.start,s.end,r.language,r.duration AS recording_duration FROM corrections c JOIN segments s ON s.id=c.segment_id JOIN recordings r ON r.id=c.recording_id WHERE c.state='queued' OR (c.state='running' AND c.lease_until<=? AND c.attempts<3) ORDER BY c.created LIMIT 1", (now,)).fetchone()
+            row = db.execute("SELECT c.*,s.start,s.end,coalesce(c.requested_language,r.language) AS language,r.duration AS recording_duration FROM corrections c JOIN segments s ON s.id=c.segment_id JOIN recordings r ON r.id=c.recording_id WHERE c.provider='local' AND (c.state='queued' OR (c.state='running' AND c.lease_until<=? AND c.attempts<3)) ORDER BY c.created LIMIT 1", (now,)).fetchone()
             if not row:
                 return None
             token = identity()
@@ -162,12 +223,19 @@ def install(app, store, recording_or_404, worker_auth, embeddings):
         return {'lease_seconds': 120}
 
     @app.get('/api/worker/corrections/{cid}/audio', dependencies=[Depends(worker_auth)])
-    def audio(cid: str, x_lease_id: str = Header()):
+    def audio(cid: str, x_lease_id: str = Header(), clip: bool = False):
         with store().db() as db:
             row = lease(db, cid, x_lease_id)
             artifact = db.execute("SELECT path FROM artifacts WHERE recording_id=? AND name='audio.wav'", (row['recording_id'],)).fetchone()
             if not artifact:
                 raise HTTPException(409, 'Retained audio is unavailable')
+        if clip:
+            from .worker import crop_audio
+            if row['end'] - row['start'] > 60:
+                raise HTTPException(422, 'Correction passages must be between zero and 60 seconds')
+            buffer = io.BytesIO()
+            crop_audio(artifact['path'], buffer, row['start'], row['end'])
+            return Response(buffer.getvalue(), media_type='audio/wav')
         return FileResponse(artifact['path'], media_type='audio/wav')
 
     @app.post('/api/worker/corrections/{cid}/complete', dependencies=[Depends(worker_auth)])

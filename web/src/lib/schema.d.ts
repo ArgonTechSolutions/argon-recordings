@@ -401,6 +401,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recordings/{rid}/retranscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retranscribe */
+        post: operations["retranscribe_api_recordings__rid__retranscriptions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recordings/{rid}/retranscriptions/{batch}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review Batch */
+        post: operations["review_batch_api_recordings__rid__retranscriptions__batch__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recordings/{rid}/corrections/{cid}/{action}": {
         parameters: {
             query?: never;
@@ -3356,6 +3390,16 @@ export interface components {
         CorrectionView: {
             /** Id */
             id: string;
+            /** Batch Id */
+            batch_id?: string | null;
+            /** Requested Language */
+            requested_language?: ("auto" | "es" | "en") | null;
+            /**
+             * Provider
+             * @default local
+             * @enum {string}
+             */
+            provider: "local" | "openai";
             /** Segment Id */
             segment_id: string;
             /** Original */
@@ -4703,6 +4747,38 @@ export interface components {
         ResolveReportComment: {
             /** Resolved */
             resolved: boolean;
+        };
+        /** RetranscriptionRequest */
+        RetranscriptionRequest: {
+            /**
+             * Language
+             * @default auto
+             * @enum {string}
+             */
+            language: "auto" | "es" | "en";
+            /**
+             * Provider
+             * @default local
+             * @enum {string}
+             */
+            provider: "local" | "openai";
+            /**
+             * Confirm Openai Charges
+             * @default false
+             */
+            confirm_openai_charges: boolean;
+            /**
+             * Start
+             * @default 0
+             */
+            start: number;
+            /** End */
+            end?: number | null;
+        };
+        /** RetranscriptionReview */
+        RetranscriptionReview: {
+            /** Accept */
+            accept: string[];
         };
         /** ReviewedProposal */
         ReviewedProposal: {
@@ -6203,6 +6279,77 @@ export interface operations {
             };
         };
     };
+    retranscribe_api_recordings__rid__retranscriptions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetranscriptionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_batch_api_recordings__rid__retranscriptions__batch__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+                batch: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetranscriptionReview"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     review_api_recordings__rid__corrections__cid___action__post: {
         parameters: {
             query?: never;
@@ -6307,7 +6454,9 @@ export interface operations {
     };
     audio_api_worker_corrections__cid__audio_get: {
         parameters: {
-            query?: never;
+            query?: {
+                clip?: boolean;
+            };
             header: {
                 "x-lease-id": string;
                 authorization?: string | null;
